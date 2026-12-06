@@ -1,0 +1,4 @@
+{% extends 'base.html' %}{% block title %}Responsible Growth Resources{% endblock %}{% block content %}
+<section class="hero"><div class="eyebrow">VAYRAI insights</div><h1>Better systems. Better follow-through.</h1><p class="sub">Practical, evidence-aware guidance for businesses adopting automation. No invented customer results.</p></section>
+<section style="padding-top:38px" class="cards">{% for x in items %}<article class="card"><h3><a href="/insights/{{x.slug}}">{{x.title}}</a></h3><p>{{x.summary}}</p></article>{% else %}<div class="card"><p>Our first guides are being prepared. Subscribe only when VAYRAI's service is ready.</p></div>{% endfor %}</section>
+{% endblock %}

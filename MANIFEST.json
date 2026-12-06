@@ -1,0 +1,22 @@
+{
+  "project": "VAYRAI Autonomous Foundation",
+  "version": "3.0",
+  "tests_passed": 41,
+  "preview_only": true,
+  "live_payments_enabled": false,
+  "source_count": 44,
+  "components": [
+    "lead-funnel",
+    "agent-worker",
+    "AI-audit",
+    "double-optin-email",
+    "client-lead-delivery",
+    "growth-experiments",
+    "kill-switch",
+    "preflight",
+    "visual-brand"
+  ],
+  "domain_target": "vayrai.com",
+  "domain_owner_registered": "user-confirmed, unverified externally",
+  "release": "v5.1 domain-prepared, not deployed"
+}

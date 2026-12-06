@@ -1,0 +1,32 @@
+# Starter for one trusted VPS with TLS reverse proxy. Never expose /internal to internet.
+# SQLite must use one shared, persistent local volume, not NFS. Production migration
+# to managed Postgres and durable message queue is required for multi-node scaling.
+services:
+  web:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_PATH: /data/vayrai.db
+    volumes:
+      - vayrai_data:/data
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=4)"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+  worker:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      - web
+    env_file: .env
+    environment:
+      DATABASE_PATH: /data/vayrai.db
+    volumes:
+      - vayrai_data:/data
+    command: ["python", "-m", "scripts.worker", "--loop", "--interval", "60"]
+volumes:
+  vayrai_data:
