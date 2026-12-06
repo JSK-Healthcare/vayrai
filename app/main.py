@@ -801,3 +801,30 @@ async def unsubscribe_marketing(request: Request, token: str=''):
         unsubscribed=nurture.unsubscribe(c,token)
     return page('message.html',request,title='Marketing emails stopped' if unsubscribed else 'Unable to locate subscription',
                 message='You are unsubscribed. No further marketing emails will be sent.' if unsubscribed else 'The provided link was not recognised. Contact the business through its verified support channel.')
+
+
+# Owner-only brand publishing, independently authorized dedicated worker.
+from . import publishing
+publishing.install(app, db, require_autonomy_access, autonomy)
+
+@app.post("/portal/studio/campaign")
+async def portal_studio_campaign(request: Request, token: str = Form(...),
+                                 post_id: str = Form(...), consent: str = Form("")):
+    throttle(request,"studio-campaign",6)
+    t=portal_tenant(token)
+    if not service_enabled(t) or t["plan"] not in ("starter","growth"):
+        raise HTTPException(403,"Subscription inactive")
+    if consent!="yes":
+        raise HTTPException(422,"AI processing consent required")
+    if not (os.getenv("AI_ENABLED","false").lower()=="true" and
+            os.getenv("AI_CONTENT_ENABLED","false").lower()=="true" and
+            os.getenv("OPENAI_API_KEY")):
+        raise HTTPException(409,"AI campaign generation not enabled")
+    if not reserve_ai(t["id"]):
+        raise HTTPException(429,"AI budget exhausted")
+    try:
+        with db() as c:
+            await content_studio.generate_campaign(c,t,post_id)
+    except ValueError as exc:
+        raise HTTPException(422,str(exc)[:160])
+    return RedirectResponse(f"/portal/studio?token={quote(token)}",status_code=303)
