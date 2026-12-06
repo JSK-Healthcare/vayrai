@@ -12,7 +12,7 @@ from contextlib import contextmanager, asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
-from . import growth, autonomy, planning, nurture, markets
+from . import growth, autonomy, planning, nurture, markets, agents, social
 from urllib.parse import quote
 
 import httpx
@@ -220,7 +220,9 @@ def page(name, request, **context):
     return templates.TemplateResponse(request, name, {
         "request":request, "site":SITE, "market_options":markets.country_options(),
         "analytics_enabled":request.cookies.get('va_analytics_consent')=='yes',
-        "show_analytics_prompt":request.cookies.get('va_analytics_preference') not in ('yes','no'), **context})
+        "show_analytics_prompt":request.cookies.get('va_analytics_preference') not in ('yes','no'),
+        "agent_roles":agents.roles(), "social_profiles":social.configured_profiles(),
+        "social_share_links":social.sharing_links(os.getenv('PUBLIC_SITE_URL',SITE)), **context})
 
 @app.get("/", response_class=HTMLResponse)
 async def home(request: Request):
@@ -609,6 +611,51 @@ def require_autonomy_access(request: Request):
     supplied = request.headers.get("x-vayrai-autonomy-key", "")
     if len(key)<32 or not secrets.compare_digest(key,supplied):
         raise HTTPException(403,"Autonomy operations access denied")
+
+
+@app.get("/agent-os",response_class=HTMLResponse)
+async def agent_os_page(request: Request):
+    return page("agent_os.html",request)
+
+
+@app.get("/internal/agents/catalog")
+async def operator_agent_catalog(request: Request):
+    require_autonomy_access(request)
+    return {"agents":agents.roles(),"global_autonomy_enabled":autonomy.enabled(),
+            "external_action_integrations_enabled":False,"mode":"draft_only"}
+
+
+@app.post("/internal/agents/playbooks",status_code=202)
+async def operator_queue_playbook(request: Request):
+    require_autonomy_access(request)
+    if not autonomy.enabled():
+        raise HTTPException(409,"Global kill switch must be deliberately enabled by operator")
+    content_length=request.headers.get("content-length")
+    if content_length and (not content_length.isdecimal() or int(content_length)>2500):
+        raise HTTPException(413,"Request too large")
+    raw=await request.body()
+    if len(raw)>2500:raise HTTPException(413,"Request too large")
+    try:
+        data=json.loads(raw)
+        with db() as c:
+            c.execute("BEGIN IMMEDIATE")
+            if autonomy.emergency_stopped(c):
+                c.execute("ROLLBACK")
+                raise HTTPException(409,"Database emergency stop is active")
+            result=agents.create_request(c,data)
+            c.execute("COMMIT")
+        return {"playbook_id":result,"state":"queued","external_actions":False}
+    except (ValueError,TypeError,KeyError) as exc:
+        raise HTTPException(422,str(exc)[:160])
+
+
+@app.get("/internal/agents/playbooks/{playbook_id}")
+async def operator_playbook_result(playbook_id: str,request: Request):
+    require_autonomy_access(request)
+    if not re.fullmatch(r"[0-9a-f]{32}",playbook_id):raise HTTPException(404,"Not found")
+    with db() as c:
+        try:return agents.status(c,playbook_id)
+        except ValueError:raise HTTPException(404,"Not found")
 
 
 @app.get("/internal/autonomy/scorecard")
