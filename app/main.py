@@ -37,6 +37,8 @@ app.mount('/static',StaticFiles(directory=str(BASE/'static')),name='static')
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
+    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and request.method=="GET" and request.url.path=="/":
+        return RedirectResponse("/nexus",status_code=303)
     if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/health","/nexus","/agent-os","/content-studio","/privacy","/terms","/markets","/robots.txt") and not request.url.path.startswith("/static/")):
         return JSONResponse({"detail":"Isolated demo: no account, data collection, billing or external actions."},status_code=403)
     response = await call_next(request)
