@@ -12,7 +12,7 @@ from contextlib import contextmanager, asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
-from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence
+from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio
 from urllib.parse import quote
 
 import httpx
@@ -39,16 +39,18 @@ app.mount('/static',StaticFiles(directory=str(BASE/'static')),name='static')
 async def security_headers(request: Request, call_next):
     if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and request.method=="GET" and request.url.path=="/":
         return RedirectResponse("/nexus",status_code=303)
-    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/agent-os","/content-studio","/privacy","/terms","/markets","/robots.txt") and not request.url.path.startswith("/static/")):
+    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/agent-os","/content-studio","/privacy","/terms","/markets","/robots.txt") and not request.url.path.startswith("/static/")):
         return JSONResponse({"detail":"Isolated demo: no account, data collection, billing or external actions."},status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
-    if request.url.path=="/nexus/command":
+    if request.url.path in ("/nexus/command","/nexus/studio"):
         response.headers["Content-Security-Policy"] += "; media-src 'self' blob:"
         response.headers["Cache-Control"]="no-store"
+    if request.url.path=="/nexus/studio":
+        response.headers["Content-Security-Policy"] += "; img-src 'self' blob:"
     if request.url.path.startswith(("/portal","/paypal","/optin","/internal")):
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
@@ -1008,3 +1010,8 @@ async def intelligence_github(request:Request):
     if not nexus_intelligence.github_ready():raise HTTPException(409,"GitHub read connector not enabled")
     try:return {"mode":"read_only","repository":await nexus_intelligence.github_status()}
     except ValueError as e:raise HTTPException(503,str(e))
+
+
+@app.get("/nexus/studio",response_class=HTMLResponse)
+async def nexus_studio_page(request:Request):
+    return page("nexus_studio.html",request,packs=nexus_studio.catalog(),roles=nexus_studio.ROLES,permissions=nexus_studio.PERMISSIONS)
