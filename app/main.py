@@ -12,7 +12,7 @@ from contextlib import contextmanager, asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
-from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus
+from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab
 from urllib.parse import quote
 
 import httpx
@@ -39,7 +39,7 @@ app.mount('/static',StaticFiles(directory=str(BASE/'static')),name='static')
 async def security_headers(request: Request, call_next):
     if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and request.method=="GET" and request.url.path=="/":
         return RedirectResponse("/nexus",status_code=303)
-    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/health","/nexus","/agent-os","/content-studio","/privacy","/terms","/markets","/robots.txt") and not request.url.path.startswith("/static/")):
+    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/health","/nexus","/nexus/lab","/nexus/lab/export","/agent-os","/content-studio","/privacy","/terms","/markets","/robots.txt") and not request.url.path.startswith("/static/")):
         return JSONResponse({"detail":"Isolated demo: no account, data collection, billing or external actions."},status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -917,3 +917,30 @@ async def nexus_assistant(request:Request,token:str=Form(...),brief:str=Form(...
     except (httpx.HTTPError,ValueError,KeyError,TypeError,IndexError):
         raise HTTPException(503,"AI provider unavailable")
     return page("nexus_answer.html",request,answer=answer,token=token)
+
+
+@app.get("/nexus/lab",response_class=HTMLResponse)
+async def nexus_lab_page(request:Request,industry:str="services",channel:str="linkedin",
+    trigger:str="new_lead",action:str="prepare_campaign",visitors:int=1000,conversion:float=5,
+    close:float=20,order:float=150,margin:float=50,cost:float=199):
+    try:
+        campaign=nexus_lab.campaign(industry,channel)
+        flow=nexus_lab.workflow(trigger,action)
+        economics=nexus_lab.economics(visitors,conversion,close,order,margin,cost)
+    except ValueError as e: raise HTTPException(422,str(e))
+    return page("nexus_lab.html",request,campaign=campaign,flow=flow,economics=economics,
+        industries=nexus.DEMO_BUSINESSES,channels=nexus_lab.CHANNELS,
+        triggers=nexus_lab.TRIGGER_STEPS,actions=nexus_lab.ACTION_STEPS,industry=industry,
+        channel=channel,trigger=trigger,action=action,inputs={"visitors":visitors,"conversion":conversion,
+        "close":close,"order":order,"margin":margin,"cost":cost})
+
+@app.get("/nexus/lab/export")
+async def nexus_lab_export(industry:str="services",channel:str="linkedin"):
+    from fastapi.responses import PlainTextResponse
+    try: pack=nexus_lab.campaign(industry,channel)
+    except ValueError as e: raise HTTPException(422,str(e))
+    lines=["VAYRAI NEXUS — Sample campaign",pack["mode"],pack["topic"],pack["audience"],pack["caption"],"",pack["creative"],""]
+    lines.extend(s["time"]+": "+s["shot"] for s in pack["script"])
+    lines.extend(["","Editorial calendar:"]+[r["day"]+": "+r["asset"] for r in pack["calendar"]])
+    lines.extend(["","Approval checks:",*pack["checks"]])
+    return PlainTextResponse("\n".join(lines),headers={"Content-Disposition":"attachment; filename=vayrai-example-campaign.txt"})
