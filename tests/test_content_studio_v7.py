@@ -18,6 +18,10 @@ def client_db():
 def tenant(tid="tenant1",plan="starter"):
     return {"id":tid,"plan":plan,"business":"Example Studio"}
 
+def seed_tenant(conn,t):
+    conn.execute("INSERT INTO tenants(id,email,business,plan,created_at) VALUES(?,?,?,?,?)",
+                 (t["id"],t["id"]+"@example.org",t["business"],t["plan"],main.iso()))
+
 def draft(p="instagram"):
     return {"platform":p,"topic":"Better enquiry handling",
             "audience":"Independent business owners","tone":"educational",
@@ -35,6 +39,8 @@ def test_tenant_isolation_and_review_states():
         a=tenant()
         b=tenant("tenant2","growth")
         with main.db() as c:
+            seed_tenant(c,a)
+            seed_tenant(c,b)
             post_id=studio.create(c,a,draft("linkedin"))
             assert studio.listing(c,a)["quota"]["used"]==1
             assert studio.listing(c,b)["quota"]["used"]==0
@@ -53,6 +59,7 @@ def test_tenant_isolation_and_review_states():
 def test_limits_and_bad_inputs():
     with client_db():
         with main.db() as c:
+            seed_tenant(c,tenant())
             for item in [dict(draft(),platform="unknown"),dict(draft(),tone="noisy"),
                          dict(draft(),topic=""),dict(draft(),facts="x"*450)]:
                 with pytest.raises(ValueError):studio.create(c,tenant(),item)
