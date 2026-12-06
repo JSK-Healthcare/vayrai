@@ -12,7 +12,7 @@ from contextlib import contextmanager, asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
-from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab
+from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence
 from urllib.parse import quote
 
 import httpx
@@ -100,6 +100,7 @@ def init_db():
         autonomy.init(c)
         content_studio.init(c)
         nexus.init(c)
+        nexus_intelligence.init(c)
         cols={r['name'] for r in c.execute('PRAGMA table_info(tenants)')}
         if 'portal_token_expires_at' not in cols:
             c.execute('ALTER TABLE tenants ADD COLUMN portal_token_expires_at TEXT')
@@ -952,3 +953,58 @@ async def nexus_lab_export(industry:str="services",channel:str="linkedin"):
 @app.get("/nexus/command",response_class=HTMLResponse)
 async def nexus_command(request:Request):
     return page("nexus_command.html",request)
+
+
+@app.get("/portal/nexus/intelligence",response_class=HTMLResponse)
+async def intelligence_workspace(request:Request,token:str=""):
+    t=nexus_tenant(token)
+    ready=nexus_intelligence.knowledge_ready()
+    with db() as c:
+        try: entries=nexus_intelligence.records(c,t["id"]) if ready else []
+        except ValueError: raise HTTPException(409,"Knowledge integrity check failed; contact support")
+        summary=nexus_intelligence.local_summary(c,t["id"])
+    return page("nexus_intelligence.html",request,token=token,entries=entries,summary=summary,
+        ready=ready,model_ready=nexus_intelligence.model_ready(),
+        kinds=nexus_intelligence.KINDS,modes=nexus_intelligence.MODES)
+
+@app.post("/portal/nexus/knowledge")
+async def intelligence_knowledge(request:Request,token:str=Form(...),action:str=Form(...),
+    kind:str=Form("brand"),title:str=Form(""),body:str=Form(""),ident:str=Form("")):
+    throttle(request,"knowledge",20)
+    t=nexus_tenant(token)
+    try:
+        with db() as c:
+            if action=="save":nexus_intelligence.save(c,t["id"],kind,title,body)
+            elif action=="delete":nexus_intelligence.remove(c,t["id"],ident)
+            else:raise ValueError("Unknown action")
+    except ValueError as e:raise HTTPException(422,str(e))
+    return RedirectResponse("/portal/nexus/intelligence?token="+quote(token),status_code=303)
+
+@app.post("/portal/nexus/intelligence/draft",response_class=HTMLResponse)
+async def intelligence_draft(request:Request,token:str=Form(...),mode:str=Form(...),
+    brief:str=Form(...),consent:str=Form(""),include_knowledge:str=Form(""),include_metrics:str=Form("")):
+    throttle(request,"intelligence-model",5)
+    t=nexus_tenant(token)
+    if consent!="yes":raise HTTPException(422,"Explicit AI processing consent required")
+    if not nexus_intelligence.model_ready():raise HTTPException(409,"Model not enabled")
+    if mode not in nexus_intelligence.MODES:raise HTTPException(422,"Unsupported objective")
+    try:
+        brief=nexus.clean(brief,1000)
+        context={}
+        with db() as c:
+            if include_knowledge=="yes":context["owner_supplied_knowledge"]=nexus_intelligence.relevant(c,t["id"],brief)
+            if include_metrics=="yes":context["local_counts"]=nexus_intelligence.local_summary(c,t["id"])
+    except ValueError as e:raise HTTPException(422,str(e))
+    if not reserve_ai(t["id"]):raise HTTPException(429,"AI budget exhausted")
+    try:answer=await nexus_intelligence.draft(brief,mode,context)
+    except ValueError as e:raise HTTPException(503,str(e))
+    return page("nexus_intelligence_result.html",request,token=token,answer=answer,
+        records=context.get("owner_supplied_knowledge",[]),used_metrics="local_counts" in context)
+
+@app.get("/internal/nexus/integrations/github")
+async def intelligence_github(request:Request):
+    require_autonomy_access(request)
+    throttle(request,"github-read",10)
+    if not nexus_intelligence.github_ready():raise HTTPException(409,"GitHub read connector not enabled")
+    try:return {"mode":"read_only","repository":await nexus_intelligence.github_status()}
+    except ValueError as e:raise HTTPException(503,str(e))
