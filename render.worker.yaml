@@ -1,0 +1,22 @@
+# Worker only: never adopt or redeploy the existing web service.
+services:
+  - type: worker
+    name: vayrai-publish-worker
+    runtime: python
+    region: virginia
+    plan: starter
+    branch: vayrai-publishing-worker
+    autoDeployTrigger: off
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m scripts.publish_worker
+    envVars:
+      - key: VAYRAI_WORKER_API_URL
+        value: https://vayrai-preview.onrender.com
+      - key: PUBLISH_WORKER_SECRET
+        generateValue: true
+      - key: SOCIAL_PUBLISH_ENABLED
+        value: "false"
+      - key: BILLING_CHECKOUT_ENABLED
+        value: "false"
+      - key: PYTHONUNBUFFERED
+        value: "1"
