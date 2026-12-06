@@ -1,0 +1,1247 @@
+[
+  {
+    "code": "US",
+    "name": "United States",
+    "tier": "primary"
+  },
+  {
+    "code": "CA",
+    "name": "Canada",
+    "tier": "priority"
+  },
+  {
+    "code": "GB",
+    "name": "United Kingdom",
+    "tier": "priority"
+  },
+  {
+    "code": "AU",
+    "name": "Australia",
+    "tier": "priority"
+  },
+  {
+    "code": "NZ",
+    "name": "New Zealand",
+    "tier": "priority"
+  },
+  {
+    "code": "IE",
+    "name": "Ireland",
+    "tier": "priority"
+  },
+  {
+    "code": "ZA",
+    "name": "South Africa",
+    "tier": "additional"
+  },
+  {
+    "code": "SG",
+    "name": "Singapore",
+    "tier": "additional"
+  },
+  {
+    "code": "IN",
+    "name": "India",
+    "tier": "additional"
+  },
+  {
+    "code": "PH",
+    "name": "Philippines",
+    "tier": "additional"
+  },
+  {
+    "code": "NG",
+    "name": "Nigeria",
+    "tier": "additional"
+  },
+  {
+    "code": "KE",
+    "name": "Kenya",
+    "tier": "additional"
+  },
+  {
+    "code": "GH",
+    "name": "Ghana",
+    "tier": "additional"
+  },
+  {
+    "code": "JM",
+    "name": "Jamaica",
+    "tier": "additional"
+  },
+  {
+    "code": "TT",
+    "name": "Trinidad and Tobago",
+    "tier": "additional"
+  },
+  {
+    "code": "MT",
+    "name": "Malta",
+    "tier": "additional"
+  },
+  {
+    "code": "BW",
+    "name": "Botswana",
+    "tier": "additional"
+  },
+  {
+    "code": "NA",
+    "name": "Namibia",
+    "tier": "additional"
+  },
+  {
+    "code": "ZM",
+    "name": "Zambia",
+    "tier": "additional"
+  },
+  {
+    "code": "ZW",
+    "name": "Zimbabwe",
+    "tier": "additional"
+  },
+  {
+    "code": "UG",
+    "name": "Uganda",
+    "tier": "additional"
+  },
+  {
+    "code": "RW",
+    "name": "Rwanda",
+    "tier": "additional"
+  },
+  {
+    "code": "BB",
+    "name": "Barbados",
+    "tier": "additional"
+  },
+  {
+    "code": "BS",
+    "name": "Bahamas",
+    "tier": "additional"
+  },
+  {
+    "code": "BZ",
+    "name": "Belize",
+    "tier": "additional"
+  },
+  {
+    "code": "GY",
+    "name": "Guyana",
+    "tier": "additional"
+  },
+  {
+    "code": "AF",
+    "name": "Afghanistan",
+    "tier": "global"
+  },
+  {
+    "code": "AL",
+    "name": "Albania",
+    "tier": "global"
+  },
+  {
+    "code": "DZ",
+    "name": "Algeria",
+    "tier": "global"
+  },
+  {
+    "code": "AS",
+    "name": "American Samoa",
+    "tier": "global"
+  },
+  {
+    "code": "AD",
+    "name": "Andorra",
+    "tier": "global"
+  },
+  {
+    "code": "AO",
+    "name": "Angola",
+    "tier": "global"
+  },
+  {
+    "code": "AI",
+    "name": "Anguilla",
+    "tier": "global"
+  },
+  {
+    "code": "AQ",
+    "name": "Antarctica",
+    "tier": "global"
+  },
+  {
+    "code": "AG",
+    "name": "Antigua and Barbuda",
+    "tier": "global"
+  },
+  {
+    "code": "AR",
+    "name": "Argentina",
+    "tier": "global"
+  },
+  {
+    "code": "AM",
+    "name": "Armenia",
+    "tier": "global"
+  },
+  {
+    "code": "AW",
+    "name": "Aruba",
+    "tier": "global"
+  },
+  {
+    "code": "AT",
+    "name": "Austria",
+    "tier": "global"
+  },
+  {
+    "code": "AZ",
+    "name": "Azerbaijan",
+    "tier": "global"
+  },
+  {
+    "code": "BH",
+    "name": "Bahrain",
+    "tier": "global"
+  },
+  {
+    "code": "BD",
+    "name": "Bangladesh",
+    "tier": "global"
+  },
+  {
+    "code": "BY",
+    "name": "Belarus",
+    "tier": "global"
+  },
+  {
+    "code": "BE",
+    "name": "Belgium",
+    "tier": "global"
+  },
+  {
+    "code": "BJ",
+    "name": "Benin",
+    "tier": "global"
+  },
+  {
+    "code": "BM",
+    "name": "Bermuda",
+    "tier": "global"
+  },
+  {
+    "code": "BT",
+    "name": "Bhutan",
+    "tier": "global"
+  },
+  {
+    "code": "BO",
+    "name": "Bolivia",
+    "tier": "global"
+  },
+  {
+    "code": "BQ",
+    "name": "Bonaire, Sint Eustatius and Saba",
+    "tier": "global"
+  },
+  {
+    "code": "BA",
+    "name": "Bosnia and Herzegovina",
+    "tier": "global"
+  },
+  {
+    "code": "BV",
+    "name": "Bouvet Island",
+    "tier": "global"
+  },
+  {
+    "code": "BR",
+    "name": "Brazil",
+    "tier": "global"
+  },
+  {
+    "code": "IO",
+    "name": "British Indian Ocean Territory",
+    "tier": "global"
+  },
+  {
+    "code": "BN",
+    "name": "Brunei",
+    "tier": "global"
+  },
+  {
+    "code": "BG",
+    "name": "Bulgaria",
+    "tier": "global"
+  },
+  {
+    "code": "BF",
+    "name": "Burkina Faso",
+    "tier": "global"
+  },
+  {
+    "code": "BI",
+    "name": "Burundi",
+    "tier": "global"
+  },
+  {
+    "code": "CV",
+    "name": "Cabo Verde",
+    "tier": "global"
+  },
+  {
+    "code": "KH",
+    "name": "Cambodia",
+    "tier": "global"
+  },
+  {
+    "code": "CM",
+    "name": "Cameroon",
+    "tier": "global"
+  },
+  {
+    "code": "KY",
+    "name": "Cayman Islands",
+    "tier": "global"
+  },
+  {
+    "code": "CF",
+    "name": "Central African Republic",
+    "tier": "global"
+  },
+  {
+    "code": "TD",
+    "name": "Chad",
+    "tier": "global"
+  },
+  {
+    "code": "CL",
+    "name": "Chile",
+    "tier": "global"
+  },
+  {
+    "code": "CN",
+    "name": "China",
+    "tier": "global"
+  },
+  {
+    "code": "CX",
+    "name": "Christmas Island",
+    "tier": "global"
+  },
+  {
+    "code": "CC",
+    "name": "Cocos (Keeling) Islands",
+    "tier": "global"
+  },
+  {
+    "code": "CO",
+    "name": "Colombia",
+    "tier": "global"
+  },
+  {
+    "code": "KM",
+    "name": "Comoros",
+    "tier": "global"
+  },
+  {
+    "code": "CG",
+    "name": "Congo",
+    "tier": "global"
+  },
+  {
+    "code": "CD",
+    "name": "Congo, The Democratic Republic of the",
+    "tier": "global"
+  },
+  {
+    "code": "CK",
+    "name": "Cook Islands",
+    "tier": "global"
+  },
+  {
+    "code": "CR",
+    "name": "Costa Rica",
+    "tier": "global"
+  },
+  {
+    "code": "HR",
+    "name": "Croatia",
+    "tier": "global"
+  },
+  {
+    "code": "CU",
+    "name": "Cuba",
+    "tier": "global"
+  },
+  {
+    "code": "CW",
+    "name": "Curaçao",
+    "tier": "global"
+  },
+  {
+    "code": "CY",
+    "name": "Cyprus",
+    "tier": "global"
+  },
+  {
+    "code": "CZ",
+    "name": "Czechia",
+    "tier": "global"
+  },
+  {
+    "code": "CI",
+    "name": "Côte d'Ivoire",
+    "tier": "global"
+  },
+  {
+    "code": "DK",
+    "name": "Denmark",
+    "tier": "global"
+  },
+  {
+    "code": "DJ",
+    "name": "Djibouti",
+    "tier": "global"
+  },
+  {
+    "code": "DM",
+    "name": "Dominica",
+    "tier": "global"
+  },
+  {
+    "code": "DO",
+    "name": "Dominican Republic",
+    "tier": "global"
+  },
+  {
+    "code": "EC",
+    "name": "Ecuador",
+    "tier": "global"
+  },
+  {
+    "code": "EG",
+    "name": "Egypt",
+    "tier": "global"
+  },
+  {
+    "code": "SV",
+    "name": "El Salvador",
+    "tier": "global"
+  },
+  {
+    "code": "GQ",
+    "name": "Equatorial Guinea",
+    "tier": "global"
+  },
+  {
+    "code": "ER",
+    "name": "Eritrea",
+    "tier": "global"
+  },
+  {
+    "code": "EE",
+    "name": "Estonia",
+    "tier": "global"
+  },
+  {
+    "code": "SZ",
+    "name": "Eswatini",
+    "tier": "global"
+  },
+  {
+    "code": "ET",
+    "name": "Ethiopia",
+    "tier": "global"
+  },
+  {
+    "code": "FK",
+    "name": "Falkland Islands (Malvinas)",
+    "tier": "global"
+  },
+  {
+    "code": "FO",
+    "name": "Faroe Islands",
+    "tier": "global"
+  },
+  {
+    "code": "FJ",
+    "name": "Fiji",
+    "tier": "global"
+  },
+  {
+    "code": "FI",
+    "name": "Finland",
+    "tier": "global"
+  },
+  {
+    "code": "FR",
+    "name": "France",
+    "tier": "global"
+  },
+  {
+    "code": "GF",
+    "name": "French Guiana",
+    "tier": "global"
+  },
+  {
+    "code": "PF",
+    "name": "French Polynesia",
+    "tier": "global"
+  },
+  {
+    "code": "TF",
+    "name": "French Southern Territories",
+    "tier": "global"
+  },
+  {
+    "code": "GA",
+    "name": "Gabon",
+    "tier": "global"
+  },
+  {
+    "code": "GM",
+    "name": "Gambia",
+    "tier": "global"
+  },
+  {
+    "code": "GE",
+    "name": "Georgia",
+    "tier": "global"
+  },
+  {
+    "code": "DE",
+    "name": "Germany",
+    "tier": "global"
+  },
+  {
+    "code": "GI",
+    "name": "Gibraltar",
+    "tier": "global"
+  },
+  {
+    "code": "GR",
+    "name": "Greece",
+    "tier": "global"
+  },
+  {
+    "code": "GL",
+    "name": "Greenland",
+    "tier": "global"
+  },
+  {
+    "code": "GD",
+    "name": "Grenada",
+    "tier": "global"
+  },
+  {
+    "code": "GP",
+    "name": "Guadeloupe",
+    "tier": "global"
+  },
+  {
+    "code": "GU",
+    "name": "Guam",
+    "tier": "global"
+  },
+  {
+    "code": "GT",
+    "name": "Guatemala",
+    "tier": "global"
+  },
+  {
+    "code": "GG",
+    "name": "Guernsey",
+    "tier": "global"
+  },
+  {
+    "code": "GN",
+    "name": "Guinea",
+    "tier": "global"
+  },
+  {
+    "code": "GW",
+    "name": "Guinea-Bissau",
+    "tier": "global"
+  },
+  {
+    "code": "HT",
+    "name": "Haiti",
+    "tier": "global"
+  },
+  {
+    "code": "HM",
+    "name": "Heard Island and McDonald Islands",
+    "tier": "global"
+  },
+  {
+    "code": "VA",
+    "name": "Holy See (Vatican City State)",
+    "tier": "global"
+  },
+  {
+    "code": "HN",
+    "name": "Honduras",
+    "tier": "global"
+  },
+  {
+    "code": "HK",
+    "name": "Hong Kong",
+    "tier": "global"
+  },
+  {
+    "code": "HU",
+    "name": "Hungary",
+    "tier": "global"
+  },
+  {
+    "code": "IS",
+    "name": "Iceland",
+    "tier": "global"
+  },
+  {
+    "code": "ID",
+    "name": "Indonesia",
+    "tier": "global"
+  },
+  {
+    "code": "IR",
+    "name": "Iran, Islamic Republic of",
+    "tier": "global"
+  },
+  {
+    "code": "IQ",
+    "name": "Iraq",
+    "tier": "global"
+  },
+  {
+    "code": "IM",
+    "name": "Isle of Man",
+    "tier": "global"
+  },
+  {
+    "code": "IL",
+    "name": "Israel",
+    "tier": "global"
+  },
+  {
+    "code": "IT",
+    "name": "Italy",
+    "tier": "global"
+  },
+  {
+    "code": "JP",
+    "name": "Japan",
+    "tier": "global"
+  },
+  {
+    "code": "JE",
+    "name": "Jersey",
+    "tier": "global"
+  },
+  {
+    "code": "JO",
+    "name": "Jordan",
+    "tier": "global"
+  },
+  {
+    "code": "KZ",
+    "name": "Kazakhstan",
+    "tier": "global"
+  },
+  {
+    "code": "KI",
+    "name": "Kiribati",
+    "tier": "global"
+  },
+  {
+    "code": "KP",
+    "name": "Korea, Democratic People's Republic of",
+    "tier": "global"
+  },
+  {
+    "code": "KW",
+    "name": "Kuwait",
+    "tier": "global"
+  },
+  {
+    "code": "KG",
+    "name": "Kyrgyzstan",
+    "tier": "global"
+  },
+  {
+    "code": "LA",
+    "name": "Lao People's Democratic Republic",
+    "tier": "global"
+  },
+  {
+    "code": "LV",
+    "name": "Latvia",
+    "tier": "global"
+  },
+  {
+    "code": "LB",
+    "name": "Lebanon",
+    "tier": "global"
+  },
+  {
+    "code": "LS",
+    "name": "Lesotho",
+    "tier": "global"
+  },
+  {
+    "code": "LR",
+    "name": "Liberia",
+    "tier": "global"
+  },
+  {
+    "code": "LY",
+    "name": "Libya",
+    "tier": "global"
+  },
+  {
+    "code": "LI",
+    "name": "Liechtenstein",
+    "tier": "global"
+  },
+  {
+    "code": "LT",
+    "name": "Lithuania",
+    "tier": "global"
+  },
+  {
+    "code": "LU",
+    "name": "Luxembourg",
+    "tier": "global"
+  },
+  {
+    "code": "MO",
+    "name": "Macao",
+    "tier": "global"
+  },
+  {
+    "code": "MG",
+    "name": "Madagascar",
+    "tier": "global"
+  },
+  {
+    "code": "MW",
+    "name": "Malawi",
+    "tier": "global"
+  },
+  {
+    "code": "MY",
+    "name": "Malaysia",
+    "tier": "global"
+  },
+  {
+    "code": "MV",
+    "name": "Maldives",
+    "tier": "global"
+  },
+  {
+    "code": "ML",
+    "name": "Mali",
+    "tier": "global"
+  },
+  {
+    "code": "MH",
+    "name": "Marshall Islands",
+    "tier": "global"
+  },
+  {
+    "code": "MQ",
+    "name": "Martinique",
+    "tier": "global"
+  },
+  {
+    "code": "MR",
+    "name": "Mauritania",
+    "tier": "global"
+  },
+  {
+    "code": "MU",
+    "name": "Mauritius",
+    "tier": "global"
+  },
+  {
+    "code": "YT",
+    "name": "Mayotte",
+    "tier": "global"
+  },
+  {
+    "code": "MX",
+    "name": "Mexico",
+    "tier": "global"
+  },
+  {
+    "code": "FM",
+    "name": "Micronesia, Federated States of",
+    "tier": "global"
+  },
+  {
+    "code": "MD",
+    "name": "Moldova",
+    "tier": "global"
+  },
+  {
+    "code": "MC",
+    "name": "Monaco",
+    "tier": "global"
+  },
+  {
+    "code": "MN",
+    "name": "Mongolia",
+    "tier": "global"
+  },
+  {
+    "code": "ME",
+    "name": "Montenegro",
+    "tier": "global"
+  },
+  {
+    "code": "MS",
+    "name": "Montserrat",
+    "tier": "global"
+  },
+  {
+    "code": "MA",
+    "name": "Morocco",
+    "tier": "global"
+  },
+  {
+    "code": "MZ",
+    "name": "Mozambique",
+    "tier": "global"
+  },
+  {
+    "code": "MM",
+    "name": "Myanmar",
+    "tier": "global"
+  },
+  {
+    "code": "NR",
+    "name": "Nauru",
+    "tier": "global"
+  },
+  {
+    "code": "NP",
+    "name": "Nepal",
+    "tier": "global"
+  },
+  {
+    "code": "NL",
+    "name": "Netherlands",
+    "tier": "global"
+  },
+  {
+    "code": "NC",
+    "name": "New Caledonia",
+    "tier": "global"
+  },
+  {
+    "code": "NI",
+    "name": "Nicaragua",
+    "tier": "global"
+  },
+  {
+    "code": "NE",
+    "name": "Niger",
+    "tier": "global"
+  },
+  {
+    "code": "NU",
+    "name": "Niue",
+    "tier": "global"
+  },
+  {
+    "code": "NF",
+    "name": "Norfolk Island",
+    "tier": "global"
+  },
+  {
+    "code": "MK",
+    "name": "North Macedonia",
+    "tier": "global"
+  },
+  {
+    "code": "MP",
+    "name": "Northern Mariana Islands",
+    "tier": "global"
+  },
+  {
+    "code": "NO",
+    "name": "Norway",
+    "tier": "global"
+  },
+  {
+    "code": "OM",
+    "name": "Oman",
+    "tier": "global"
+  },
+  {
+    "code": "PK",
+    "name": "Pakistan",
+    "tier": "global"
+  },
+  {
+    "code": "PW",
+    "name": "Palau",
+    "tier": "global"
+  },
+  {
+    "code": "PS",
+    "name": "Palestinian Territories",
+    "tier": "global"
+  },
+  {
+    "code": "PA",
+    "name": "Panama",
+    "tier": "global"
+  },
+  {
+    "code": "PG",
+    "name": "Papua New Guinea",
+    "tier": "global"
+  },
+  {
+    "code": "PY",
+    "name": "Paraguay",
+    "tier": "global"
+  },
+  {
+    "code": "PE",
+    "name": "Peru",
+    "tier": "global"
+  },
+  {
+    "code": "PN",
+    "name": "Pitcairn",
+    "tier": "global"
+  },
+  {
+    "code": "PL",
+    "name": "Poland",
+    "tier": "global"
+  },
+  {
+    "code": "PT",
+    "name": "Portugal",
+    "tier": "global"
+  },
+  {
+    "code": "PR",
+    "name": "Puerto Rico",
+    "tier": "global"
+  },
+  {
+    "code": "QA",
+    "name": "Qatar",
+    "tier": "global"
+  },
+  {
+    "code": "RO",
+    "name": "Romania",
+    "tier": "global"
+  },
+  {
+    "code": "RU",
+    "name": "Russian Federation",
+    "tier": "global"
+  },
+  {
+    "code": "RE",
+    "name": "Réunion",
+    "tier": "global"
+  },
+  {
+    "code": "BL",
+    "name": "Saint Barthélemy",
+    "tier": "global"
+  },
+  {
+    "code": "SH",
+    "name": "Saint Helena, Ascension and Tristan da Cunha",
+    "tier": "global"
+  },
+  {
+    "code": "KN",
+    "name": "Saint Kitts and Nevis",
+    "tier": "global"
+  },
+  {
+    "code": "LC",
+    "name": "Saint Lucia",
+    "tier": "global"
+  },
+  {
+    "code": "MF",
+    "name": "Saint Martin (French part)",
+    "tier": "global"
+  },
+  {
+    "code": "PM",
+    "name": "Saint Pierre and Miquelon",
+    "tier": "global"
+  },
+  {
+    "code": "VC",
+    "name": "Saint Vincent and the Grenadines",
+    "tier": "global"
+  },
+  {
+    "code": "WS",
+    "name": "Samoa",
+    "tier": "global"
+  },
+  {
+    "code": "SM",
+    "name": "San Marino",
+    "tier": "global"
+  },
+  {
+    "code": "ST",
+    "name": "Sao Tome and Principe",
+    "tier": "global"
+  },
+  {
+    "code": "SA",
+    "name": "Saudi Arabia",
+    "tier": "global"
+  },
+  {
+    "code": "SN",
+    "name": "Senegal",
+    "tier": "global"
+  },
+  {
+    "code": "RS",
+    "name": "Serbia",
+    "tier": "global"
+  },
+  {
+    "code": "SC",
+    "name": "Seychelles",
+    "tier": "global"
+  },
+  {
+    "code": "SL",
+    "name": "Sierra Leone",
+    "tier": "global"
+  },
+  {
+    "code": "SX",
+    "name": "Sint Maarten (Dutch part)",
+    "tier": "global"
+  },
+  {
+    "code": "SK",
+    "name": "Slovakia",
+    "tier": "global"
+  },
+  {
+    "code": "SI",
+    "name": "Slovenia",
+    "tier": "global"
+  },
+  {
+    "code": "SB",
+    "name": "Solomon Islands",
+    "tier": "global"
+  },
+  {
+    "code": "SO",
+    "name": "Somalia",
+    "tier": "global"
+  },
+  {
+    "code": "GS",
+    "name": "South Georgia and the South Sandwich Islands",
+    "tier": "global"
+  },
+  {
+    "code": "KR",
+    "name": "South Korea",
+    "tier": "global"
+  },
+  {
+    "code": "SS",
+    "name": "South Sudan",
+    "tier": "global"
+  },
+  {
+    "code": "ES",
+    "name": "Spain",
+    "tier": "global"
+  },
+  {
+    "code": "LK",
+    "name": "Sri Lanka",
+    "tier": "global"
+  },
+  {
+    "code": "SD",
+    "name": "Sudan",
+    "tier": "global"
+  },
+  {
+    "code": "SR",
+    "name": "Suriname",
+    "tier": "global"
+  },
+  {
+    "code": "SJ",
+    "name": "Svalbard and Jan Mayen",
+    "tier": "global"
+  },
+  {
+    "code": "SE",
+    "name": "Sweden",
+    "tier": "global"
+  },
+  {
+    "code": "CH",
+    "name": "Switzerland",
+    "tier": "global"
+  },
+  {
+    "code": "SY",
+    "name": "Syrian Arab Republic",
+    "tier": "global"
+  },
+  {
+    "code": "TW",
+    "name": "Taiwan",
+    "tier": "global"
+  },
+  {
+    "code": "TJ",
+    "name": "Tajikistan",
+    "tier": "global"
+  },
+  {
+    "code": "TZ",
+    "name": "Tanzania",
+    "tier": "global"
+  },
+  {
+    "code": "TH",
+    "name": "Thailand",
+    "tier": "global"
+  },
+  {
+    "code": "TL",
+    "name": "Timor-Leste",
+    "tier": "global"
+  },
+  {
+    "code": "TG",
+    "name": "Togo",
+    "tier": "global"
+  },
+  {
+    "code": "TK",
+    "name": "Tokelau",
+    "tier": "global"
+  },
+  {
+    "code": "TO",
+    "name": "Tonga",
+    "tier": "global"
+  },
+  {
+    "code": "TN",
+    "name": "Tunisia",
+    "tier": "global"
+  },
+  {
+    "code": "TM",
+    "name": "Turkmenistan",
+    "tier": "global"
+  },
+  {
+    "code": "TC",
+    "name": "Turks and Caicos Islands",
+    "tier": "global"
+  },
+  {
+    "code": "TV",
+    "name": "Tuvalu",
+    "tier": "global"
+  },
+  {
+    "code": "TR",
+    "name": "Türkiye",
+    "tier": "global"
+  },
+  {
+    "code": "UA",
+    "name": "Ukraine",
+    "tier": "global"
+  },
+  {
+    "code": "AE",
+    "name": "United Arab Emirates",
+    "tier": "global"
+  },
+  {
+    "code": "UM",
+    "name": "United States Minor Outlying Islands",
+    "tier": "global"
+  },
+  {
+    "code": "UY",
+    "name": "Uruguay",
+    "tier": "global"
+  },
+  {
+    "code": "UZ",
+    "name": "Uzbekistan",
+    "tier": "global"
+  },
+  {
+    "code": "VU",
+    "name": "Vanuatu",
+    "tier": "global"
+  },
+  {
+    "code": "VE",
+    "name": "Venezuela, Bolivarian Republic of",
+    "tier": "global"
+  },
+  {
+    "code": "VN",
+    "name": "Vietnam",
+    "tier": "global"
+  },
+  {
+    "code": "VG",
+    "name": "Virgin Islands, British",
+    "tier": "global"
+  },
+  {
+    "code": "VI",
+    "name": "Virgin Islands, U.S.",
+    "tier": "global"
+  },
+  {
+    "code": "WF",
+    "name": "Wallis and Futuna",
+    "tier": "global"
+  },
+  {
+    "code": "EH",
+    "name": "Western Sahara",
+    "tier": "global"
+  },
+  {
+    "code": "YE",
+    "name": "Yemen",
+    "tier": "global"
+  },
+  {
+    "code": "AX",
+    "name": "Åland Islands",
+    "tier": "global"
+  }
+]
