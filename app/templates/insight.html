@@ -1,0 +1,3 @@
+{% extends 'base.html' %}{% block title %}{{record.title}}{% endblock %}{% block content %}
+<article class="hero"><div class="eyebrow">Practical automation guidance</div><h1>{{record.title}}</h1><p class="sub">{{record.summary}}</p></article><section class="card" style="margin-top:28px;max-width:880px"><p style="white-space:pre-line">{{record.body_text}}</p><p><a href="/insights">← All resources</a></p></section>
+{% endblock %}
