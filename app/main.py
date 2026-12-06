@@ -465,6 +465,11 @@ async def portal(request: Request, token: str = ""):
     t = portal_tenant(token)
     return page("portal.html", request, tenant=t, token=token, active=service_enabled(t))
 
+@app.get("/content-studio", response_class=HTMLResponse)
+async def content_studio_showcase(request: Request):
+    return page("studio_public.html",request)
+
+
 @app.get("/portal/studio", response_class=HTMLResponse)
 async def portal_studio(request: Request, token: str = ""):
     t=portal_tenant(token)
