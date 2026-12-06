@@ -39,13 +39,16 @@ app.mount('/static',StaticFiles(directory=str(BASE/'static')),name='static')
 async def security_headers(request: Request, call_next):
     if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and request.method=="GET" and request.url.path=="/":
         return RedirectResponse("/nexus",status_code=303)
-    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/health","/nexus","/nexus/lab","/nexus/lab/export","/agent-os","/content-studio","/privacy","/terms","/markets","/robots.txt") and not request.url.path.startswith("/static/")):
+    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/agent-os","/content-studio","/privacy","/terms","/markets","/robots.txt") and not request.url.path.startswith("/static/")):
         return JSONResponse({"detail":"Isolated demo: no account, data collection, billing or external actions."},status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
+    if request.url.path=="/nexus/command":
+        response.headers["Content-Security-Policy"] += "; media-src 'self' blob:"
+        response.headers["Cache-Control"]="no-store"
     if request.url.path.startswith(("/portal","/paypal","/optin","/internal")):
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
@@ -944,3 +947,8 @@ async def nexus_lab_export(industry:str="services",channel:str="linkedin"):
     lines.extend(["","Editorial calendar:"]+[r["day"]+": "+r["asset"] for r in pack["calendar"]])
     lines.extend(["","Approval checks:",*pack["checks"]])
     return PlainTextResponse("\n".join(lines),headers={"Content-Disposition":"attachment; filename=vayrai-example-campaign.txt"})
+
+
+@app.get("/nexus/command",response_class=HTMLResponse)
+async def nexus_command(request:Request):
+    return page("nexus_command.html",request)
