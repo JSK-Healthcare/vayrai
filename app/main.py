@@ -12,7 +12,7 @@ from contextlib import contextmanager, asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
-from . import growth, autonomy, planning, nurture, markets, agents, social
+from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio
 from urllib.parse import quote
 
 import httpx
@@ -91,6 +91,7 @@ def init_db():
         c.executescript(SCHEMA)
         growth.initialize(c)
         autonomy.init(c)
+        content_studio.init(c)
         cols={r['name'] for r in c.execute('PRAGMA table_info(tenants)')}
         if 'portal_token_expires_at' not in cols:
             c.execute('ALTER TABLE tenants ADD COLUMN portal_token_expires_at TEXT')
@@ -463,6 +464,76 @@ async def portal_access_send(request: Request, email: str = Form(...)):
 async def portal(request: Request, token: str = ""):
     t = portal_tenant(token)
     return page("portal.html", request, tenant=t, token=token, active=service_enabled(t))
+
+@app.get("/content-studio", response_class=HTMLResponse)
+async def content_studio_showcase(request: Request):
+    return page("studio_public.html",request)
+
+
+@app.get("/portal/studio", response_class=HTMLResponse)
+async def portal_studio(request: Request, token: str = ""):
+    t=portal_tenant(token)
+    if not service_enabled(t): raise HTTPException(403,"Subscription inactive")
+    with db() as c:
+        result=content_studio.listing(c,t)
+    return page("studio.html",request,tenant=t,token=token,studio=result,
+                studio_platforms=content_studio.PLATFORMS,studio_tones=content_studio.TONES)
+
+
+@app.post("/portal/studio/draft")
+async def portal_studio_draft(request: Request, token: str = Form(...), platform: str = Form(...),
+                              topic: str = Form(...), audience: str = Form(...),
+                              tone: str = Form("professional"), facts: str = Form("")):
+    throttle(request,"studio-draft",12)
+    t=portal_tenant(token)
+    if not service_enabled(t): raise HTTPException(403,"Subscription inactive")
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            content_studio.create(c,t,{"platform":platform,"topic":topic,"audience":audience,"tone":tone,"facts":facts})
+            c.execute("COMMIT")
+        except ValueError as exc:
+            c.execute("ROLLBACK")
+            raise HTTPException(422,str(exc)[:160])
+    return RedirectResponse(f"/portal/studio?token={quote(token)}",status_code=303)
+
+
+@app.post("/portal/studio/review")
+async def portal_studio_review(request: Request,token: str = Form(...),post_id: str = Form(...),
+                                action: str = Form(...), scheduled_for: str = Form("")):
+    throttle(request,"studio-review",25)
+    t=portal_tenant(token)
+    if not service_enabled(t): raise HTTPException(403,"Subscription inactive")
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            content_studio.transition(c,t,post_id,action,scheduled_for)
+            c.execute("COMMIT")
+        except ValueError as exc:
+            c.execute("ROLLBACK")
+            raise HTTPException(422,str(exc)[:160])
+    return RedirectResponse(f"/portal/studio?token={quote(token)}",status_code=303)
+
+
+@app.post("/portal/studio/ai")
+async def portal_studio_ai(request: Request,token: str = Form(...),post_id: str = Form(...),
+                            consent: str = Form("")):
+    throttle(request,"studio-ai",6)
+    t=portal_tenant(token)
+    if not service_enabled(t): raise HTTPException(403,"Subscription inactive")
+    if consent!="yes":raise HTTPException(422,"AI processing consent required")
+    if not (os.getenv("AI_ENABLED","false").lower()=="true" and
+            os.getenv("AI_CONTENT_ENABLED","false").lower()=="true" and
+            os.getenv("OPENAI_API_KEY")):
+        raise HTTPException(409,"AI Content Studio is not yet enabled")
+    if not reserve_ai(t["id"]):raise HTTPException(429,"AI monthly budget exhausted")
+    try:
+        with db() as c:
+            await content_studio.ai_improve(c,t,post_id)
+    except ValueError as exc:
+        raise HTTPException(422,str(exc)[:160])
+    return RedirectResponse(f"/portal/studio?token={quote(token)}",status_code=303)
+
 
 @app.post("/portal/config")
 async def portal_config(request: Request, token: str = Form(...), notify_email: str = Form(...), booking_url: str = Form(...), faq: str = Form("")):
