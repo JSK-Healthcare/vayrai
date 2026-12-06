@@ -11,7 +11,7 @@ import json
 import os
 import signal
 import time
-from app import main, autonomy, growth, retention
+from app import main, autonomy, growth, retention, agents
 
 stop=False
 
@@ -39,7 +39,9 @@ def once():
     if autonomy.enabled() and out['enabled'] and retention.enabled():
         with main.db() as c:
             retention_result=retention.prune(c)
-    return {"enabled":out['enabled'],"processed":out['processed'],"types":[x['kind'] for x in out.get('jobs',[])],"growth_decision":out.get('growth_decision',{}).get('action','no_change'),
+    with main.db() as c:
+        agent_counts=agents.snapshot(c)
+    return {"agent_os":{"roles":len(agents.ROLES),"pipeline":agent_counts,"mode":"draft_only"},"enabled":out['enabled'],"processed":out['processed'],"types":[x['kind'] for x in out.get('jobs',[])],"growth_decision":out.get('growth_decision',{}).get('action','no_change'),
             "retention_enabled":retention_result.get('enabled',False)}
 
 if __name__=='__main__':

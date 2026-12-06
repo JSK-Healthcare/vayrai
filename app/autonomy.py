@@ -15,7 +15,7 @@ import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
-from . import intelligence, growth, nurture
+from . import intelligence, growth, nurture, agents
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS ops_state (
@@ -74,7 +74,7 @@ APPROVED_RESOURCES = [
      "Make automated communications accurate, clear and easy to stop. Use verified business facts, avoid invented testimonials and do not claim to be human. Send promotional messages only through compliant channels with a valid opt-out. Restrict access to customer information, use vendor agreements where appropriate and retain data only as long as needed. A safe system stops when it is uncertain rather than guessing."),
 ]
 
-ALLOWED_KINDS = {"prepare_audit", "deliver_audit", "deliver_client_lead", "send_optin_confirmation", "send_nurture", "publish_resource", "daily_guardrails"}
+ALLOWED_KINDS = {"prepare_audit", "deliver_audit", "deliver_client_lead", "send_optin_confirmation", "send_nurture", "publish_resource", "daily_guardrails", "draft_agent_playbook", "review_agent_playbook"}
 SIDE_EFFECT_KINDS = {"deliver_audit", "deliver_client_lead", "send_optin_confirmation", "send_nurture", "publish_resource"}
 MAX_JOBS_PER_CYCLE = 20
 
@@ -98,6 +98,7 @@ def enabled():
 def init(conn):
     conn.executescript(SCHEMA)
     nurture.setup(conn)
+    agents.initialise(conn)
     conn.execute("INSERT OR IGNORE INTO ops_state(name,value,updated_at) VALUES('emergency_stop','0',?)",(stamp(),))
     for index, (slug, title, summary, body) in enumerate(APPROVED_RESOURCES):
         # Never overwrite text on an existing approved or published record.
@@ -150,6 +151,8 @@ def permission(kind, smtp_ready=False):
         return False, "Autonomy disabled or global kill switch active"
     if kind == "prepare_audit":
         return True, ""
+    if kind in {"draft_agent_playbook", "review_agent_playbook"}:
+        return True, ""  # Private draft-only planning; global kill switch still applies
     if kind == "daily_guardrails":
         return True, ""
     if kind == "deliver_audit":
@@ -435,6 +438,12 @@ def run_cycle(db_factory, send_mail, smtp_ready=False, maximum=10, ai_reserve=No
                 elif job['kind']=="publish_resource":
                     with c:
                         detail=publish_resource(c,payload['slug'])
+                elif job['kind']=="draft_agent_playbook":
+                    with c:
+                        detail=agents.generate(c,payload['playbook_id'])
+                elif job['kind']=="review_agent_playbook":
+                    with c:
+                        detail=agents.review(c,payload['playbook_id'])
                 elif job['kind']=="daily_guardrails":
                     with c:
                         detail=check_guardrails(c)
@@ -477,4 +486,5 @@ def scorecard(conn):
             "autonomy_enabled":enabled() and not emergency_stopped(conn),"emergency_stop":emergency_stopped(conn),"audit_delivery_enabled":flag('AUDIT_EMAIL_ENABLED'),
             "client_notification_delivery_enabled":flag('CLIENT_LEAD_DELIVERY_ENABLED'),
             "organic_resource_publishing_enabled":flag('CONTENT_AUTOPUBLISH_ENABLED'),
-            "outbound_cold_email_enabled":False,"paid_ads_autospend_enabled":False}
+            "outbound_cold_email_enabled":False,"paid_ads_autospend_enabled":False,
+            "agent_playbooks":agents.snapshot(conn),"agent_roles":len(agents.ROLES)}
