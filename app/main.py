@@ -12,7 +12,7 @@ from contextlib import contextmanager, asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
-from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio
+from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni
 from urllib.parse import quote
 
 import httpx
@@ -39,7 +39,7 @@ app.mount('/static',StaticFiles(directory=str(BASE/'static')),name='static')
 async def security_headers(request: Request, call_next):
     if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and request.method=="GET" and request.url.path=="/":
         return RedirectResponse("/nexus",status_code=303)
-    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/agent-os","/content-studio","/privacy","/terms","/markets","/robots.txt") and not request.url.path.startswith("/static/")):
+    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/robots.txt") and not request.url.path.startswith("/static/")):
         return JSONResponse({"detail":"Isolated demo: no account, data collection, billing or external actions."},status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -103,6 +103,7 @@ def init_db():
         content_studio.init(c)
         nexus.init(c)
         nexus_intelligence.init(c)
+        omni.init(c)
         cols={r['name'] for r in c.execute('PRAGMA table_info(tenants)')}
         if 'portal_token_expires_at' not in cols:
             c.execute('ALTER TABLE tenants ADD COLUMN portal_token_expires_at TEXT')
@@ -1015,3 +1016,80 @@ async def intelligence_github(request:Request):
 @app.get("/nexus/studio",response_class=HTMLResponse)
 async def nexus_studio_page(request:Request):
     return page("nexus_studio.html",request,packs=nexus_studio.catalog(),roles=nexus_studio.ROLES,permissions=nexus_studio.PERMISSIONS)
+
+
+@app.get("/nexus/omni",response_class=HTMLResponse)
+async def omni_public(request:Request,industry:str="services",objective:str="campaign",channel:str="linkedin"):
+    try: p=omni.demo(industry,objective,channel)
+    except ValueError as e:raise HTTPException(422,str(e))
+    return page("omni.html",request,project=p,industries=nexus.DEMO_BUSINESSES,
+        objectives=omni.TITLES,channels=nexus_lab.CHANNELS,industry=industry,objective=objective,channel=channel)
+
+@app.get("/nexus/omni/export")
+async def omni_demo_export(industry:str="services",objective:str="campaign",channel:str="linkedin"):
+    from fastapi.responses import PlainTextResponse
+    try: p=omni.demo(industry,objective,channel)
+    except ValueError as e:raise HTTPException(422,str(e))
+    return PlainTextResponse(omni.export_text(p),headers={"Content-Disposition":"attachment; filename=vayrai-omni-sample.txt"})
+
+def omni_private_tenant(token):
+    t=nexus_tenant(token)
+    if not omni.ready():raise HTTPException(409,"OMNI private workspace requires verified durable storage and encryption")
+    return t
+
+@app.get("/portal/omni",response_class=HTMLResponse)
+async def omni_private(request:Request,token:str=""):
+    t=nexus_tenant(token)
+    try:
+        with db() as c:projects=omni.listing(c,t["id"]) if omni.ready() else []
+    except ValueError:raise HTTPException(409,"Project integrity check failed")
+    return page("omni_private.html",request,token=token,projects=projects,ready=omni.ready(),
+        model_ready=nexus_intelligence.model_ready(),objectives=omni.TITLES)
+
+@app.post("/portal/omni/action")
+async def omni_action(request:Request,token:str=Form(...),action:str=Form(...),objective:str=Form("campaign"),
+    brief:str=Form(""),ident:str=Form(""),version:int=Form(0),include_knowledge:str=Form(""),include_metrics:str=Form("")):
+    throttle(request,"omni-action",30)
+    t=omni_private_tenant(token)
+    try:
+        with db() as c:
+            if action=="create":
+                brief=nexus.clean(brief,500);context={}
+                if include_knowledge=="yes":
+                    context["facts"]=[r["title"]+": "+r["body"] for r in nexus_intelligence.relevant(c,t["id"],brief)]
+                if include_metrics=="yes":context["metrics"]=nexus_intelligence.local_summary(c,t["id"])
+                omni.create(c,t["id"],t["business"],objective,brief,context)
+            elif action=="delete":omni.remove(c,t["id"],ident)
+            elif action in ("advance","run","approve","cancel"):omni.update(c,t["id"],ident,version,action)
+            else:raise ValueError("Unknown action")
+    except ValueError as e:raise HTTPException(422,str(e))
+    return RedirectResponse("/portal/omni?token="+quote(token),status_code=303)
+
+@app.post("/portal/omni/model")
+async def omni_model(request:Request,token:str=Form(...),ident:str=Form(...),version:int=Form(...),consent:str=Form("")):
+    throttle(request,"omni-model",3)
+    t=omni_private_tenant(token)
+    if consent!="yes":raise HTTPException(422,"Explicit model processing consent required")
+    if not nexus_intelligence.model_ready():raise HTTPException(409,"Model not enabled")
+    try:
+        with db() as c:record=omni.load(c,t["id"],ident)
+        p=record["project"]
+        if record["version"]!=version or p["status"]!="awaiting_review" or p["model_draft"] is not None:
+            raise ValueError("Project not eligible for model draft")
+    except ValueError as e:raise HTTPException(422,str(e))
+    if not reserve_ai(t["id"]):raise HTTPException(429,"AI budget exhausted")
+    mode={"campaign":"campaign","growth":"strategy","operations":"operations","profit":"profit"}[p["objective"]]
+    try:
+        answer=await nexus_intelligence.draft(p["brief"],mode,{"project":p["context"],"deliverables":[x["output"] for x in p["tasks"]]})
+        with db() as c:omni.update(c,t["id"],ident,version,"model",answer)
+    except ValueError as e:raise HTTPException(409,str(e))
+    return RedirectResponse("/portal/omni?token="+quote(token),status_code=303)
+
+@app.get("/portal/omni/export")
+async def omni_export(token:str="",ident:str=""):
+    from fastapi.responses import PlainTextResponse
+    t=omni_private_tenant(token)
+    try:
+        with db() as c:p=omni.load(c,t["id"],ident)["project"]
+    except ValueError:raise HTTPException(404,"Project unavailable")
+    return PlainTextResponse(omni.export_text(p),headers={"Content-Disposition":"attachment; filename=vayrai-omni-project.txt"})
