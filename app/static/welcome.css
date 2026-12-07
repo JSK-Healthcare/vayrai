@@ -23,3 +23,29 @@ body:has(.welcome) .consent-strip button.alt,body:has(.assessment) .consent-stri
 @media(max-width:900px){.welcome-hero{grid-template-columns:1fr;gap:28px}.welcome-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.welcome-tools{grid-template-columns:repeat(2,minmax(0,1fr))}.welcome-band{grid-template-columns:1fr}.site-nav .navlinks{gap:12px}}
 @media(max-width:580px){nav.site-nav{gap:12px;align-items:flex-start;flex-direction:column}.site-nav .navlinks{width:100%;gap:8px 14px;font-size:.88rem}.site-nav .navlinks>a.nav-cta{padding:9px 12px}.tools-menu{left:0;right:auto;min-width:200px}.welcome-grid,.welcome-plans,.assessment-fields{grid-template-columns:1fr}.welcome-hero{padding:24px 17px;border-radius:20px}.welcome-visual{padding:17px}.visual-task{gap:8px;padding:12px 8px}.visual-state{display:none}.visual-task{grid-template-columns:auto 1fr}.welcome-section{padding:42px 0 10px}.welcome-actions .welcome-button{width:100%}.welcome-proof{justify-content:flex-start;gap:8px}.welcome-tools{grid-template-columns:1fr}.welcome-band{margin-top:30px}.welcome-final{margin-top:35px}.assessment-card{padding:18px}.assessment .report-actions .welcome-button{width:100%}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
+
+/* VAYRAI refined launch identity: ink, porcelain and electric teal. */
+body:has(.welcome),body:has(.assessment){background:#f6f8fa;color:#122b38}
+.welcome,.assessment{--ink:#102c3a;--soft:#475e6b;--green:#09695f;--line:#dbe4e9;--paper:#fff;--lime:#d9f5ec}
+nav.site-nav{padding-top:16px;padding-bottom:16px}.site-nav .brand{letter-spacing:.045em}.site-nav .navlinks>a.nav-cta{font-weight:750;box-shadow:0 3px 12px #0b665119}
+body:has(.welcome) .site-nav .brand,body:has(.assessment) .site-nav .brand{color:#102c3a}
+body:has(.welcome) .site-nav .navlinks>a.nav-cta,body:has(.assessment) .site-nav .navlinks>a.nav-cta{background:#09695f}
+.welcome-hero{background:radial-gradient(ellipse at 95% 12%,#0d5e65 0%,transparent 52%),linear-gradient(135deg,#081d31,#103849 80%);border:1px solid #1f505c;position:relative;isolation:isolate;overflow:hidden;min-height:510px;box-shadow:0 18px 55px #123b4c1a}
+.welcome-hero::before{content:"";position:absolute;inset:0;background-image:linear-gradient(#c4fff20a 1px,transparent 1px),linear-gradient(90deg,#c4fff20a 1px,transparent 1px);background-size:40px 40px;mask-image:linear-gradient(90deg,transparent,#000);z-index:-1;pointer-events:none}
+.welcome-hero h1{color:#f6fafc;font-weight:750;letter-spacing:-.058em;font-size:clamp(2.5rem,5.1vw,4.65rem)}.welcome-hero h1 em{color:#7aebd2}
+.welcome-hero .welcome-kicker{color:#a6e9d9;letter-spacing:.09em}.welcome-hero .welcome-lead{color:#d1e1e8}.welcome-hero p.welcome-small{color:#c0d7dc;max-width:520px}
+.welcome-hero .welcome-button.primary{background:#84eed1;color:#10342e;box-shadow:0 8px 24px #39e4b223}
+.welcome-hero .welcome-button.secondary{border-color:#7397a5;color:#eefbff}.welcome-hero .welcome-button:hover{filter:brightness(1.09)}
+.welcome-visual{background:linear-gradient(155deg,#173d4b,#123140);border:1px solid #5f9ca373;border-radius:19px;box-shadow:0 26px 56px #020d1a64;padding:24px}
+.visual-top{border-bottom:1px solid #507680;padding-bottom:15px}.visual-tag{background:#0b2b38;border-color:#497780;color:#ccede9}.visual-icon{background:#1e6b66;color:#d0fff0;border:1px solid #51958b}.visual-task{background:#1a4350;border-color:#416b75}.visual-state{color:#b8f1d9}.visual-bottom{color:#c1dfe0}
+.welcome .visual-head h2{color:#f8ffff}.welcome .visual-head p{color:#cde3e5}
+.welcome-proof{padding:24px 10px;color:#3a5964}.welcome-kicker{color:#09695f}
+.welcome-section{padding-top:70px}.welcome-grid{gap:18px}.service-tile{border-radius:16px;padding:27px;background:#fff;box-shadow:0 6px 24px #18374b06;transition:box-shadow .18s,border-color .18s,transform .18s}
+.service-tile:hover{border-color:#84bcb3;box-shadow:0 12px 30px #123a4810;transform:translateY(-2px)}
+.service-number{background:#e4f5f2;color:#0c665e;border:1px solid #c9e6e0;width:42px;height:42px;border-radius:12px}.service-number svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.welcome-band{background:linear-gradient(120deg,#e5f6f2,#eef5f7);border-color:#cbe3e0}.welcome-steps b{color:#09695f;border:1px solid #c6e4dd}.welcome-button.primary,.assessment button.welcome-button.primary{background:#09695f;color:white}.welcome-button.secondary{border-color:#90b3b7;color:#0b635c}.welcome-tools a{border-radius:13px;transition:border-color .18s,box-shadow .18s}.welcome-tools a:hover{box-shadow:0 6px 16px #183c4820}.welcome-plans .featured{border:2px solid #0c8275}.welcome-plans ul{color:#3a5964}.welcome-final{background:radial-gradient(ellipse at 90% 0,#0d5c64,transparent 55%),#102c3b}.welcome-final .welcome-button.primary{background:#84eed1;color:#10342e}
+.assessment-card{box-shadow:0 10px 32px #19384509;border-radius:18px}.assessment input,.assessment select{background:#f7fafb;color:#102c3a;border-color:#9fb6c1}.assessment-result .priority{background:#e1f5ee;color:#0f6157}.assessment h1{color:#102c3a}.welcome-faq summary{color:#183b49}
+.welcome-hero a:focus-visible{outline-color:#b4ffea}.site-nav details summary:focus-visible{outline-color:#0d8a7d}
+@media(max-width:900px){.welcome-hero{min-height:0}.welcome-section{padding-top:52px}}
+@media(max-width:580px){.welcome-hero{padding:26px 18px}.welcome-hero h1{font-size:clamp(2.25rem,10vw,3.1rem)}.welcome-hero .welcome-kicker{font-size:.71rem}.welcome-visual{padding:16px}.welcome-section{padding-top:40px}.service-tile{padding:22px}}
+@media(prefers-reduced-motion:reduce){.service-tile:hover{transform:none}}
