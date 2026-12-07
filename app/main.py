@@ -1115,7 +1115,7 @@ async def welcome_home(request:Request):
 
 @app.get("/assessment",response_class=HTMLResponse)
 async def free_assessment(request:Request):
-    return page("assessment.html",request,fields=assessment.FIELDS,labels=ASSESSMENT_LABELS,assessment_ai_ready=assessment.ready())
+    return page("assessment.html",request,fields=assessment.FIELDS,labels=ASSESSMENT_LABELS,assessment_ai_ready=assessment.ready(),assessment_provider_name="Groq" if assessment.provider()=="groq" else "OpenAI")
 
 @app.post("/assessment/ai",response_class=HTMLResponse)
 async def ai_assessment(request:Request,domain:str=Form(...),industry:str=Form(...),goal:str=Form(...),visibility:str=Form(...),followup:str=Form(...),content:str=Form(...),operations:str=Form(...),consent:str=Form("")):
