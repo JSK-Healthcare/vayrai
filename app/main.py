@@ -10,6 +10,7 @@ import time
 import uuid
 from contextlib import contextmanager, asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
 from email.message import EmailMessage
 from pathlib import Path
 from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment, model_router, workforce, service_suite, launch_readiness
@@ -72,6 +73,7 @@ CREATE TABLE IF NOT EXISTS leads (
  question TEXT NOT NULL, summary TEXT, created_at TEXT NOT NULL,
  FOREIGN KEY(tenant_id) REFERENCES tenants(id));
 CREATE TABLE IF NOT EXISTS webhook_events (id TEXT PRIMARY KEY, received_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS payment_receipts (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, amount_cents INTEGER NOT NULL, received_at TEXT NOT NULL, FOREIGN KEY(tenant_id) REFERENCES tenants(id));
 CREATE TABLE IF NOT EXISTS counters (key TEXT PRIMARY KEY, count INTEGER NOT NULL DEFAULT 0);
 """
 
@@ -197,7 +199,9 @@ def issue_portal_link(tenant_id):
         email = t["email"]
     sent = send_mail(email, "Your VAYRAI onboarding link", f"Open your private setup page:\n{SITE}/portal?token={quote(token)}\n\nDo not forward this link. You can request another link if needed.")
     if not sent:
-        # Token is not logged or exposed. Use the payment email to resend after configuring SMTP.
+        # Clear only the undelivered token, never a newer concurrently issued token.
+        with db() as c:
+            c.execute("UPDATE tenants SET portal_token_hash=NULL,portal_token_expires_at=NULL WHERE id=? AND portal_token_hash=?",(tenant_id,digest_token(token)))
         return False
     return True
 
@@ -290,7 +294,7 @@ async def terms(request: Request):
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "paypal_mode": PP_MODE, "live_payment_enabled": payment_ready()}
+    return {"status": "ok", "paypal_mode": PP_MODE, "live_payment_enabled": PP_MODE=="live" and payment_ready() and not launch_readiness.flag("NEXUS_PUBLIC_DEMO_ONLY")}
 
 @app.post("/audit")
 async def audit(request: Request, email: str = Form(...), business: str = Form(...), website: str = Form(...), consent: str = Form(""), website_field: str = Form(""), industry: str = Form("general"), goal: str = Form("lead_capture"), ai_optin: str = Form(""), marketing_optin: str = Form(""), country_code: str = Form("US")):
@@ -414,6 +418,8 @@ async def paypal_webhook(request: Request):
         event = json.loads(raw)
     except (json.JSONDecodeError, UnicodeDecodeError):
         raise HTTPException(400, "Invalid event")
+    if not isinstance(event,dict) or not isinstance(event.get("resource"),dict):
+        raise HTTPException(400,"Invalid event")
     if not await verify_paypal_event(request, event):
         raise HTTPException(403, "Signature verification failed")
     eid = event.get("id")
@@ -440,15 +446,24 @@ async def paypal_webhook(request: Request):
                 amount = resource.get("amount") or {}
                 value = amount.get("total") or amount.get("value")
                 currency = amount.get("currency") or amount.get("currency_code")
+                receipt = resource.get("id")
+                receipt_ok = isinstance(receipt,str) and bool(re.fullmatch(r"[A-Za-z0-9_-]{1,128}",receipt))
                 try:
-                    enough = float(value) >= PLAN_PRICES[t["plan"]] - .01 and currency == "USD"
-                except (TypeError, ValueError):
+                    amount_decimal = Decimal(str(value))
+                    enough = amount_decimal.is_finite() and amount_decimal == Decimal(PLAN_PRICES[t["plan"]]) and currency == "USD"
+                except (InvalidOperation, TypeError, ValueError, KeyError):
                     enough = False
-                if enough and not t["paused"] and t["status"] not in ("cancelled", "suspended", "expired"):
-                    paid_until = (now() + timedelta(days=32)).isoformat()
-                    c.execute("UPDATE tenants SET status='active',paid_until=? WHERE id=?", (paid_until, t["id"]))
-                    newly_paid = t["id"] if not t["portal_token_hash"] else None
-                    accepted_payment_cents = int(round(float(value) * 100))
+                # Require a real payment identifier in live mode, deduplicate receipts
+                # independently of delivery-event IDs, and never treat approval as payment.
+                if enough and (receipt_ok or PP_MODE=="sandbox") and not t["paused"] and t["status"] not in ("cancelled", "suspended", "expired"):
+                    receipt_key = receipt if receipt_ok else "sandbox-event:"+eid
+                    cents=int(amount_decimal*100)
+                    inserted=c.execute("INSERT OR IGNORE INTO payment_receipts VALUES(?,?,?,?)",(receipt_key,t["id"],cents,iso())).rowcount
+                    if inserted:
+                        paid_until = (now() + timedelta(days=32)).isoformat()
+                        c.execute("UPDATE tenants SET status='active',paid_until=? WHERE id=?", (paid_until, t["id"]))
+                        newly_paid = t["id"] if not t["portal_token_hash"] else None
+                        accepted_payment_cents = cents
             elif kind in ("BILLING.SUBSCRIPTION.CANCELLED", "BILLING.SUBSCRIPTION.SUSPENDED", "BILLING.SUBSCRIPTION.EXPIRED"):
                 c.execute("UPDATE tenants SET status=?,paid_until=NULL WHERE id=?", (kind.rsplit(".", 1)[-1].lower(), t["id"]))
             elif kind in ("BILLING.SUBSCRIPTION.PAYMENT.FAILED", "PAYMENT.SALE.REFUNDED", "PAYMENT.SALE.REVERSED"):
