@@ -1,0 +1,41 @@
+name: VAYRAI corporate website draft
+on:
+  schedule:
+    - cron: '23 6 * * 1'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/corporate-draft.yml'
+      - 'scripts/corporate_draft_release.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: vayrai-corporate-draft
+  cancel-in-progress: false
+jobs:
+  draft:
+    if: github.repository == 'JSK-Healthcare/vayrai' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      VAYRAI_PUBLIC_DRAFT_ONLY: "true"
+      NEXUS_PUBLIC_DEMO_ONLY: "true"
+      AI_ENABLED: "false"
+      MODEL_ROUTER_ENABLED: "false"
+      AUTONOMY_ENABLED: "false"
+      AUTONOMY_KILL_SWITCH: "true"
+      BILLING_CHECKOUT_ENABLED: "false"
+      SOCIAL_PUBLISH_ENABLED: "false"
+      WORKFORCE_BRAND_MODEL_CONSENT: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install existing application dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Generate website release review pack
+        run: python -m scripts.corporate_draft_release
