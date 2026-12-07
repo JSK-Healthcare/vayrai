@@ -28,7 +28,8 @@ SCHEMA="""CREATE TABLE IF NOT EXISTS workforce_missions(
  ciphertext BLOB NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
  lease TEXT, lease_until TEXT);
 CREATE INDEX IF NOT EXISTS workforce_queue ON workforce_missions(state,created_at);
-CREATE INDEX IF NOT EXISTS workforce_scope ON workforce_missions(scope,created_at);"""
+CREATE INDEX IF NOT EXISTS workforce_scope ON workforce_missions(scope,created_at);
+CREATE TABLE IF NOT EXISTS workforce_brand_runs(week TEXT PRIMARY KEY, mission_id TEXT NOT NULL);"""
 def init(c):c.executescript(SCHEMA)
 def stamp():return datetime.now(timezone.utc).isoformat()
 def ready():
@@ -146,7 +147,8 @@ def _decode(row):
         if d["scope"]!=row["scope"] or d["id"]!=row["id"] or d["version"]!=row["version"] or d["mission"]["state"]!=row["state"]:raise ValueError()
         return {"id":row["id"],"version":row["version"],"mission":d["mission"],"updated_at":row["updated_at"]}
     except (InvalidToken,KeyError,ValueError,TypeError):raise ValueError("Mission integrity check failed") from None
-def create(c,scope,industry,objective,channel,use_models=False):
+def create(c,scope,industry,objective,channel,use_models=False,weekly_key=None):
+    if weekly_key is not None and scope!="brand":raise ValueError("Recurring schedule is brand-only")
     if not ready() or not eligible(c,scope):raise ValueError("Workforce is not enabled for this account")
     p=mission(industry,objective,channel,scope=="brand",use_models)
     if scope.startswith("tenant:"):
@@ -157,10 +159,14 @@ def create(c,scope,industry,objective,channel,use_models=False):
     c.execute("BEGIN IMMEDIATE")
     try:
         if not eligible(c,scope):raise ValueError("Account inactive")
+        if weekly_key is not None:
+            prior=c.execute("SELECT mission_id FROM workforce_brand_runs WHERE week=?",(weekly_key,)).fetchone()
+            if prior:c.execute("COMMIT");return prior[0]
         cap=10 if scope=="brand" else 4 if c.execute("SELECT plan FROM tenants WHERE id=?",(scope[7:],)).fetchone()[0]=="starter" else 12
         if c.execute("SELECT COUNT(*) FROM workforce_missions WHERE scope=? AND created_at>=?",(scope,now[:7]+"-01")).fetchone()[0]>=cap:raise ValueError("Monthly pilot mission quota reached")
         if c.execute("SELECT COUNT(*) FROM workforce_missions WHERE scope=?",(scope,)).fetchone()[0]>=100:raise ValueError("Mission storage capacity reached")
         c.execute("INSERT INTO workforce_missions VALUES(?,?,?,?,?,?,?,?,?)",(ident,scope,1,"queued",blob,now,now,None,None))
+        if weekly_key is not None:c.execute("INSERT INTO workforce_brand_runs VALUES(?,?)",(weekly_key,ident))
         c.execute("COMMIT")
     except Exception:c.execute("ROLLBACK");raise
     return ident
@@ -190,7 +196,10 @@ def claim(c):
     c.execute("BEGIN IMMEDIATE")
     try:
         if not worker_ready(c):c.execute("COMMIT");return None
-        rows=c.execute("SELECT * FROM workforce_missions WHERE state='queued' AND (lease IS NULL OR lease_until<=?) ORDER BY updated_at,created_at LIMIT 100",(stamp(),)).fetchall()
+        rows=c.execute("""SELECT m.* FROM workforce_missions m LEFT JOIN tenants t ON m.scope='tenant:'||t.id
+          WHERE m.state='queued' AND (m.lease IS NULL OR m.lease_until<=?) AND
+          ((m.scope='brand' AND ?=1) OR (t.status='active' AND t.paused=0 AND t.paid_until>? AND t.plan IN ('starter','growth')))
+          ORDER BY m.updated_at,m.created_at LIMIT 100""",(stamp(),int(model_router.flag("WORKFORCE_BRAND_ENABLED")),stamp())).fetchall()
         for row in rows:
             scope=row["scope"]
             if not eligible(c,scope):continue
@@ -220,8 +229,18 @@ def finish(c,job,model=None):
             c.execute("ROLLBACK");return False
         advance(p,model);_save(c,job["scope"],job["id"],job["version"],p);c.execute("COMMIT");return True
     except Exception:c.execute("ROLLBACK");raise
+def schedule_brand(c):
+    # An explicit opt-in creates at most one corporate draft mission per ISO week.
+    if not worker_ready(c) or not eligible(c,"brand") or not model_router.flag("WORKFORCE_BRAND_AUTOSCHEDULE"):return None
+    y,w,_=datetime.now(timezone.utc).isocalendar()
+    week=f"{y}-W{w:02d}"
+    if c.execute("SELECT 1 FROM workforce_brand_runs WHERE week=?",(week,)).fetchone():return None
+    try:return create(c,"brand","services","campaign" if w%2 else "growth","linkedin" if w%2 else "website",model_router.flag("WORKFORCE_BRAND_MODEL_CONSENT"),weekly_key=week)
+    except ValueError:return None
 async def tick(db):
-    with db() as c:job=claim(c)
+    with db() as c:
+        schedule_brand(c)
+        job=claim(c)
     if not job:return {"processed":False}
     result=None
     task=None if job["local_only"] else model_task(job["mission"],job["task"])
