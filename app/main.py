@@ -239,9 +239,12 @@ def page(name, request, **context):
 
 @app.get("/plans", response_class=HTMLResponse)
 async def legacy_plans(request: Request):
+    return tracked_landing(request,"index.html")
+
+def tracked_landing(request,template,**context):
     # International privacy default: no measurement cookies or A/B event until opt-in.
     if request.cookies.get('va_analytics_consent') != 'yes':
-        return page('index.html',request,variant='A')
+        return page(template,request,variant='A',**context)
     visitor=request.cookies.get('va_vid')
     if not growth.visitor_ok(visitor):
         visitor=growth.new_visitor()
@@ -250,7 +253,7 @@ async def legacy_plans(request: Request):
         if variant not in ('A','B'):
             variant=growth.choose_variant(c,visitor)
         growth.add_event(c,'landing_view',visitor,variant=variant,experiment=growth.EXPERIMENT)
-    response=page('index.html',request,variant=variant)
+    response=page(template,request,variant=variant,**context)
     secure=os.getenv('APP_ENV')=='production'
     response.set_cookie('va_vid',visitor,max_age=60*60*24*30,httponly=True,secure=secure,samesite='lax')
     response.set_cookie('va_home_variant',variant,max_age=60*60*24*30,httponly=True,secure=secure,samesite='lax')
@@ -1106,7 +1109,9 @@ ASSESSMENT_LABELS={"industry":"What kind of business do you run?","goal":"What w
 
 @app.get("/",response_class=HTMLResponse)
 async def welcome_home(request:Request):
-    return page("welcome.html",request,services=SERVICES)
+    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true":
+        return page("welcome.html",request,services=SERVICES,variant="A")
+    return tracked_landing(request,"welcome.html",services=SERVICES)
 
 @app.get("/assessment",response_class=HTMLResponse)
 async def free_assessment(request:Request):
