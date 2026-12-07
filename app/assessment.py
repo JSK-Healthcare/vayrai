@@ -1,7 +1,7 @@
 """Bounded model-assisted assessment: opt-in, no external tools, hard usage limits."""
 import os, hashlib, hmac, re
 from datetime import datetime, timezone
-from . import nexus_intelligence
+from . import nexus_intelligence, assessment_groq
 
 FIELDS={
  "industry": {"retail":"Retail and e-commerce","services":"Professional and local services","health":"Healthcare and wellness","hospitality":"Hospitality and food","other":"Other"},
@@ -15,9 +15,13 @@ SCHEMA="""CREATE TABLE IF NOT EXISTS assessment_claims (
  business_hash TEXT PRIMARY KEY, day TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS assessment_claim_day ON assessment_claims(day);"""
 def init(c):c.executescript(SCHEMA)
+def provider():
+    return os.getenv("ASSESSMENT_PROVIDER","openai")
 def ready():
+    selected=provider()
+    provider_ready=(selected=="openai" and nexus_intelligence.model_ready()) or (selected=="groq" and assessment_groq.ready())
     return (os.getenv("ASSESSMENT_AI_ENABLED")=="true" and
-        len(os.getenv("ASSESSMENT_ID_KEY",""))>=32 and nexus_intelligence.model_ready())
+        len(os.getenv("ASSESSMENT_ID_KEY",""))>=32 and provider_ready)
 def normalize_domain(domain):
     domain=domain.strip().lower().rstrip(".")
     if not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}",domain) or len(domain)>253:
@@ -41,4 +45,6 @@ def reserve(c,domain):
     except Exception:c.execute("ROLLBACK");raise
 async def analyze(answers):
     facts=clean_answers(answers)
+    if not ready():raise ValueError("AI assessment is not configured")
+    if provider()=="groq":return await assessment_groq.draft(facts)
     return await nexus_intelligence.draft("Prepare a concise, friendly business assessment with three concrete next steps, a realistic 30-day plan, uncertainty and suitable VAYRAI workspaces. Do not claim to have inspected the business or its website.","strategy",facts)
