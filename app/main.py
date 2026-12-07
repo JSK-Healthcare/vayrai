@@ -12,7 +12,7 @@ from contextlib import contextmanager, asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
-from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment, model_router
+from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment, model_router, workforce
 from urllib.parse import quote
 
 import httpx
@@ -37,7 +37,7 @@ app.mount('/static',StaticFiles(directory=str(BASE/'static')),name='static')
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/assessment","/intelligence","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/robots.txt") and not request.url.path.startswith("/static/")):
+    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/assessment","/intelligence","/workforce","/workforce/export","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/robots.txt") and not request.url.path.startswith("/static/")):
         return JSONResponse({"detail":"Isolated demo: no account, data collection, billing or external actions."},status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -104,6 +104,7 @@ def init_db():
         omni.init(c)
         assessment.init(c)
         model_router.init(c)
+        workforce.init(c)
         cols={r['name'] for r in c.execute('PRAGMA table_info(tenants)')}
         if 'portal_token_expires_at' not in cols:
             c.execute('ALTER TABLE tenants ADD COLUMN portal_token_expires_at TEXT')
@@ -1159,3 +1160,88 @@ async def intelligence_draft(request:Request):
         if not isinstance(body,dict) or set(body)!={"task","answers","consent"} or body["task"] not in ("marketing","strategy") or body["consent"] is not True:raise ValueError("Invalid request")
         return await model_router.run(db,body["task"],body["answers"],consent=True)
     except (ValueError,TypeError,UnicodeError):raise HTTPException(422,"Draft unavailable or invalid; no external action taken") from None
+
+
+@app.get("/workforce",response_class=HTMLResponse)
+async def workforce_public(request:Request,industry:str="services",objective:str="growth",channel:str="website",example:str="client"):
+    try:
+        if example not in ("client","brand"):raise ValueError("Invalid example")
+        p=workforce.demo(industry,objective,channel,example=="brand")
+    except ValueError as e:raise HTTPException(422,str(e))
+    return page("workforce.html",request,mission=p,industries=workforce.INDUSTRIES,objectives=workforce.OBJECTIVES,channels=workforce.CHANNELS,example=example,models=model_router.catalog())
+
+def workforce_download(p,kind):
+    from fastapi.responses import Response
+    try:body,mime,filename=workforce.export(p,kind)
+    except ValueError as e:raise HTTPException(422,str(e))
+    return Response(body,media_type=mime,headers={"Content-Disposition":'attachment; filename="'+filename+'"',"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
+
+@app.get("/workforce/export")
+async def workforce_public_export(industry:str="services",objective:str="growth",channel:str="website",example:str="client",kind:str="report"):
+    try:
+        if example not in ("client","brand"):raise ValueError("Invalid example")
+        p=workforce.demo(industry,objective,channel,example=="brand")
+    except ValueError as e:raise HTTPException(422,str(e))
+    return workforce_download(p,kind)
+
+@app.get("/portal/workforce",response_class=HTMLResponse)
+async def workforce_portal(request:Request,token:str=""):
+    t=nexus_tenant(token)
+    with db() as c:
+        try:missions=workforce.listing(c,workforce.scope_for(t["id"]))
+        except ValueError:raise HTTPException(409,"Mission integrity check failed")
+        active=workforce.worker_ready(c)
+    return page("workforce_portal.html",request,token=token,missions=missions,ready=workforce.ready(),worker_enabled=active,
+        industries=workforce.INDUSTRIES,objectives=workforce.OBJECTIVES,channels=workforce.CHANNELS,ai_ready=model_router.available())
+
+@app.post("/portal/workforce/action")
+async def workforce_portal_action(request:Request,token:str=Form(...),action:str=Form(...),industry:str=Form("services"),objective:str=Form("growth"),channel:str=Form("website"),consent:str=Form(""),ident:str=Form(""),version:int=Form(0)):
+    throttle(request,"workforce",15)
+    t=nexus_tenant(token);scope=workforce.scope_for(t["id"])
+    try:
+        with db() as c:
+            if action=="create":workforce.create(c,scope,industry,objective,channel,consent=="yes")
+            elif action in ("approve","cancel"):workforce.review(c,scope,ident,version,action)
+            else:raise ValueError("Unsupported action")
+    except ValueError as e:raise HTTPException(409,str(e))
+    return RedirectResponse("/portal/workforce?token="+quote(token),status_code=303)
+
+@app.get("/portal/workforce/export")
+async def workforce_portal_export(token:str="",ident:str="",kind:str="report"):
+    t=nexus_tenant(token)
+    with db() as c:
+        try:p=workforce.get(c,workforce.scope_for(t["id"]),ident)["mission"]
+        except ValueError:raise HTTPException(404,"Mission unavailable")
+    return workforce_download(p,kind)
+
+@app.get("/internal/workforce/brand")
+async def workforce_brand_status(request:Request):
+    require_autonomy_access(request)
+    with db() as c:
+        return {"enabled":workforce.ready() and workforce.eligible(c,"brand"),"worker_enabled":workforce.worker_ready(c),"missions":workforce.listing(c,"brand"),"external_actions":False}
+
+@app.post("/internal/workforce/brand")
+async def workforce_brand_action(request:Request):
+    require_autonomy_access(request);throttle(request,"workforce-brand",10)
+    raw=bytearray()
+    async for chunk in request.stream():
+        raw.extend(chunk)
+        if len(raw)>1500:raise HTTPException(413,"Request too large")
+    try:
+        b=json.loads(raw)
+        if not isinstance(b,dict):raise ValueError("Invalid request")
+        with db() as c:
+            if b.get("action")=="create" and set(b)=={"action","industry","objective","channel","consent"} and isinstance(b["consent"],bool):
+                return {"id":workforce.create(c,"brand",b["industry"],b["objective"],b["channel"],b["consent"])}
+            if b.get("action") in ("approve","cancel") and set(b)=={"action","id","version"} and isinstance(b["id"],str) and type(b["version"]) is int:
+                workforce.review(c,"brand",b["id"],b["version"],b["action"])
+                return {"updated":True}
+            raise ValueError("Invalid request")
+    except (ValueError,TypeError,UnicodeError):raise HTTPException(422,"Invalid or unavailable brand mission") from None
+
+@app.post("/internal/workforce/tick")
+async def workforce_tick(request:Request):
+    require_autonomy_access(request)
+    with db() as c:
+        if not workforce.worker_ready(c):raise HTTPException(409,"Workforce disabled")
+    return await workforce.tick(db)
