@@ -1,0 +1,26 @@
+"use strict";
+(()=>{
+ const context={clinic:"Sample dental practice · nonclinical enquiries only.",salon:"Sample salon · appointment and service enquiries.",trades:"Sample home services business · job requests.",property:"Sample consultancy · consultation enquiries.",auto:"Sample garage · service requests.",retail:"Sample shop · product and customer service enquiries."};
+ const replies={hours:"Our sample business is open Monday to Friday, 9 am to 5 pm. Actual hours must be confirmed by the business.",book:"Of course. Choose an example slot in the booking panel. This does not reserve a real appointment.",price:"We can help you request a quote. A team member must confirm the price before you commit.",human:"I can prepare a handoff request for the team. For urgent matters, contact the business directly."};
+ function nextLead(state,action){if(action==="capture"&&state==="empty")return "new";if(action==="qualify"&&state==="new")return "qualified";if(action==="convert"&&state==="qualified")return "booked";throw Error("Invalid transition");}
+ function message(kind,consent,stopped){if(!consent||stopped)return "";if(kind==="follow")return "Hello! Just checking whether you still need help with your recent enquiry. If you would prefer not to receive further messages, please let us know. No pressure — we are happy to help when you are ready.";if(kind==="review")return "Thank you for choosing our business. We welcome your honest feedback about your experience, whether positive or negative. If you wish, please leave a review using our verified review link. Feedback is entirely optional.";throw Error("Invalid message type");}
+ function booking(date,time){if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!["09:00","10:00","11:00","14:00","15:00"].includes(time))throw Error("Choose a valid sample slot");const d=new Date(date+"T"+time+":00");if(!Number.isFinite(d.getTime())||d.getTime()<=Date.now())throw Error("Choose a future slot");const end=new Date(d.getTime()+30*60000);const fmt=x=>x.toISOString().replace(/[-:]/g,"").replace(/\.\d{3}Z$/,"Z");return {key:date+" "+time,label:date+" at "+time+" (your local time)",ics:["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//VAYRAI//Sample appointment//EN","BEGIN:VEVENT","UID:demo-"+fmt(d)+"@vayrai.com","DTSTAMP:"+fmt(new Date()),"DTSTART:"+fmt(d),"DTEND:"+fmt(end),"SUMMARY:VAYRAI SAMPLE - NOT A REAL APPOINTMENT","DESCRIPTION:Local demonstration only. No business has accepted this booking.","STATUS:TENTATIVE","END:VEVENT","END:VCALENDAR",""].join("\r\n")};}
+ if(typeof module!=="undefined"){module.exports={nextLead,message,booking};return;}
+ const $=id=>document.getElementById("desk-"+id);let slot=null,state="empty",draft="",reply="";const reserved=new Set();
+ function show(id,value){$(id).textContent=value}
+ function download(body,mime,name){const u=URL.createObjectURL(new Blob([body],{type:mime}));const a=document.createElement("a");a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);}
+ function industry(){show("context",context[$("industry").value]);reply="";show("response","Choose a question to begin.");$("speak").disabled=true;}
+ $("industry").addEventListener("change",industry);industry();
+ $("reply").addEventListener("click",()=>{reply=replies[$("question").value];show("response",reply);$("speak").disabled=!("speechSynthesis" in window);});
+ $("speak").addEventListener("click",()=>{if(reply&&"speechSynthesis" in window){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(reply));}});
+ const tomorrow=new Date();tomorrow.setDate(tomorrow.getDate()+1);const localDate=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");
+ $("date").min=localDate(new Date());$("date").value=localDate(tomorrow);
+ $("book").addEventListener("click",()=>{try{const b=booking($("date").value,$("time").value);if(reserved.has(b.key))throw Error("This sample slot was already reserved in this tab.");reserved.add(b.key);slot=b;show("booking","Sample slot reserved: "+b.label+". Not a real appointment.");$("ics").disabled=false;}catch(e){show("booking",e.message);}});
+ $("ics").addEventListener("click",()=>{if(slot)download(slot.ics,"text/calendar","vayrai-sample-appointment.ics")});
+ function lead(){show("leads",state==="empty"?"No sample enquiries.":"Sample customer — "+state.toUpperCase());$("lead").disabled=state!=="empty";$("qualify").disabled=state!=="new";$("convert").disabled=state!=="qualified";}
+ [["lead","capture"],["qualify","qualify"],["convert","convert"]].forEach(([id,a])=>$(id).addEventListener("click",()=>{state=nextLead(state,a);lead()}));lead();
+ function clear(){draft="";$("download").disabled=true;show("draft","Select consent and prepare a message.");}
+ ["consent","replied"].forEach(id=>$(id).addEventListener("change",clear));clear();
+ for(const kind of ["follow","review"]){$(kind).addEventListener("click",()=>{draft=message(kind,$("consent").checked,$("replied").checked);show("draft",draft||"Draft blocked: consent missing, customer replied, or opted out.");$("download").disabled=!draft;});}
+ $("download").addEventListener("click",()=>{if(draft)download(draft,"text/plain","vayrai-message-draft.txt")});
+})();
