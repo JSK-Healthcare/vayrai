@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from email.message import EmailMessage
 from pathlib import Path
-from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment, model_router, workforce, service_suite, launch_readiness, provider_preflight
+from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment, model_router, workforce, service_suite, launch_readiness, provider_preflight, generation_preflight
 from urllib.parse import quote
 
 import httpx
@@ -33,6 +33,8 @@ async def lifespan(_app):
     init_db()
     if provider_preflight.enabled():
         await provider_preflight.run()
+    if generation_preflight.enabled():
+        await generation_preflight.run()
     yield
 
 app = FastAPI(title="VAYRAI — Self-Service Growth Automation", docs_url=None, redoc_url=None, lifespan=lifespan)
