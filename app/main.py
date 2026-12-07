@@ -12,7 +12,7 @@ from contextlib import contextmanager, asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
-from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment, model_router, workforce, service_suite
+from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment, model_router, workforce, service_suite, launch_readiness
 from urllib.parse import quote
 
 import httpx
@@ -1249,3 +1249,11 @@ async def workforce_tick(request:Request):
 @app.get("/solutions",response_class=HTMLResponse)
 async def service_solutions(request:Request):
     return page("service_suite.html",request,services=service_suite.catalogue(),industries=service_suite.INDUSTRIES)
+
+
+@app.get("/internal/launch/readiness")
+async def launch_readiness_report(request:Request):
+    require_autonomy_access(request)
+    with db() as conn:
+        worker_allowed=workforce.worker_ready(conn)
+    return launch_readiness.snapshot(DATABASE,SITE,PP_MODE,smtp_configured(),payment_ready(),worker_allowed)
