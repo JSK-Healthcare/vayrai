@@ -1,0 +1,1 @@
+User-authorized initial sandbox product and plan provisioning. No live transactions, no customer subscriptions, no production configuration changes. This marker is not a credential.
