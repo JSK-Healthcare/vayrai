@@ -1,0 +1,131 @@
+"""Free-project-only model router for nonconfidential, enumerated VAYRAI tasks.
+
+No tools, arbitrary URLs, personal information, paid fallback, or provider quota evasion.
+Operator attestations are required; provider account billing status is not queried.
+"""
+import os, re, json, sqlite3
+from datetime import datetime, timezone
+from dataclasses import dataclass
+import httpx
+
+KEYS=("summary","specialist_tasks","evidence_gaps","review_checklist")
+SCHEMA="""CREATE TABLE IF NOT EXISTS model_attempts (
+ day TEXT NOT NULL, provider TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+ successes INTEGER NOT NULL DEFAULT 0, failures INTEGER NOT NULL DEFAULT 0,
+ PRIMARY KEY(day,provider));"""
+@dataclass(frozen=True)
+class Model:
+    provider:str
+    model:str
+    url:str
+    key:str
+    cap:int
+    label:str
+
+MODELS={
+ "groq_qwen":Model("groq","qwen/qwen3.8-27b","https://api.groq.com/openai/v1/chat/completions","GROQ_API_KEY",5,"Qwen 3.8 27B"),
+ "groq_oss":Model("groq","openai/gpt-oss-120b","https://api.groq.com/openai/v1/chat/completions","GROQ_API_KEY",5,"GPT-OSS 120B"),
+ "gemini":Model("gemini","gemini-3.5-flash-lite","https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent","GEMINI_API_KEY",5,"Gemini 3.5 Flash-Lite"),
+ "openrouter":Model("openrouter","openrouter/free","https://openrouter.ai/api/v1/chat/completions","OPENROUTER_API_KEY",5,"Free models router"),
+ "cloudflare":Model("cloudflare","@cf/meta/llama-3.3-70b-instruct-fp8-fast","https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1/chat/completions","CLOUDFLARE_AI_TOKEN",5,"Llama 3.3 70B"),
+}
+ORDERS={
+ "assessment":("groq_qwen","gemini","openrouter","cloudflare","groq_oss"),
+ "marketing":("groq_oss","cloudflare","gemini","openrouter","groq_qwen"),
+ "strategy":("groq_oss","groq_qwen","gemini","openrouter","cloudflare"),
+}
+PUBLIC_TASKS={
+ "marketing":{"channel":{"website","linkedin","instagram"},"topic":{"free assessment","business efficiency","content planning","lead follow-up"}},
+ "strategy":{"objective":{"growth","operations","campaign","profit"},"industry":{"retail","services","hospitality","other"}},
+}
+def flag(key):return os.getenv(key,"false").lower()=="true"
+def init(c):c.executescript(SCHEMA)
+def day():return datetime.now(timezone.utc).strftime("%Y%m%d")
+def gate():
+    return (flag("MODEL_ROUTER_ENABLED") and flag("AI_ENABLED") and flag("NEXUS_DURABLE_STORAGE_VERIFIED") and flag("PRIVACY_TERMS_APPROVED") and not flag("NEXUS_PUBLIC_DEMO_ONLY"))
+def configured(m):
+    prefix="MODEL_"+m.provider.upper()
+    if not gate() or not flag(prefix+"_FREE_VERIFIED") or not flag(prefix+"_TERMS_REVIEWED") or not os.getenv(m.key):return False
+    if m.provider=="cloudflare" and not re.fullmatch(r"[a-fA-F0-9]{32}",os.getenv("CLOUDFLARE_ACCOUNT_ID","")):return False
+    return True
+def available():return any(configured(m) for m in MODELS.values())
+def catalog():
+    return [{"provider":m.provider,"model":m.label,"available":configured(m)} for m in MODELS.values()]
+def reserve(c,m):
+    # Total attempts, including failures, are counted atomically; all models
+    # sharing a provider share one cap. Two failures open that day's circuit.
+    d=day()
+    c.execute("BEGIN IMMEDIATE")
+    try:
+        total=c.execute("SELECT COALESCE(SUM(attempts),0) FROM model_attempts WHERE day=?",(d,)).fetchone()[0]
+        row=c.execute("SELECT attempts,failures FROM model_attempts WHERE day=? AND provider=?",(d,m.provider)).fetchone()
+        if total>=15 or (row and (row[0]>=m.cap or row[1]>=2)):
+            c.execute("ROLLBACK");return False
+        c.execute("INSERT INTO model_attempts(day,provider,attempts) VALUES(?,?,1) ON CONFLICT(day,provider) DO UPDATE SET attempts=attempts+1",(d,m.provider))
+        c.execute("COMMIT");return True
+    except Exception:c.execute("ROLLBACK");raise
+def outcome(c,m,ok,d):
+    col="successes" if ok else "failures"
+    c.execute("UPDATE model_attempts SET "+col+"="+col+"+1 WHERE day=? AND provider=?",(d,m.provider))
+def facts_for(task,answers):
+    if task=="assessment":
+        from . import assessment
+        return assessment.clean_answers(answers)
+    spec=PUBLIC_TASKS.get(task)
+    if not spec or not isinstance(answers,dict) or set(answers)!=set(spec) or any(not isinstance(v,str) or v not in spec[k] for k,v in answers.items()):raise ValueError("Unsupported public task")
+    return dict(answers)
+def instructions(task):
+    scope={"assessment":"Prepare a preliminary assessment with three priorities, a 30-day plan and measurable progress indicators.",
+           "marketing":"Draft one educational promotional concept for VAYRAI, using only the selected topic and channel. Include a suggested CTA for the free assessment. No invented testimonials, performance claims or publishing.",
+           "strategy":"Prepare a generic illustrative business strategy, not advice based on inspected business records."}[task]
+    return scope+" Return exactly one JSON object with these string fields: "+", ".join(KEYS)+". Each value must contain 1-2000 characters. Distinguish assumptions from facts, include verification gaps and human review. No external tools, live research, private information, links, or claims that actions have been taken."
+def validate(text):
+    if not isinstance(text,str) or len(text)>16000:raise ValueError("Unexpected output")
+    data=json.loads(text)
+    if not isinstance(data,dict) or set(data)!=set(KEYS) or any(not isinstance(v,str) or not v.strip() or len(v)>2000 for v in data.values()):raise ValueError("Unexpected model format")
+    return data
+async def request(m,task,facts,c):
+    if not configured(m):raise ValueError("Provider unavailable")
+    sys=instructions(task); user=json.dumps(facts,ensure_ascii=False)
+    key=os.environ[m.key]; url=m.url
+    if m.provider=="gemini":
+        payload={"systemInstruction":{"parts":[{"text":sys}]},"contents":[{"role":"user","parts":[{"text":user}]}],"generationConfig":{"maxOutputTokens":1400,"temperature":0.2,"responseMimeType":"application/json"}}
+        r=await c.post(url,headers={"x-goog-api-key":key},json=payload)
+        r.raise_for_status(); data=r.json()
+        text="".join(p.get("text","") for p in data["candidates"][0]["content"]["parts"] if not p.get("thought"))
+    else:
+        if m.provider=="cloudflare":url=url.format(account=os.environ["CLOUDFLARE_ACCOUNT_ID"])
+        payload={"model":m.model,"messages":[{"role":"system","content":sys},{"role":"user","content":user}],"temperature":0.2,"max_tokens":1400}
+        if m.provider=="groq":
+            payload.pop("max_tokens");payload["max_completion_tokens"]=1400
+            payload["reasoning_effort"]="none" if m.model.startswith("qwen/") else "low"
+            payload["response_format"]={"type":"json_object"}
+        if m.provider=="openrouter":
+            # Never use openrouter/auto, :floor, or a paid fallback.
+            payload["provider"]={"max_price":{"prompt":0,"completion":0}}
+        r=await c.post(url,headers={"Authorization":"Bearer "+key},json=payload)
+        r.raise_for_status(); text=r.json()["choices"][0]["message"]["content"]
+    return validate(text)
+async def run(db,task,answers,consent=False,client=None):
+    if not consent or not gate():raise ValueError("Model router not enabled or consent missing")
+    facts=facts_for(task,answers)
+    async def perform(c):
+        used=set()
+        for name in ORDERS[task]:
+            m=MODELS[name]
+            if m.provider in used or not configured(m):continue
+            d=day()
+            with db() as conn:
+                if not reserve(conn,m):continue
+            used.add(m.provider)
+            try:
+                result=await request(m,task,facts,c)
+            except (httpx.HTTPError,ValueError,TypeError,KeyError,IndexError,AttributeError):
+                with db() as conn:outcome(conn,m,False,d)
+                if len(used)>=2:break
+                continue
+            with db() as conn:outcome(conn,m,True,d)
+            return {"provider":m.provider,"model":m.label,"result":result}
+        raise ValueError("Free AI providers unavailable; use the local structured report")
+    if client is not None:return await perform(client)
+    async with httpx.AsyncClient(timeout=httpx.Timeout(18,connect=5),follow_redirects=False) as c:return await perform(c)
