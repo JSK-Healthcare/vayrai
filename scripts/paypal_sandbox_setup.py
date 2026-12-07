@@ -68,11 +68,11 @@ def valid_plan(p,product_id,price):
         v.get("currency_code")=="USD" and Decimal(str(v.get("value")))==Decimal(price) and
         Decimal(str(fee.get("value",0)))==0 and Decimal(str(taxes.get("percentage",0)))==0)
 
-def main():
+def provision_plans(creds):
     if os.getenv("PAYPAL_MODE","sandbox")!="sandbox":raise ValueError("Only sandbox mode permitted")
-    creds=(os.environ.get("PAYPAL_SANDBOX_CLIENT_ID",""),os.environ.get("PAYPAL_SANDBOX_CLIENT_SECRET",""))
     if not all(creds):raise ValueError("Configure both sandbox credentials first")
     token=request("/v1/oauth2/token",credentials=creds)["access_token"]
+    print("Sandbox OAuth authenticated",flush=True)
     products=all_items("/v1/catalogs/products","products",token)
     product=choose(products,PRODUCT)
     if product is None:
@@ -93,6 +93,11 @@ def main():
         detail=request("/v1/billing/plans/"+p["id"],token)
         if not valid_plan(detail,product_id,price):raise ValueError("Plan configuration mismatch; review existing plan manually")
         output[key]=detail["id"]
+    return token,output
+
+def main():
+    creds=(os.environ.get("PAYPAL_SANDBOX_CLIENT_ID",""),os.environ.get("PAYPAL_SANDBOX_CLIENT_SECRET",""))
+    _,output=provision_plans(creds)
     print("Sandbox plans verified. No customer subscriptions or payments created.")
     for key,value in output.items():print("PAYPAL_PLAN_"+key+"="+value)
     if os.getenv("GITHUB_STEP_SUMMARY"):
