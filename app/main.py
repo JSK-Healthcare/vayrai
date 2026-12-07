@@ -44,7 +44,7 @@ app.mount('/static',StaticFiles(directory=str(BASE/'static')),name='static')
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/robots.txt") and not request.url.path.startswith("/static/")):
+    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/subscription","/robots.txt") and not request.url.path.startswith("/static/")):
         return JSONResponse({"detail":"Isolated demo: no account, data collection, billing or external actions."},status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -248,6 +248,15 @@ def page(name, request, **context):
         "demo_only":os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true",
         "agent_roles":agents.roles(), "social_profiles":social.configured_profiles(),
         "social_share_links":social.sharing_links(os.getenv('PUBLIC_SITE_URL',SITE)), **context})
+
+@app.get("/subscription", response_class=HTMLResponse)
+async def public_subscription_page(request: Request):
+    # Checkout is a PayPal-hosted URL only after a verified and approved setup.
+    # No automatic payment activation occurs on this marketing page.
+    checkout_url = os.getenv("PAYPAL_SUBSCRIPTION_CHECKOUT_URL", "").strip()
+    if not checkout_url.startswith("https://www.paypal.com/"):
+        checkout_url = ""
+    return page("subscription.html", request, subscription_checkout_url=checkout_url)
 
 @app.get("/plans", response_class=HTMLResponse)
 async def legacy_plans(request: Request):
