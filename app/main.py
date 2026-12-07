@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from email.message import EmailMessage
 from pathlib import Path
-from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment, model_router, workforce, service_suite, launch_readiness, provider_preflight, generation_preflight
+from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment, model_router, workforce, service_suite, launch_readiness, provider_preflight, generation_preflight, generation_suite, ai_lab
 from urllib.parse import quote
 
 import httpx
@@ -35,6 +35,8 @@ async def lifespan(_app):
         await provider_preflight.run()
     if generation_preflight.enabled():
         await generation_preflight.run()
+    if generation_suite.enabled():
+        await generation_suite.run()
     yield
 
 app = FastAPI(title="VAYRAI — Self-Service Growth Automation", docs_url=None, redoc_url=None, lifespan=lifespan)
@@ -42,7 +44,7 @@ app.mount('/static',StaticFiles(directory=str(BASE/'static')),name='static')
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/assessment","/intelligence","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/robots.txt") and not request.url.path.startswith("/static/")):
+    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.url.path=="/intelligence/live" and request.method=="POST" and ai_lab.ready()) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/assessment","/intelligence","/intelligence/live","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/robots.txt") and not request.url.path.startswith("/static/")):
         return JSONResponse({"detail":"Isolated demo: no account, data collection, billing or external actions."},status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -54,7 +56,7 @@ async def security_headers(request: Request, call_next):
         response.headers["Cache-Control"]="no-store"
     if request.url.path=="/nexus/studio":
         response.headers["Content-Security-Policy"] += "; img-src 'self' blob:"
-    if request.url.path.startswith(("/portal","/paypal","/optin","/internal")):
+    if request.url.path.startswith(("/portal","/paypal","/optin","/internal","/intelligence/live")):
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
     if os.getenv("APP_ENV") == "production":
@@ -1276,3 +1278,21 @@ async def launch_readiness_report(request:Request):
     with db() as conn:
         worker_allowed=workforce.worker_ready(conn)
     return launch_readiness.snapshot(DATABASE,SITE,PP_MODE,smtp_configured(),payment_ready(),worker_allowed)
+
+
+@app.get("/intelligence/live",response_class=HTMLResponse)
+async def live_ai_lab(request:Request):
+    return page("ai_lab.html",request,ready=ai_lab.ready(),result=None,error=None)
+
+@app.post("/intelligence/live",response_class=HTMLResponse)
+async def live_ai_lab_generate(request:Request,task:str=Form(...),key:str=Form(...),consent:str=Form("")):
+    if not ai_lab.authorized(key):raise HTTPException(403,"AI lab unavailable or unauthorized")
+    try:result=await ai_lab.run(task,key,consent)
+    except RuntimeError:raise HTTPException(429,"Hourly pilot limit reached")
+    except (httpx.HTTPError,ValueError,KeyError,TypeError,IndexError,AttributeError) as e:
+        return page("ai_lab.html",request,ready=ai_lab.ready(),result=None,error=free_generation_error(e))
+    return page("ai_lab.html",request,ready=ai_lab.ready(),result=result,error=None)
+
+def free_generation_error(e):
+    from .free_generation import safe_error
+    return safe_error(e)
