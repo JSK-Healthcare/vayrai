@@ -1,0 +1,46 @@
+{% extends 'base.html' %}
+{% block title %}VAYRAI Professional — $300/month{% endblock %}
+{% block content %}
+<style>
+.sub-wrap{max-width:1040px;margin:8px auto 55px}.sub-kicker{font-size:.8rem;color:#75f0d4;text-transform:uppercase;letter-spacing:.18em;font-weight:800}.sub-layout{display:grid;grid-template-columns:1.07fr .93fr;gap:32px;align-items:center}.sub-display h1{font-size:clamp(2.5rem,5vw,4.8rem);max-width:750px;margin:18px 0}.sub-display p{font-size:1.1rem;max-width:620px}.sub-offer{background:linear-gradient(145deg,#123957,#092435);border:1px solid #2dbfba;border-radius:23px;padding:34px;box-shadow:0 20px 55px rgba(0,0,0,.19)}.sub-amount{display:flex;align-items:baseline;gap:8px;margin:8px 0}.sub-amount strong{font-size:4.2rem;line-height:1.1;letter-spacing:-.06em;color:#fff}.sub-amount span{color:#bad7e2}.sub-offer ul,.sub-list{list-style:none;padding:0}.sub-offer li,.sub-list li{padding:11px 0 11px 25px;border-bottom:1px solid #254a5e;position:relative;color:#e0f4f4}.sub-offer li:before,.sub-list li:before{content:'✓';position:absolute;left:0;color:#3fe3b7}.sub-offer .button{width:100%;text-align:center;margin-top:15px}.sub-foot{font-size:.79rem;color:#b3c9d4;margin:12px 0 0}.sub-panels{margin-top:36px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}.sub-panel{padding:24px;border:1px solid #28546a;border-radius:17px;background:rgba(13,40,67,.7)}.sub-panel h3{margin:0 0 8px;font-size:1.02rem}.sub-panel p{font-size:.91rem;margin:0}.sub-policy{margin-top:30px;padding:23px;border:1px solid #295e67;background:rgba(7,49,61,.6);border-radius:14px}.sub-policy h2{font-size:1.3rem;margin-top:0}.sub-policy p{font-size:.9rem}@media(max-width:800px){.sub-layout,.sub-panels{grid-template-columns:1fr}.sub-offer{padding:25px}.sub-wrap{margin-top:20px}}
+</style>
+<section class="sub-wrap" aria-labelledby="sub-heading">
+ <div class="sub-layout">
+  <div class="sub-display">
+   <div class="sub-kicker">VAYRAI · One clear subscription</div>
+   <h1 id="sub-heading">Better business systems. <span class="accent">One monthly price.</span></h1>
+   <p>Discover opportunities to improve customer enquiries, content planning and everyday business workflows through VAYRAI’s guided digital tools.</p>
+   <p class="fine">Start with a complimentary business assessment. Paid access, automation availability and onboarding remain subject to account verification and service activation.</p>
+   <p><a href="/assessment" class="button alt">Try the free assessment</a></p>
+  </div>
+  <aside class="sub-offer" aria-label="Subscription price and terms">
+   <div class="sub-kicker">VAYRAI Professional</div>
+   <div class="sub-amount"><strong>$300</strong><span>USD / month</span></div>
+   <p>One subscription for businesses seeking practical digital growth support.</p>
+   <ul>
+    <li>First $300 due immediately when subscription begins</li>
+    <li>Recurring charge of $300 every month</li>
+    <li>Cancel anytime; no fixed-term commitment</li>
+    <li>No introductory trial or separate setup fee</li>
+    <li>Access to supported tools after confirmed payment and onboarding</li>
+   </ul>
+   {% if subscription_checkout_url %}
+   <a class="button" href="{{ subscription_checkout_url }}" rel="noopener noreferrer">Subscribe securely with PayPal</a>
+   {% else %}
+   <a class="button" href="/assessment">Explore VAYRAI before subscribing</a>
+   <p class="sub-foot">Secure PayPal subscription checkout will appear here after the $300 recurring plan is connected and verified. No payment is collected on this page yet.</p>
+   {% endif %}
+  </aside>
+ </div>
+ <div class="sub-panels">
+  <article class="sub-panel"><h3>Understand opportunities</h3><p>Use business assessments and structured recommendations to prioritise meaningful operational improvements.</p></article>
+  <article class="sub-panel"><h3>Plan customer journeys</h3><p>Explore practical lead-handling workflows, content ideas and process improvements with approval safeguards.</p></article>
+  <article class="sub-panel"><h3>Stay in control</h3><p>Review recommendations and use only supported, authorised capabilities. Some advanced integrations remain in preview.</p></article>
+ </div>
+ <div class="sub-policy">
+  <h2>Billing and cancellation</h2>
+  <p>When the PayPal subscription checkout is enabled, you authorise an immediate $300 USD payment and automatic $300 USD payments each month until cancellation. You can cancel future renewals at any time in your PayPal account or by contacting our support team. Cancellation stops future billing; access continues until the end of the already paid period unless otherwise required by law or specified in an agreed refund.</p>
+  <p>Prices are in USD. Any applicable tax and the full subscription terms will be shown before you authorise payment. For data processing details, see our <a href="/privacy">Privacy Notice</a> and <a href="/terms">Terms</a>.</p>
+ </div>
+</section>
+{% endblock %}
