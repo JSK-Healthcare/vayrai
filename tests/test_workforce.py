@@ -106,3 +106,15 @@ def test_public_demo_routes(tmp_path,monkeypatch):
         assert c.get("/internal/workforce/brand").status_code==403
         assert c.get("/portal/workforce").status_code==403
         assert c.post("/subscribe").status_code==403
+
+def test_brand_schedule_is_opt_in_and_idempotent(tmp_path,monkeypatch):
+    setup(tmp_path,monkeypatch)
+    monkeypatch.setenv("WORKFORCE_BRAND_AUTOSCHEDULE","false")
+    with main.db() as c:
+        assert w.schedule_brand(c) is None
+        monkeypatch.setenv("WORKFORCE_BRAND_AUTOSCHEDULE","true")
+        mid=w.schedule_brand(c)
+        assert mid and w.schedule_brand(c) is None
+        p=w.get(c,"brand",mid)["mission"]
+        assert p["brand"] and not p["use_models"] and p["external_actions"]==0
+        assert c.execute("SELECT COUNT(*) FROM workforce_brand_runs").fetchone()[0]==1
