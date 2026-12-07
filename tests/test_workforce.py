@@ -1,0 +1,108 @@
+import asyncio
+from datetime import datetime, timedelta, timezone
+from contextlib import contextmanager
+import pytest
+from cryptography.fernet import Fernet
+from fastapi.testclient import TestClient
+from app import main, workforce as w, model_router as router
+
+def setup(tmp_path,monkeypatch):
+    monkeypatch.setattr(main,"DATABASE",str(tmp_path/"workforce.db"))
+    monkeypatch.setenv("NEXUS_PUBLIC_DEMO_ONLY","false")
+    for k in ("WORKFORCE_ENABLED","WORKFORCE_BRAND_ENABLED","NEXUS_DURABLE_STORAGE_VERIFIED","NEXUS_KNOWLEDGE_ENABLED","AUTONOMY_ENABLED"):
+        monkeypatch.setenv(k,"true")
+    monkeypatch.setenv("NEXUS_MEMORY_KEY",Fernet.generate_key().decode())
+    monkeypatch.setenv("AUTONOMY_KILL_SWITCH","false")
+    main.init_db()
+    with main.db() as c:
+        for t,plan in (("a","starter"),("b","growth")):
+            c.execute("INSERT INTO tenants(id,email,business,plan,status,paid_until,created_at) VALUES(?,?,?,?,?,?,?)",
+                (t,t+"@example.com","Example",plan,"active",(datetime.now(timezone.utc)+timedelta(days=20)).isoformat(),w.stamp()))
+
+def test_graph_and_downloads():
+    for industry in w.INDUSTRIES:
+        for objective in w.OBJECTIVES:
+            p=w.demo(industry,objective,"website",True)
+            assert p["state"]=="awaiting_review" and p["external_actions"]==0
+            done=set()
+            for t in p["tasks"]:
+                assert set(t["depends"])<=done and t["artifact"]["items"]
+                done.add(t["id"])
+            assert len(done)==7
+            assert "vayrai.com" in w.export(p,"report")[0]
+            assert "<svg" in w.export(p,"creative")[0]
+            assert "Draft — not scheduled" in w.export(p,"calendar")[0]
+    with pytest.raises(ValueError):w.demo("arbitrary","growth","website")
+
+def test_private_queue_isolation_review_and_quota(tmp_path,monkeypatch):
+    setup(tmp_path,monkeypatch)
+    with main.db() as c:
+        mid=w.create(c,"tenant:a","retail","growth","linkedin")
+        assert b"Your business" not in c.execute("SELECT ciphertext FROM workforce_missions").fetchone()[0]
+        with pytest.raises(ValueError):w.get(c,"tenant:b",mid)
+        with pytest.raises(ValueError):w.review(c,"tenant:a",mid,1,"approve")
+        for _ in range(7):
+            j=w.claim(c);assert j and w.finish(c,j)
+        p=w.get(c,"tenant:a",mid)
+        assert p["mission"]["state"]=="awaiting_review"
+        assert w.claim(c) is None
+        with pytest.raises(ValueError):w.review(c,"tenant:a",mid,1,"approve")
+        w.review(c,"tenant:a",mid,p["version"],"approve")
+        assert w.get(c,"tenant:a",mid)["mission"]["state"]=="reviewed"
+        for _ in range(3):w.create(c,"tenant:a","retail","growth","website")
+        with pytest.raises(ValueError):w.create(c,"tenant:a","retail","growth","website")
+
+def test_lease_cancel_and_subscription(tmp_path,monkeypatch):
+    setup(tmp_path,monkeypatch)
+    with main.db() as c:
+        mid=w.create(c,"tenant:a","services","campaign","website",True)
+        first=w.claim(c)
+        assert w.claim(c) is None
+        c.execute("UPDATE workforce_missions SET lease_until=? WHERE id=?",("2000-01-01T00:00:00+00:00",mid))
+        second=w.claim(c)
+        assert second["local_only"] and not w.finish(c,first)
+        assert w.finish(c,second)
+        nextjob=w.claim(c)
+        w.review(c,"tenant:a",mid,nextjob["version"],"cancel")
+        assert not w.finish(c,nextjob)
+        mid=w.create(c,"tenant:a","services","growth","website")
+        c.execute("UPDATE tenants SET paused=1 WHERE id='a'")
+        assert w.claim(c) is None
+        c.execute("UPDATE tenants SET paused=0 WHERE id='a'")
+        monkeypatch.setenv("AUTONOMY_KILL_SWITCH","true")
+        assert w.claim(c) is None
+
+def test_model_routing_only_generic_choices(tmp_path,monkeypatch):
+    setup(tmp_path,monkeypatch)
+    calls=[]
+    async def fake(db,task,answers,consent=False):
+        assert consent and task in ("research","strategy","marketing")
+        assert "VAYRAI" not in str(answers)
+        router.facts_for(task,answers)
+        calls.append(task)
+        return {"provider":"test","model":"test","result":{k:"Draft" for k in router.KEYS}}
+    monkeypatch.setattr(router,"run",fake)
+    with main.db() as c:mid=w.create(c,"brand","services","campaign","linkedin",True)
+    async def run():
+        for _ in range(7):assert (await w.tick(main.db))["processed"]
+        assert not (await w.tick(main.db))["processed"]
+    asyncio.run(run())
+    assert calls==["research","strategy","marketing"]
+    with main.db() as c:
+        p=w.get(c,"brand",mid)["mission"]
+        assert len([t for t in p["tasks"] if t["model"]])==3
+
+def test_public_demo_routes(tmp_path,monkeypatch):
+    monkeypatch.setattr(main,"DATABASE",str(tmp_path/"public.db"))
+    monkeypatch.setenv("NEXUS_PUBLIC_DEMO_ONLY","true")
+    with TestClient(main.app) as c:
+        r=c.get("/workforce")
+        assert r.status_code==200 and "Seven specialists" in r.text
+        assert "Research brief and evidence checklist" in r.text
+        assert c.get("/workforce/export?kind=creative").status_code==200
+        assert c.get("/workforce/export?kind=calendar").status_code==200
+        assert c.get("/workforce?industry=bad").status_code==422
+        assert c.post("/internal/workforce/tick").status_code==403
+        assert c.get("/internal/workforce/brand").status_code==403
+        assert c.get("/portal/workforce").status_code==403
+        assert c.post("/subscribe").status_code==403
