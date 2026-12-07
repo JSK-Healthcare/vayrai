@@ -2,6 +2,10 @@ name: VAYRAI PayPal sandbox setup
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/paypal-sandbox-initial-request.txt'
 
 permissions:
   contents: read
