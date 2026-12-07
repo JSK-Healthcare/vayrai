@@ -33,10 +33,14 @@ ORDERS={
  "assessment":("groq_qwen","gemini","openrouter","cloudflare","groq_oss"),
  "marketing":("groq_oss","cloudflare","gemini","openrouter","groq_qwen"),
  "strategy":("groq_oss","groq_qwen","gemini","openrouter","cloudflare"),
+ "creative":("cloudflare","groq_qwen","gemini","openrouter","groq_oss"),
+ "research":("gemini","groq_oss","openrouter","cloudflare","groq_qwen"),
 }
 PUBLIC_TASKS={
  "marketing":{"channel":{"website","linkedin","instagram"},"topic":{"free assessment","business efficiency","content planning","lead follow-up"}},
  "strategy":{"objective":{"growth","operations","campaign","profit"},"industry":{"retail","services","hospitality","other"}},
+ "creative":{"objective":{"growth","operations","campaign","profit"},"industry":{"retail","services","hospitality","other"},"channel":{"website","linkedin","instagram"}},
+ "research":{"objective":{"growth","operations","campaign","profit"},"industry":{"retail","services","hospitality","other"}},
 }
 def flag(key):return os.getenv(key,"false").lower()=="true"
 def init(c):c.executescript(SCHEMA)
@@ -77,7 +81,9 @@ def facts_for(task,answers):
 def instructions(task):
     scope={"assessment":"Prepare a preliminary assessment with three priorities, a 30-day plan and measurable progress indicators.",
            "marketing":"Draft one educational promotional concept for VAYRAI, using only the selected topic and channel. Include a suggested CTA for the free assessment. No invented testimonials, performance claims or publishing.",
-           "strategy":"Prepare a generic illustrative business strategy, not advice based on inspected business records."}[task]
+           "strategy":"Prepare a generic illustrative business strategy, not advice based on inspected business records.",
+           "creative":"Draft generic campaign copy, a short video script and a visual brief suitable for the selected industry and channel. Do not claim creation of images or video files.",
+           "research":"Prepare a research protocol, search questions, comparison criteria and evidence collection checklist. Do not invent sources, competitors or findings; no live research was performed."}[task]
     return scope+" Return exactly one JSON object with these string fields: "+", ".join(KEYS)+". Each value must contain 1-2000 characters. Distinguish assumptions from facts, include verification gaps and human review. No external tools, live research, private information, links, or claims that actions have been taken."
 def validate(text):
     if not isinstance(text,str) or len(text)>16000:raise ValueError("Unexpected output")
