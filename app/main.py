@@ -12,7 +12,7 @@ from contextlib import contextmanager, asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
-from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment
+from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment, model_router
 from urllib.parse import quote
 
 import httpx
@@ -37,7 +37,7 @@ app.mount('/static',StaticFiles(directory=str(BASE/'static')),name='static')
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/assessment","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/robots.txt") and not request.url.path.startswith("/static/")):
+    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/assessment","/intelligence","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/robots.txt") and not request.url.path.startswith("/static/")):
         return JSONResponse({"detail":"Isolated demo: no account, data collection, billing or external actions."},status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -103,6 +103,7 @@ def init_db():
         nexus_intelligence.init(c)
         omni.init(c)
         assessment.init(c)
+        model_router.init(c)
         cols={r['name'] for r in c.execute('PRAGMA table_info(tenants)')}
         if 'portal_token_expires_at' not in cols:
             c.execute('ALTER TABLE tenants ADD COLUMN portal_token_expires_at TEXT')
@@ -1115,7 +1116,7 @@ async def welcome_home(request:Request):
 
 @app.get("/assessment",response_class=HTMLResponse)
 async def free_assessment(request:Request):
-    return page("assessment.html",request,fields=assessment.FIELDS,labels=ASSESSMENT_LABELS,assessment_ai_ready=assessment.ready(),assessment_provider_name="Groq" if assessment.provider()=="groq" else "OpenAI")
+    return page("assessment.html",request,fields=assessment.FIELDS,labels=ASSESSMENT_LABELS,assessment_ai_ready=assessment.ready(),assessment_provider_name={"groq":"Groq","router":"an enabled provider from Groq, Google Gemini, OpenRouter or Cloudflare (up to two providers per request)","openai":"OpenAI"}.get(assessment.provider(),"configured provider"))
 
 @app.post("/assessment/ai",response_class=HTMLResponse)
 async def ai_assessment(request:Request,domain:str=Form(...),industry:str=Form(...),goal:str=Form(...),visibility:str=Form(...),followup:str=Form(...),content:str=Form(...),operations:str=Form(...),consent:str=Form("")):
@@ -1126,7 +1127,11 @@ async def ai_assessment(request:Request,domain:str=Form(...),industry:str=Form(.
     try:
         assessment.clean_answers(answers)
         with db() as c:assessment.reserve(c,domain)
-        result=await assessment.analyze(answers)
+        result=await assessment.analyze(answers,db=db)
     except ValueError as e:
         return page("message.html",request,title="AI assessment unavailable",message=str(e)+". Your local free assessment remains available.")
     return page("assessment_ai_result.html",request,result=result)
+
+@app.get("/intelligence",response_class=HTMLResponse)
+async def intelligence_overview(request:Request):
+    return page("intelligence_overview.html",request,models=model_router.catalog())
