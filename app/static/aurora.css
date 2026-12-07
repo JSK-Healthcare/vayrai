@@ -71,3 +71,14 @@ body:has(.welcome) .consent-strip p,body:has(.assessment) .consent-strip p{color
 @media(max-width:900px){.aurora-hero,.deck-top,.deck-work{grid-template-columns:1fr}.aurora-art{min-height:270px;max-width:620px;width:100%;margin:auto}.aurora-art>img{width:100%;left:0}.aurora-proof{grid-template-columns:repeat(2,1fr)}.aurora-proof>div{border-right:0}.aurora-feature-grid{grid-template-columns:1fr}.aurora-feature{flex-direction:row;align-items:center;min-height:150px}.command-deck{display:block}.deck-nav{position:static;display:flex;flex-wrap:wrap;gap:4px;margin-bottom:12px;padding:8px}.deck-nav h3{display:none}.deck-nav a{padding:8px}.deck-hero p{max-width:75%}.deck-agents{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:580px){.aurora-hero{padding:22px 17px}.aurora-hero h1{font-size:2.55rem}.aurora-art{min-height:200px}.aurora-glass{padding:10px;bottom:0;width:59%}.aurora-glass svg{height:34px;margin:4px 0}.aurora-metrics b{font-size:1rem}.aurora-metrics small{font-size:.6rem}.aurora-proof strong{font-size:1.1rem}.deck-agents{grid-template-columns:repeat(2,minmax(0,1fr))}.deck-panel{padding:14px}.deck-form{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.aurora-glass path.signal{stroke-dashoffset:0}}
+
+/* The approved portrait remains pure artwork; the overlay is functional HTML. */
+.aurora-art>img.aurora-portrait{position:absolute;inset:0 -8% 0 auto;width:82%;height:100%;object-fit:cover;object-position:right center;opacity:.72;mask-image:linear-gradient(90deg,transparent 0%,#000 30%,#000 85%,transparent 100%);filter:saturate(1.12) drop-shadow(0 0 18px #165f9866);animation:none;z-index:-1}
+.aurora-art>img.aurora-orbit{width:110%;left:-12%;opacity:.78;mix-blend-mode:screen}
+.aurora-glass{left:0;bottom:7%;transform:rotate(-2deg);width:57%}
+.deck-agent{text-decoration:none;color:#e1f5ff}.deck-agent:hover{border-color:#50f6ef;box-shadow:0 0 15px #35d5eb20}
+.welcome .aurora-feature{flex-direction:row;align-items:center}.aurora-feature .welcome-button{font-size:.8rem;min-height:38px;padding:8px 11px}
+.deck-chatlog .deck-bubble{flex-shrink:0}
+@media(max-width:1120px){.welcome .aurora-feature{flex-direction:column;align-items:flex-start}.aurora-feature .feature-art{width:100px}}
+@media(max-width:900px){.welcome .aurora-feature{flex-direction:row;align-items:center}.aurora-art>img.aurora-orbit{width:100%;left:0}.aurora-art>img.aurora-portrait{right:0}}
+@media(max-width:580px){.aurora-art>img.aurora-portrait{opacity:.7}.aurora-glass{bottom:0;transform:none}.aurora-feature .feature-art{width:74px;flex:0 0 74px}}
