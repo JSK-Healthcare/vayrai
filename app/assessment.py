@@ -1,7 +1,7 @@
 """Bounded model-assisted assessment: opt-in, no external tools, hard usage limits."""
 import os, hashlib, hmac, re
 from datetime import datetime, timezone
-from . import nexus_intelligence, assessment_groq
+from . import nexus_intelligence, assessment_groq, model_router
 
 FIELDS={
  "industry": {"retail":"Retail and e-commerce","services":"Professional and local services","health":"Healthcare and wellness","hospitality":"Hospitality and food","other":"Other"},
@@ -19,7 +19,7 @@ def provider():
     return os.getenv("ASSESSMENT_PROVIDER","openai")
 def ready():
     selected=provider()
-    provider_ready=(selected=="openai" and nexus_intelligence.model_ready()) or (selected=="groq" and assessment_groq.ready())
+    provider_ready=(selected=="openai" and nexus_intelligence.model_ready()) or (selected=="groq" and assessment_groq.ready()) or (selected=="router" and model_router.available())
     return (os.getenv("ASSESSMENT_AI_ENABLED")=="true" and
         len(os.getenv("ASSESSMENT_ID_KEY",""))>=32 and provider_ready)
 def normalize_domain(domain):
@@ -43,8 +43,11 @@ def reserve(c,domain):
         c.execute("INSERT INTO assessment_claims VALUES(?,?)",(key,day))
         c.execute("COMMIT")
     except Exception:c.execute("ROLLBACK");raise
-async def analyze(answers):
+async def analyze(answers,db=None):
     facts=clean_answers(answers)
     if not ready():raise ValueError("AI assessment is not configured")
+    if provider()=="router":
+        if db is None:raise ValueError("Router storage unavailable")
+        return (await model_router.run(db,"assessment",answers,consent=True))["result"]
     if provider()=="groq":return await assessment_groq.draft(facts)
     return await nexus_intelligence.draft("Prepare a concise, friendly business assessment with three concrete next steps, a realistic 30-day plan, uncertainty and suitable VAYRAI workspaces. Do not claim to have inspected the business or its website.","strategy",facts)
