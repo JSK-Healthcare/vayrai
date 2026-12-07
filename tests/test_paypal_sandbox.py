@@ -27,3 +27,31 @@ def test_configured_invalid_key_and_unsigned_event(monkeypatch):
         assert c.post("/checkout",data={"key":"wrong","plan":"starter","consent":"yes"}).status_code==403
         assert c.post("/paypal/webhook",json={"id":"test","resource":{}}).status_code==403
         assert c.post("/status",data={"key":"x"*32}).json()["ephemeral"] is True
+
+
+def test_sandbox_provision_reuses_verified_hook(monkeypatch,capsys):
+    for k,v in {"PAYPAL_MODE":"sandbox","PAYPAL_SANDBOX_PROVISION":"true","PAYPAL_SANDBOX_TEST_ENABLED":"false","SANDBOX_BASE_URL":"https://vayrai-paypal-sandbox.onrender.com","PAYPAL_CLIENT_ID":"fake-id","PAYPAL_CLIENT_SECRET":"fake-secret"}.items():monkeypatch.setenv(k,v)
+    monkeypatch.setattr(sb,"provision_plans",lambda creds:("never-print-token",{"STARTER":"P-A","GROWTH":"P-B"}))
+    hook={"id":"WH-1","url":sb.WEBHOOK_URL,"event_types":[{"name":x} for x in sb.REQUIRED_EVENTS]}
+    calls=[]
+    def mock(path,token,body=None,request_id=None):
+        calls.append((path,body))
+        assert token=="never-print-token"
+        return {"webhooks":[hook]} if path.endswith("/webhooks") else hook
+    monkeypatch.setattr(sb,"sandbox_request",mock)
+    sb.provision_sandbox()
+    out=capsys.readouterr().out
+    assert "provisioning verified" in out and "PAYPAL_WEBHOOK_ID=WH-1" in out
+    assert "never-print-token" not in out and "fake-secret" not in out
+    assert len(calls)==2 and all(body is None for _,body in calls)
+    assert not sb.settings_ready()
+
+def test_sandbox_provision_refuses_live_or_enabled_checkout(monkeypatch):
+    monkeypatch.setenv("PAYPAL_SANDBOX_PROVISION","true")
+    monkeypatch.setenv("PAYPAL_MODE","live")
+    monkeypatch.setenv("PAYPAL_SANDBOX_TEST_ENABLED","false")
+    monkeypatch.setattr(sb,"provision_plans",lambda creds: (_ for _ in ()).throw(AssertionError("must not call PayPal")))
+    sb.provision_sandbox()
+    monkeypatch.setenv("PAYPAL_MODE","sandbox")
+    monkeypatch.setenv("PAYPAL_SANDBOX_TEST_ENABLED","true")
+    sb.provision_sandbox()
