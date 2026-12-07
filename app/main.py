@@ -12,7 +12,7 @@ from contextlib import contextmanager, asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
-from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni
+from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment
 from urllib.parse import quote
 
 import httpx
@@ -37,16 +37,14 @@ app.mount('/static',StaticFiles(directory=str(BASE/'static')),name='static')
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and request.method=="GET" and request.url.path=="/":
-        return RedirectResponse("/nexus",status_code=303)
-    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/robots.txt") and not request.url.path.startswith("/static/")):
+    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/assessment","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/robots.txt") and not request.url.path.startswith("/static/")):
         return JSONResponse({"detail":"Isolated demo: no account, data collection, billing or external actions."},status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
-    if request.url.path in ("/nexus/command","/nexus/studio"):
+    if request.url.path in ("/nexus/command","/nexus/studio","/assessment","/assessment/ai"):
         response.headers["Content-Security-Policy"] += "; media-src 'self' blob:"
         response.headers["Cache-Control"]="no-store"
     if request.url.path=="/nexus/studio":
@@ -104,6 +102,7 @@ def init_db():
         nexus.init(c)
         nexus_intelligence.init(c)
         omni.init(c)
+        assessment.init(c)
         cols={r['name'] for r in c.execute('PRAGMA table_info(tenants)')}
         if 'portal_token_expires_at' not in cols:
             c.execute('ALTER TABLE tenants ADD COLUMN portal_token_expires_at TEXT')
@@ -238,8 +237,8 @@ def page(name, request, **context):
         "agent_roles":agents.roles(), "social_profiles":social.configured_profiles(),
         "social_share_links":social.sharing_links(os.getenv('PUBLIC_SITE_URL',SITE)), **context})
 
-@app.get("/", response_class=HTMLResponse)
-async def home(request: Request):
+@app.get("/plans", response_class=HTMLResponse)
+async def legacy_plans(request: Request):
     # International privacy default: no measurement cookies or A/B event until opt-in.
     if request.cookies.get('va_analytics_consent') != 'yes':
         return page('index.html',request,variant='A')
@@ -1093,3 +1092,36 @@ async def omni_export(token:str="",ident:str=""):
         with db() as c:p=omni.load(c,t["id"],ident)["project"]
     except ValueError:raise HTTPException(404,"Project unavailable")
     return PlainTextResponse(omni.export_text(p),headers={"Content-Disposition":"attachment; filename=vayrai-omni-project.txt"})
+
+
+SERVICES=[
+ {"title":"Find more customers","description":"Make it easier for people to discover your business and understand what you offer.","detail":"Marketing strategy, visibility planning, customer acquisition.","url":"/nexus/omni?objective=growth","cta":"Explore growth planning"},
+ {"title":"Turn enquiries into opportunities","description":"Build a more consistent way to qualify enquiries and follow up with interested customers.","detail":"Lead workflows, qualification plans and customer journeys.","url":"/nexus/omni?objective=growth","cta":"Explore sales tools"},
+ {"title":"Create content that sounds like you","description":"Prepare engaging social posts, branded visuals, scripts and landing page drafts.","detail":"Content Studio, graphics and website templates.","url":"/nexus/studio","cta":"Try creative tools"},
+ {"title":"Make everyday work simpler","description":"Identify repetitive tasks, clarify responsibilities and design better business workflows.","detail":"Operations planning and approval-first automation.","url":"/nexus/omni?objective=operations","cta":"Explore workflow planning"},
+ {"title":"Make better commercial decisions","description":"Explore pricing, margins and business performance without guessing at the numbers.","detail":"Profitability calculators, scenario planning and research briefs.","url":"/nexus/command","cta":"Explore business intelligence"},
+ {"title":"Bring your strategy together","description":"Turn a single business goal into a coordinated plan with specialist roles and review-ready drafts.","detail":"VAYRAI OMNI orchestration and integrated workspaces.","url":"/nexus/omni","cta":"Try OMNI"}
+]
+ASSESSMENT_LABELS={"industry":"What kind of business do you run?","goal":"What would help most right now?","visibility":"How visible is your business online?","followup":"How do you handle customer enquiries?","content":"How often do you create content?","operations":"How do you handle repetitive work?"}
+
+@app.get("/",response_class=HTMLResponse)
+async def welcome_home(request:Request):
+    return page("welcome.html",request,services=SERVICES)
+
+@app.get("/assessment",response_class=HTMLResponse)
+async def free_assessment(request:Request):
+    return page("assessment.html",request,fields=assessment.FIELDS,labels=ASSESSMENT_LABELS,assessment_ai_ready=assessment.ready())
+
+@app.post("/assessment/ai",response_class=HTMLResponse)
+async def ai_assessment(request:Request,domain:str=Form(...),industry:str=Form(...),goal:str=Form(...),visibility:str=Form(...),followup:str=Form(...),content:str=Form(...),operations:str=Form(...),consent:str=Form("")):
+    if not assessment.ready():raise HTTPException(503,"Model-assisted assessment is not enabled")
+    if consent!="yes":raise HTTPException(422,"Explicit AI processing consent required")
+    throttle(request,"free-ai-assessment",3)
+    answers={"industry":industry,"goal":goal,"visibility":visibility,"followup":followup,"content":content,"operations":operations}
+    try:
+        assessment.clean_answers(answers)
+        with db() as c:assessment.reserve(c,domain)
+        result=await assessment.analyze(answers)
+    except ValueError as e:
+        return page("message.html",request,title="AI assessment unavailable",message=str(e)+". Your local free assessment remains available.")
+    return page("assessment_ai_result.html",request,result=result)
