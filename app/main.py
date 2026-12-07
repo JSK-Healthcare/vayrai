@@ -1135,3 +1135,27 @@ async def ai_assessment(request:Request,domain:str=Form(...),industry:str=Form(.
 @app.get("/intelligence",response_class=HTMLResponse)
 async def intelligence_overview(request:Request):
     return page("intelligence_overview.html",request,models=model_router.catalog())
+
+@app.get("/internal/intelligence/status")
+async def intelligence_status(request:Request):
+    require_autonomy_access(request)
+    with db() as c:
+        usage=[dict(r) for r in c.execute("SELECT provider,attempts,successes,failures FROM model_attempts WHERE day=?",(model_router.day(),))]
+    return {"models":model_router.catalog(),"today":usage,"live_external_actions":False,"free_only":True}
+
+@app.post("/internal/intelligence/draft")
+async def intelligence_draft(request:Request):
+    require_autonomy_access(request)
+    if not autonomy.enabled():raise HTTPException(409,"Global autonomy disabled")
+    with db() as c:
+        if autonomy.emergency_stopped(c):raise HTTPException(409,"Emergency stop active")
+    throttle(request,"intelligence-operator",5)
+    raw=bytearray()
+    async for chunk in request.stream():
+        raw.extend(chunk)
+        if len(raw)>1500:raise HTTPException(413,"Request too large")
+    try:
+        body=json.loads(raw)
+        if not isinstance(body,dict) or set(body)!={"task","answers","consent"} or body["task"] not in ("marketing","strategy") or body["consent"] is not True:raise ValueError("Invalid request")
+        return await model_router.run(db,body["task"],body["answers"],consent=True)
+    except (ValueError,TypeError,UnicodeError):raise HTTPException(422,"Draft unavailable or invalid; no external action taken") from None
