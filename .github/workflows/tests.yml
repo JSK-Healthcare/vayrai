@@ -27,4 +27,4 @@ jobs:
         with:
           node-version: "22"
       - name: Test browser-local Command logic
-        run: node --test tests/nexus_command.test.cjs tests/nexus_studio.test.cjs
+        run: node --test tests/nexus_command.test.cjs tests/nexus_studio.test.cjs tests/assessment.test.cjs
