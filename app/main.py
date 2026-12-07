@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from email.message import EmailMessage
 from pathlib import Path
-from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment, model_router, workforce, service_suite, launch_readiness, provider_preflight, generation_preflight, generation_suite, ai_lab
+from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment, model_router, workforce, service_suite, launch_readiness, provider_preflight, generation_preflight, generation_suite, ai_lab, public_ai
 from urllib.parse import quote
 
 import httpx
@@ -44,7 +44,7 @@ app.mount('/static',StaticFiles(directory=str(BASE/'static')),name='static')
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.url.path=="/intelligence/live" and request.method=="POST" and ai_lab.ready()) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/assessment","/intelligence","/intelligence/live","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/robots.txt") and not request.url.path.startswith("/static/")):
+    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/robots.txt") and not request.url.path.startswith("/static/")):
         return JSONResponse({"detail":"Isolated demo: no account, data collection, billing or external actions."},status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -56,7 +56,7 @@ async def security_headers(request: Request, call_next):
         response.headers["Cache-Control"]="no-store"
     if request.url.path=="/nexus/studio":
         response.headers["Content-Security-Policy"] += "; img-src 'self' blob:"
-    if request.url.path.startswith(("/portal","/paypal","/optin","/internal","/intelligence/live")):
+    if request.url.path.startswith(("/portal","/paypal","/optin","/internal","/intelligence/live","/intelligence/try")):
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
     if os.getenv("APP_ENV") == "production":
@@ -1296,3 +1296,30 @@ async def live_ai_lab_generate(request:Request,task:str=Form(...),key:str=Form(.
 def free_generation_error(e):
     from .free_generation import safe_error
     return safe_error(e)
+
+
+@app.get("/intelligence/try",response_class=HTMLResponse)
+async def public_ai_page(request:Request):
+    return page("public_ai.html",request,ready=public_ai.ready(),tasks=public_ai.TASKS,status=public_ai.status(),result=None,error=None,selected="strategy")
+
+@app.post("/intelligence/try",response_class=HTMLResponse)
+async def public_ai_generate(request:Request):
+    from urllib.parse import parse_qs
+    if not public_ai.ready():raise HTTPException(403,"Public AI pilot disabled")
+    # Only a small same-site browser form, never user-entered text or uploaded data.
+    origins={"https://vayrai.com","https://www.vayrai.com","https://vayrai-nexus-preview.onrender.com"}
+    if request.headers.get("origin") not in origins:raise HTTPException(403,"Same-site request required")
+    if request.headers.get("content-type","").split(";")[0]!="application/x-www-form-urlencoded":raise HTTPException(415,"Unsupported form")
+    raw=bytearray()
+    async for chunk in request.stream():
+        raw.extend(chunk)
+        if len(raw)>256:raise HTTPException(413,"Form too large")
+    try:values=parse_qs(raw.decode("ascii"),strict_parsing=True,max_num_fields=2)
+    except (ValueError,UnicodeError):raise HTTPException(422,"Invalid form") from None
+    if set(values)!={"task","consent"} or any(len(v)!=1 for v in values.values()):raise HTTPException(422,"Invalid sample selection")
+    task,consent=values["task"][0],values["consent"][0]
+    if task not in public_ai.TASKS or consent!="yes":raise HTTPException(422,"Select a sample and consent")
+    try:result=await public_ai.generate(task,consent);error=None
+    except (httpx.HTTPError,ValueError,RuntimeError,TimeoutError,KeyError,TypeError,IndexError,AttributeError):
+        result=None;error="Sample temporarily unavailable. Use the local workforce example instead."
+    return page("public_ai.html",request,ready=public_ai.ready(),tasks=public_ai.TASKS,status=public_ai.status(),result=result,error=error,selected=task)
