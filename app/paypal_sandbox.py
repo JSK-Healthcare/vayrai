@@ -7,10 +7,54 @@ import httpx
 from fastapi import FastAPI, Form, Request, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 from html import escape
+from urllib.error import HTTPError
+from scripts.paypal_sandbox_setup import provision_plans, request as sandbox_request, rid
 
 BASE="https://api-m.sandbox.paypal.com"
 PLANS={"starter":199,"growth":399}
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
+WEBHOOK_URL="https://vayrai-paypal-sandbox.onrender.com/paypal/webhook"
+REQUIRED_EVENTS={"PAYMENT.SALE.COMPLETED","PAYMENT.SALE.REFUNDED","PAYMENT.SALE.REVERSED","BILLING.SUBSCRIPTION.CREATED","BILLING.SUBSCRIPTION.ACTIVATED","BILLING.SUBSCRIPTION.CANCELLED","BILLING.SUBSCRIPTION.SUSPENDED","BILLING.SUBSCRIPTION.EXPIRED","BILLING.SUBSCRIPTION.PAYMENT.FAILED"}
+
+def provision_sandbox():
+    # Only the separate, disabled sandbox service may run this one-time setup.
+    if os.getenv("PAYPAL_MODE")!="sandbox" or os.getenv("PAYPAL_SANDBOX_PROVISION")!="true" or os.getenv("PAYPAL_SANDBOX_TEST_ENABLED")!="false":
+        return
+    if os.getenv("SANDBOX_BASE_URL","").rstrip("/")!=WEBHOOK_URL.removesuffix("/paypal/webhook"):
+        print("VAYRAI sandbox provisioning blocked: unexpected service URL",flush=True)
+        return
+    try:
+        creds=(os.environ["PAYPAL_CLIENT_ID"],os.environ["PAYPAL_CLIENT_SECRET"])
+        bearer,plans=provision_plans(creds)
+        if set(plans)!={"STARTER","GROWTH"} or any(not re.fullmatch(r"P-[A-Za-z0-9]+",p) for p in plans.values()) or len(set(plans.values()))!=2:
+            raise ValueError("Unexpected plan identifiers")
+        data=sandbox_request("/v1/notifications/webhooks",bearer)
+        hooks=data.get("webhooks")
+        if not isinstance(hooks,list):raise ValueError("Unexpected webhook list")
+        matches=[h for h in hooks if h.get("url")==WEBHOOK_URL]
+        if len(matches)>1:raise ValueError("Duplicate webhooks")
+        if matches:
+            hook=matches[0]
+        else:
+            hook=sandbox_request("/v1/notifications/webhooks",bearer,{"url":WEBHOOK_URL,"event_types":[{"name":name} for name in sorted(REQUIRED_EVENTS)]},rid("webhook:"+WEBHOOK_URL))
+        ident=hook.get("id","")
+        if not re.fullmatch(r"[A-Za-z0-9-]{1,100}",ident):raise ValueError("Invalid webhook ID")
+        verified=sandbox_request("/v1/notifications/webhooks/"+ident,bearer)
+        subscribed={x.get("name") for x in verified.get("event_types",[])}
+        if verified.get("url")!=WEBHOOK_URL or not (REQUIRED_EVENTS<=subscribed or "*" in subscribed):
+            raise ValueError("Webhook configuration mismatch")
+        # Plan and webhook identifiers are non-secret; never print token, response or credentials.
+        print("VAYRAI sandbox provisioning verified: PAYPAL_PLAN_STARTER="+plans["STARTER"]+" PAYPAL_PLAN_GROWTH="+plans["GROWTH"]+" PAYPAL_WEBHOOK_ID="+ident,flush=True)
+    except HTTPError as e:
+        print("VAYRAI sandbox provisioning failed: PayPal HTTP "+str(e.code),flush=True)
+    except Exception:
+        print("VAYRAI sandbox provisioning failed: configuration or verification error",flush=True)
+
+@app.on_event("startup")
+async def initial_setup():
+    if os.getenv("PAYPAL_SANDBOX_PROVISION")=="true":
+        await asyncio.to_thread(provision_sandbox)
+
 # Intentionally ephemeral, no real subscriber data or access activation.
 records={}
 events=set()
@@ -27,7 +71,7 @@ async def token(c):
 def plan_ok(p,price):
     try:
         cycles=p["billing_cycles"];c=cycles[0];f=c["frequency"];v=c["pricing_scheme"]["fixed_price"]
-        return len(cycles)==1 and p["status"]=="ACTIVE" and c["tenure_type"]=="REGULAR" and c["total_cycles"]==0 and f=={"interval_unit":"MONTH","interval_count":1} and v["currency_code"]=="USD" and Decimal(v["value"])==Decimal(price) and Decimal(p.get("payment_preferences",{}).get("setup_fee",{}).get("value","0"))==0 and Decimal(p.get("taxes",{}).get("percentage","0"))==0
+        return len(cycles)==1 and p["status"]=="ACTIVE" and c["tenure_type"]=="REGULAR" and c["total_cycles"]==0 and f.get("interval_unit")=="MONTH" and f.get("interval_count")==1 and v["currency_code"]=="USD" and Decimal(v["value"])==Decimal(price) and Decimal(p.get("payment_preferences",{}).get("setup_fee",{}).get("value","0"))==0 and Decimal(p.get("taxes",{}).get("percentage","0"))==0
     except (KeyError,IndexError,TypeError,ValueError,InvalidOperation):return False
 @app.middleware("http")
 async def security(request,call_next):
