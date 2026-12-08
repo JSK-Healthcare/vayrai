@@ -112,21 +112,21 @@ def test_verified_sales_count_revenue_not_checkout_redirect():
             m.init_db()
             client=TestClient(m.app)
             with m.db() as c:
-                c.execute('INSERT INTO tenants(id,email,business,plan,status,created_at,subscription_id,public_id) VALUES(?,?,?,?,?,?,?,?)',('g1','owner@example.com','Good Demo','starter','pending',m.iso(),'SUB-ONE','public-good'))
+                c.execute('INSERT INTO tenants(id,email,business,plan,status,created_at,subscription_id,public_id) VALUES(?,?,?,?,?,?,?,?)',('g1','owner@example.com','Good Demo','professional','pending',m.iso(),'SUB-ONE','public-good'))
             assert client.get('/checkout-return').status_code==200
             with m.db() as c:
                 assert growth.metrics(c)['verified_payments_gross_usd']==0
-            event={'id':'valid-test-payment-1','event_type':'PAYMENT.SALE.COMPLETED','resource':{'billing_agreement_id':'SUB-ONE','amount':{'total':'199.00','currency':'USD'}}}
+            event={'id':'valid-test-payment-1','create_time':m.iso(),'event_type':'PAYMENT.SALE.COMPLETED','resource':{'id':'SALE-ONE','billing_agreement_id':'SUB-ONE','amount':{'total':'300.00','currency':'USD'}}}
             with patch.object(m,'verify_paypal_event',new=AsyncMock(return_value=True)),patch.object(m,'issue_portal_link',return_value=True):
                 assert client.post('/paypal/webhook',json=event).status_code==200
                 assert client.post('/paypal/webhook',json=event).json()['duplicate'] is True
             with m.db() as c:
-                assert growth.metrics(c)['verified_payments_gross_usd']==199
-            renewal=dict(event,id='valid-test-payment-2')
+                assert growth.metrics(c)['verified_payments_gross_usd']==300
+            renewal=dict(event,id='valid-test-payment-2',resource={**event['resource'],'id':'SALE-TWO'})
             with patch.object(m,'verify_paypal_event',new=AsyncMock(return_value=True)):
                 assert client.post('/paypal/webhook',json=renewal).status_code==200
             with m.db() as c:
-                assert growth.metrics(c)['verified_payments_gross_usd']==398
+                assert growth.metrics(c)['verified_payments_gross_usd']==600
 
 
 def test_rollback_on_large_decline_after_sufficient_new_traffic():
