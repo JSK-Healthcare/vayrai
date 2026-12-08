@@ -46,9 +46,9 @@ async def generate(task,consent,client=None):
         _attempted.add(task)
         async def perform(c):
             return await free_generation.generate(c,TASKS[task]["task"],TASKS[task]["facts"])
-        if client is not None:result=await asyncio.wait_for(perform(client),timeout=38)
+        if client is not None:result=await asyncio.wait_for(perform(client),timeout=50)
         else:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(25,connect=5),follow_redirects=False,trust_env=False) as c:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(40,connect=5),follow_redirects=False,trust_env=False) as c:
                 result=await asyncio.wait_for(perform(c),timeout=38)
         if result.get("result")!="passed_zero_cost_structured_output":
             raise ValueError("Unverified generation")
