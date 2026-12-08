@@ -22,17 +22,26 @@ async def fetch_json(c,url,params=None,headers=None,cap=2000000):
     return json.loads(raw)
 async def market(c,country):
     if country not in COUNTRIES:raise ValueError("Unsupported country")
-    rows=[]
-    for code,label in INDICATORS.items():
+    async def indicator(code,label):
         url=f"https://api.worldbank.org/v2/country/{country}/indicator/{code}"
-        result=await fetch_json(c,url,{"format":"json","per_page":"12","mrv":"12"})
-        if not isinstance(result,list) or len(result)!=2 or not isinstance(result[1],list):raise ValueError("Unexpected source format")
-        valid=[r for r in result[1] if isinstance(r,dict) and r.get("countryiso3code")==ISO3[country] and re.fullmatch(r"\d{4}",str(r.get("date",""))) and type(r.get("value")) in (int,float) and abs(r["value"])<1e16]
-        if valid:
-            r=max(valid,key=lambda x:x["date"])
-            rows.append({"label":label,"value":r["value"],"period":r["date"],"url":f"https://data.worldbank.org/indicator/{code}?locations={country}","source":"World Bank"})
+        # Read-only retry for temporary source failures. Each series is independent.
+        for attempt in range(2):
+            try:
+                result=await fetch_json(c,url,{"format":"json","per_page":"12","mrv":"12"})
+                if not isinstance(result,list) or len(result)!=2 or not isinstance(result[1],list):raise ValueError("Unexpected source format")
+                valid=[r for r in result[1] if isinstance(r,dict) and r.get("countryiso3code")==ISO3[country] and re.fullmatch(r"\d{4}",str(r.get("date",""))) and type(r.get("value")) in (int,float) and abs(r["value"])<1e16]
+                if not valid:return None
+                r=max(valid,key=lambda x:x["date"])
+                return {"label":label,"value":r["value"],"period":r["date"],"url":f"https://data.worldbank.org/indicator/{code}?locations={country}","source":"World Bank"}
+            except httpx.HTTPStatusError as e:
+                if e.response.status_code not in (408,429,500,502,503,504):return None
+            except (httpx.TransportError,ValueError,KeyError,TypeError):pass
+            if attempt==0:await asyncio.sleep(0.5)
+        return None
+    observations=await asyncio.gather(*(indicator(code,label) for code,label in INDICATORS.items()))
+    rows=[r for r in observations if r is not None]
     if not rows:raise ValueError("No observations returned")
-    return {"title":COUNTRIES[country]+" — digital market context","rows":rows,"retrieved":now(),"note":"Latest available observations may refer to different years. These national indicators do not establish market size, demand or customer revenue."}
+    return {"title":COUNTRIES[country]+" — digital market context","rows":rows,"retrieved":now(),"note":"Available series: "+str(len(rows))+"/3. Missing series are omitted. Latest available observations may refer to different years. These national indicators do not establish market size, demand or customer revenue."}
 async def filings(c,company):
     if company not in COMPANIES:raise ValueError("Unsupported company")
     contact=os.getenv("SEC_RESEARCH_USER_AGENT","").strip()
