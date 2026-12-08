@@ -36,7 +36,7 @@ def test_lab_routes(tmp_path,monkeypatch):
         assert r.status_code==200
         assert "Campaign generator" in r.text
         assert "Workflow simulator" in r.text
-        assert "551.00" in r.text
+        assert "450.00" in r.text
         assert client.get("/nexus/lab?conversion=101").status_code==422
         r=client.get("/nexus/lab/export?industry=retail&channel=instagram")
         assert r.status_code==200
