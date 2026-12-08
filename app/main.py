@@ -56,7 +56,7 @@ app.mount('/static',StaticFiles(directory=str(BASE/'static')),name='static')
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/subscription","/growth-scorecard","/value","/social","/operations","/research","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/subscription","/robots.txt") and not request.url.path.startswith("/static/")):
+    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/subscription","/growth-scorecard","/value","/social","/operations","/research","/test-centre","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/subscription","/robots.txt") and not request.url.path.startswith("/static/")):
         return JSONResponse({"detail":"Isolated demo: no account, data collection, billing or external actions."},status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -1543,3 +1543,30 @@ async def customer_assistant(request:Request,public_id:str,category:str="handoff
         if not t or not business_ops.eligible(c,t["id"]):raise HTTPException(404,"Assistant unavailable")
         answer=business_ops.answer(c,t["id"],category)
     return page("customer_assistant.html",request,business=t["business"],public_id=public_id,categories=business_ops.CATEGORIES,selected=category,answer=answer)
+
+
+@app.get("/test-centre",response_class=HTMLResponse)
+async def test_centre(request:Request):
+    tools=[
+        ("Business assessment","Interactive local report","Answer the questionnaire, generate priorities and download your report.","/assessment"),
+        ("Live AI showcase","Live free model generation","Choose from nine defined tasks and inspect the validated output and reported cost.","/intelligence/try"),
+        ("Workforce","Seven-stage mission","Configure an industry, goal and channel, then download the coordinated work products.","/workforce"),
+        ("Customer service and booking","Interactive local workflow","Try receptionist replies, sample booking, lead capture and follow-up drafts.","/solutions#desk"),
+        ("Social marketing","Live AI example","Generate a social campaign draft, then review the available social channels.","/intelligence/try?task=social_campaign#generate"),
+        ("Sales AI","Live AI example","Generate qualification and consent-aware follow-up drafts.","/intelligence/try?task=sales_review#generate"),
+        ("Executive AI","Live AI example","Generate an improvement experiment and evidence checklist.","/intelligence/try?task=executive_review#generate"),
+        ("Market research","Actual public source data","Retrieve dated World Bank market observations.","/research?kind=market&selection=ZA"),
+        ("Creative studio","Interactive browser tools","Create graphics, scripts and static web assets.","/nexus/studio"),
+        ("OMNI","Mission orchestration","Run coordinated sample missions and export the deliverables.","/nexus/omni"),
+        ("Command Centre","Seven browser tools","Explore vision, memory, integration planning, commerce and evidence.","/nexus/command"),
+        ("NEXUS","Specialist team","Explore business planning and specialist roles.","/nexus"),
+        ("Interactive lab","Workflow rehearsal","Try campaign assets and workflow demonstrations.","/nexus/lab"),
+        ("Agent OS","Agent catalogue","Inspect specialist capabilities and execution limits.","/agent-os"),
+        ("Content Studio","Editorial showcase","Explore social content creation and review.","/content-studio"),
+        ("Growth scorecard","Measurement framework","See how baseline and subsequent results will be compared.","/growth-scorecard"),
+        ("Value calculator","Interactive calculator","Calculate break-even for the $300 monthly subscription.","/value#roi"),
+        ("Social directory","16 platform logos","Explore supported planning channels and actual connection status.","/social"),
+        ("Operations centre","Five-function overview","Explore sales, service, social, research and executive functions.","/operations"),
+    ]
+    return page("test_centre.html",request,tools=tools,ai_ready=public_ai.ready(),research_ready=research_live.ready(),
+                verified_count=sum(v=="ready" for v in public_ai.status().values()),task_count=len(public_ai.TASKS))
