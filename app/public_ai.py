@@ -10,9 +10,14 @@ import httpx
 from . import free_generation
 
 TASKS={
-    "strategy":{"title":"Business growth plan","facts":{"objective":"growth","industry":"services"}},
-    "creative":{"title":"Marketing campaign brief","facts":{"objective":"campaign","industry":"retail","channel":"website"}},
+ "strategy":{"title":"Business growth plan","task":"strategy","facts":{"objective":"growth","industry":"services"},"description":"Prepare a customer acquisition strategy for a fictional service business."},
+ "creative":{"title":"Marketing campaign brief","task":"creative","facts":{"objective":"campaign","industry":"retail","channel":"website"},"description":"Draft campaign copy, video script and a visual direction for a sample retailer."},
+ "assessment":{"title":"Business readiness assessment","task":"assessment","facts":{"industry":"services","goal":"sales","visibility":"some","followup":"manual","content":"rare","operations":"manual"},"description":"Analyze a fictional business with manual follow-up and inconsistent marketing."},
+ "research":{"title":"Market research protocol","task":"research","facts":{"objective":"growth","industry":"hospitality"},"description":"Create research questions and evidence criteria, without claiming live research."},
+ "operations":{"title":"Operational efficiency plan","task":"strategy","facts":{"objective":"operations","industry":"retail"},"description":"Identify repetitive work and propose a measurable workflow experiment."},
+ "assistant":{"title":"AI customer assistant","task":"assistant","facts":{"scenario":"sample service desk","question":"appointment enquiry"},"description":"Draft a helpful booking reply without inventing availability or collecting customer data."},
 }
+MAX_ATTEMPTS=6
 _attempted=set()
 _cache={}
 _lock=asyncio.Lock()
@@ -34,16 +39,27 @@ async def generate(task,consent,client=None):
     async with _lock:
         if task in _cache:return {**_cache[task],"cached":True}
         if task in _attempted:raise RuntimeError("Sample unavailable")
+        if len(_attempted)>=MAX_ATTEMPTS:raise RuntimeError("Pilot capacity reached")
         _attempted.add(task)
         async def perform(c):
-            return await free_generation.generate(c,task,TASKS[task]["facts"])
+            return await free_generation.generate(c,TASKS[task]["task"],TASKS[task]["facts"])
         if client is not None:result=await asyncio.wait_for(perform(client),timeout=38)
         else:
             async with httpx.AsyncClient(timeout=httpx.Timeout(25,connect=5),follow_redirects=False,trust_env=False) as c:
                 result=await asyncio.wait_for(perform(c),timeout=38)
         if result.get("result")!="passed_zero_cost_structured_output":
             raise ValueError("Unverified generation")
-        result={"draft":result["draft"],"generated_at":datetime.now(timezone.utc).isoformat(timespec="seconds"),"cached":False}
+        result={"draft":result["draft"],"generated_at":datetime.now(timezone.utc).isoformat(timespec="seconds"),"cached":False,"model":result.get("model"),"reported_cost_usd":result.get("reported_cost_usd","0.00")}
         _cache[task]=result
         print("VAYRAI_PUBLIC_AI task="+task+" result=validated_zero_cost",flush=True)
         return result
+
+
+async def prewarm():
+    # Optional one synthetic smoke sample per process; no customer data or retry.
+    if os.getenv("PUBLIC_AI_PREWARM_ENABLED")!="true" or not ready():return
+    try:
+        await generate("assistant","yes")
+        print("VAYRAI_PUBLIC_AI_SMOKE result=validated_zero_cost",flush=True)
+    except (httpx.HTTPError,ValueError,RuntimeError,TimeoutError,KeyError,TypeError,IndexError,AttributeError) as e:
+        print("VAYRAI_PUBLIC_AI_SMOKE result="+free_generation.safe_error(e),flush=True)
