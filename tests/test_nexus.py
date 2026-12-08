@@ -48,7 +48,7 @@ def test_public_demo_blocks_actions(tmp_path,monkeypatch):
         assert r.status_code==200
         assert "Example retail store" in r.text
         assert client.get("/",follow_redirects=False).status_code==200
-        assert "Get my free business assessment" in client.get("/").text
+        assert 'href="/assessment">Start free assessment →' in client.get("/").text
         assert client.post("/subscribe").status_code==403
         assert client.post("/audit").status_code==403
         assert client.get("/portal/nexus").status_code==403
