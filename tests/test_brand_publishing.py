@@ -41,6 +41,9 @@ def test_brand_publish_lifecycle(tmp_path, monkeypatch):
     assert c.post(root+"/claim",headers=op).status_code==403
     assert c.post(root+"/claim",headers=worker).status_code==409
     monkeypatch.setenv("SOCIAL_PUBLISH_ENABLED","true")
+    monkeypatch.setenv("NEXUS_DURABLE_STORAGE_VERIFIED","false")
+    assert c.post(root+"/claim",headers=worker).status_code==409
+    monkeypatch.setenv("NEXUS_DURABLE_STORAGE_VERIFIED","true")
     job=c.post(root+"/claim",headers=worker).json()["job"]
     assert job["id"]==job_id and job["target"]=="urn:li:organization:123"
     assert c.post(root+"/claim",headers=worker).json()["job"] is None
