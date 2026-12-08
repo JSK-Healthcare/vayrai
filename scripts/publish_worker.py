@@ -14,6 +14,23 @@ def stop(*_):
 def publish(client,job):
     platform=job["platform"]
     caption=job["caption"]
+    if platform=="facebook":
+        target=os.environ["VAYRAI_FACEBOOK_PAGE_ID"]
+        version=os.environ["FACEBOOK_GRAPH_VERSION"]
+        if job["target"]!=target or not re.fullmatch(r"[0-9]{5,30}",target) or not re.fullmatch(r"v[0-9]{2}\\.0",version):
+            raise ValueError("Target mismatch")
+        base="https://graph.facebook.com/"+version
+        headers={"Authorization":"Bearer "+os.environ["FACEBOOK_PAGE_ACCESS_TOKEN"]}
+        r=client.get(base+"/me",headers=headers,params={"fields":"id"})
+        r.raise_for_status()
+        if r.json().get("id")!=target:raise ValueError("Page identity mismatch")
+        if STOP:raise ValueError("Worker stopped")
+        r=client.post(base+"/"+target+"/feed",headers=headers,json={"message":caption})
+        r.raise_for_status()
+        receipt=r.json().get("id","")
+        if not isinstance(receipt,str) or not re.fullmatch(re.escape(target)+r"_[0-9]+",receipt):
+            raise ValueError("Unconfirmed page receipt")
+        return receipt
     if platform=="linkedin":
         target=os.environ["VAYRAI_LINKEDIN_ORG"]
         version=os.environ["LINKEDIN_API_VERSION"]
@@ -66,7 +83,7 @@ def cycle(client,base,headers):
 def main():
     base=os.environ["VAYRAI_WORKER_API_URL"].rstrip("/")
     secret=os.environ["PUBLISH_WORKER_SECRET"]
-    if not base.startswith("https://") or len(secret)<32:
+    if not base.startswith("https://") or len(secret)<32 or os.getenv("NEXUS_DURABLE_STORAGE_VERIFIED")!="true":
         raise SystemExit("HTTPS and strong worker secret required")
     signal.signal(signal.SIGTERM,stop)
     signal.signal(signal.SIGINT,stop)
