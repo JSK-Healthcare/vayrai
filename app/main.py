@@ -381,6 +381,31 @@ def payment_ready():
             and plan_matches_environment and durable_db and smtp_configured()
             and SITE.startswith("https://") and PP_MODE in ("sandbox", "live"))
 
+def paypal_plan_contract_valid(plan: dict) -> bool:
+    """Reject trials, tax or pricing drift before creating paid checkout."""
+    try:
+        cycles = plan["billing_cycles"]
+        if len(cycles) != 1 or plan["status"] != "ACTIVE":
+            return False
+        regular = cycles[0]
+        freq = regular["frequency"]
+        price = regular["pricing_scheme"]["fixed_price"]
+        fee = plan.get("payment_preferences", {}).get("setup_fee", {})
+        tax = plan.get("taxes", {})
+        return (
+            regular["tenure_type"] == "REGULAR"
+            and regular["total_cycles"] == 0
+            and freq["interval_unit"] == "MONTH"
+            and freq["interval_count"] == 1
+            and price["currency_code"] == "USD"
+            and Decimal(str(price["value"])) == Decimal("300")
+            and Decimal(str(fee.get("value", "0"))) == 0
+            and Decimal(str(tax.get("percentage", "0"))) == 0
+        )
+    except (KeyError, ValueError, IndexError, TypeError, InvalidOperation):
+        return False
+
+
 def monthly_paid_until(start: datetime) -> datetime:
     """One calendar month after the verified PayPal payment timestamp."""
     start = start.astimezone(timezone.utc)
@@ -441,6 +466,12 @@ async def subscribe(request: Request, email: str = Form(...), business: str = Fo
     try:
         bearer = await paypal_token()
         async with httpx.AsyncClient(timeout=20) as client:
+            plan_response = await client.get(
+                f"{PP_URL}/v1/billing/plans/{plan_id}",
+                headers={"Authorization": f"Bearer {bearer}"})
+            plan_response.raise_for_status()
+            if not paypal_plan_contract_valid(plan_response.json()):
+                raise ValueError("PayPal plan does not match advertised $300 monthly terms")
             r = await client.post(f"{PP_URL}/v1/billing/subscriptions", json=payload, headers={"Authorization": f"Bearer {bearer}", "PayPal-Request-Id": tenant_id})
             r.raise_for_status()
             data = r.json()
@@ -498,7 +529,7 @@ async def paypal_webhook(request: Request):
     kind = event.get("event_type", "")
     resource = event.get("resource") or {}
     sub_id = (resource.get("billing_agreement_id")
-              if kind == "PAYMENT.SALE.COMPLETED"
+              if kind in ("PAYMENT.SALE.COMPLETED", "PAYMENT.SALE.REFUNDED", "PAYMENT.SALE.REVERSED")
               else resource.get("id") if kind.startswith("BILLING.SUBSCRIPTION.") else None)
     tenant_id = resource.get("custom_id")
     newly_paid = None
@@ -566,7 +597,7 @@ async def portal_access_send(request: Request, email: str = Form(...)):
     email=valid_email(email)
     if smtp_configured() and os.getenv('PORTAL_ACCESS_REQUESTS_ENABLED','false').lower()=='true':
         with db() as c:
-            t=c.execute("SELECT * FROM tenants WHERE email=? AND status='active' ORDER BY created_at DESC LIMIT 1",(email,)).fetchone()
+            t=c.execute("SELECT * FROM tenants WHERE email=? AND status IN ('active','cancelled') ORDER BY created_at DESC LIMIT 1",(email,)).fetchone()
         if t and service_enabled(t):
             # Generic response prevents account enumeration. Rate limits apply.
             issue_portal_link(t['id'])
