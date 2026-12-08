@@ -16,7 +16,7 @@ from decimal import Decimal, InvalidOperation
 from email.message import EmailMessage
 from pathlib import Path
 from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment, model_router, workforce, service_suite, launch_readiness, provider_preflight, generation_preflight, generation_suite, ai_lab, public_ai, growth_scorecard
-from . import growth_scorecard, business_ops, research_live, production_probe, growth_director
+from . import growth_scorecard, business_ops, research_live, production_probe, growth_director, posthog_analytics
 from urllib.parse import quote
 
 import httpx
@@ -272,6 +272,7 @@ def page(name, request, **context):
     return templates.TemplateResponse(request, name, {
         "request":request, "site":SITE, "market_options":markets.country_options(),
         "analytics_enabled":request.cookies.get('va_analytics_consent')=='yes',
+        "posthog_tracking_ready":(posthog_analytics.configured() and request.cookies.get("va_analytics_consent")=="yes"),
         "show_analytics_prompt":request.cookies.get('va_analytics_preference') not in ('yes','no'),
         "demo_only":os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true",
         "agent_roles":agents.roles(), "social_profiles":social.configured_profiles(),
@@ -320,6 +321,28 @@ def tracked_landing(request,template,**context):
     response.set_cookie('va_vid',visitor,max_age=60*60*24*30,httponly=True,secure=secure,samesite='lax')
     response.set_cookie('va_home_variant',variant,max_age=60*60*24*30,httponly=True,secure=secure,samesite='lax')
     return response
+
+@app.post("/analytics/track", status_code=204)
+async def optin_posthog_event(request: Request):
+    """Forward only consented, whitelisted page categories, never PII or URLs."""
+    from fastapi.responses import Response
+    if not posthog_analytics.configured():
+        return Response(status_code=204)
+    if request.cookies.get("va_analytics_consent") != "yes":
+        return Response(status_code=204)
+    visitor = request.cookies.get("va_vid", "")
+    if not growth.visitor_ok(visitor):
+        return Response(status_code=204)
+    throttle(request, "posthog-pageview", 40)
+    try:
+        body = await request.json()
+    except (ValueError, UnicodeDecodeError, TypeError):
+        raise HTTPException(422, "Invalid analytics event")
+    if not isinstance(body, dict) or set(body) != {"page"} or body["page"] not in posthog_analytics.PUBLIC_PAGE_EVENTS:
+        raise HTTPException(422, "Unsupported analytics event")
+    await posthog_analytics.record_pageview(body["page"], visitor)
+    return Response(status_code=204)
+
 
 @app.post('/preferences/analytics')
 async def set_analytics_preference(request: Request, choice: str = Form(...)):
