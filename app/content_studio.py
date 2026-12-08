@@ -10,7 +10,7 @@ from datetime import datetime, timezone, timedelta
 
 PLATFORMS = ("linkedin","facebook","instagram","x","threads","tiktok","youtube","pinterest")
 TONES = ("professional","warm","educational","confident")
-MONTHLY_PREVIEW_LIMITS = {"starter":12,"growth":40}
+MONTHLY_PREVIEW_LIMITS = {"professional":40,"starter":12,"growth":40}
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS studio_posts (
  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL,
