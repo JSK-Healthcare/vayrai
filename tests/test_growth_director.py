@@ -75,6 +75,10 @@ def test_owned_site_publication_is_real_but_separate_from_social(monkeypatch,tmp
         article=c.get("/growth-director/insights/"+day)
         assert article.status_code==200
         assert "Draft only" not in article.text
+        assert "Share on LinkedIn" in article.text
+        assert "Share on Facebook" in article.text
+        assert "Share on X" in article.text
+        assert "linkedin.com/sharing/share-offsite/" in article.text
         assert "preliminary business assessment" in article.text
         assert c.get("/growth-director/insights/2020-01-01").status_code==404
         assert c.get("/growth-director").status_code==200
