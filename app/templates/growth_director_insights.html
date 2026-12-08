@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+{% block title %}Growth Insights | VAYRAI{% endblock %}
+{% block content %}
+<section class="hero">
+<div class="eyebrow">Growth Director · First-party distribution</div>
+<h1>Growth insights by <span class="accent">VAYRAI</span></h1>
+<p class="sub">Useful, original business workflow ideas written and made available by VAYRAI's Growth Director. These are educational starting points, not client outcomes or verified case studies.</p>
+<a class="button alt" href="/growth-director">See the AI planning engine</a>
+</section>
+<section style="margin:36px 0">
+<h2>Published educational insights</h2>
+<div class="cards">
+{% for a in articles %}
+<article class="card"><span class="tag">{{ a.day }}</span><h3><a href="{{ a.link }}">{{ a.headline }}</a></h3><p>{{ a.body }}</p><a href="{{ a.link }}">Read insight</a></article>
+{% else %}
+<div class="notice">No first-party educational articles have been distributed yet. The engine may still be preparing or awaiting activation.</div>
+{% endfor %}
+</div>
+</section>
+<p class="fine">On-site publication is separate from external social distribution. No third-party posts or advertising purchases are claimed. For a practical next step, try VAYRAI's <a href="/assessment">free preliminary business assessment</a>.</p>
+{% endblock %}
