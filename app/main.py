@@ -46,7 +46,7 @@ app.mount('/static',StaticFiles(directory=str(BASE/'static')),name='static')
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/subscription","/robots.txt") and not request.url.path.startswith("/static/")):
+    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/subscription","/growth-scorecard","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/subscription","/robots.txt") and not request.url.path.startswith("/static/")):
         return JSONResponse({"detail":"Isolated demo: no account, data collection, billing or external actions."},status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -752,7 +752,7 @@ async def submit_lead(public_id: str, request: Request, name: str = Form(...), e
         k = f"leads:{t['id']}:{now().strftime('%Y%m')}"
         c.execute("BEGIN IMMEDIATE")
         count = (c.execute("SELECT count FROM counters WHERE key=?", (k,)).fetchone() or {"count": 0})["count"]
-        if count >= (250 if t["plan"] == "growth" else 75):
+        if count >= (250 if t["plan"] in ("professional","growth") else 75):
             c.execute("ROLLBACK")
             raise HTTPException(429, "Monthly enquiry quota reached")
         c.execute("INSERT INTO counters(key,count) VALUES(?,1) ON CONFLICT(key) DO UPDATE SET count=count+1", (k,))
@@ -955,7 +955,7 @@ async def portal_studio_campaign(request: Request, token: str = Form(...),
                                  post_id: str = Form(...), consent: str = Form("")):
     throttle(request,"studio-campaign",6)
     t=portal_tenant(token)
-    if not service_enabled(t) or t["plan"] not in ("starter","growth"):
+    if not service_enabled(t) or t["plan"] not in ("professional","starter","growth"):
         raise HTTPException(403,"Subscription inactive")
     if consent!="yes":
         raise HTTPException(422,"AI processing consent required")
@@ -983,7 +983,7 @@ async def nexus_public(request:Request,industry:str="services",objective:str="gr
 
 def nexus_tenant(token):
     t=portal_tenant(token)
-    if not service_enabled(t) or t["plan"] not in PLAN_PRICES:
+    if not service_enabled(t) or t["plan"] not in ("professional","starter","growth"):
         raise HTTPException(403,"Subscription inactive")
     return t
 
@@ -1059,7 +1059,7 @@ async def nexus_assistant(request:Request,token:str=Form(...),brief:str=Form(...
 @app.get("/nexus/lab",response_class=HTMLResponse)
 async def nexus_lab_page(request:Request,industry:str="services",channel:str="linkedin",
     trigger:str="new_lead",action:str="prepare_campaign",visitors:int=1000,conversion:float=5,
-    close:float=20,order:float=150,margin:float=50,cost:float=199):
+    close:float=20,order:float=150,margin:float=50,cost:float=300):
     try:
         campaign=nexus_lab.campaign(industry,channel)
         flow=nexus_lab.workflow(trigger,action)
