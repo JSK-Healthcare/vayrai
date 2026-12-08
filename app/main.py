@@ -41,13 +41,15 @@ async def lifespan(_app):
         await generation_preflight.run()
     if generation_suite.enabled():
         await generation_suite.run()
-    warm=asyncio.create_task(public_ai.prewarm())
+    warms=[asyncio.create_task(public_ai.prewarm()),asyncio.create_task(research_live.prewarm())]
     try:
         yield
     finally:
-        if not warm.done():warm.cancel()
-        try:await warm
-        except asyncio.CancelledError:pass
+        for warm in warms:
+            if not warm.done():warm.cancel()
+        for warm in warms:
+            try:await warm
+            except asyncio.CancelledError:pass
 
 app = FastAPI(title="VAYRAI — Self-Service Growth Automation", docs_url=None, redoc_url=None, lifespan=lifespan)
 app.mount('/static',StaticFiles(directory=str(BASE/'static')),name='static')
