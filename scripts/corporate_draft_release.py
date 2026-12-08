@@ -22,7 +22,7 @@ def generate():
     report,_,_=workforce.export(p,"report")
     calendar,_,_=workforce.export(p,"calendar")
     theme,copy=CAMPAIGNS[(week-1)%len(CAMPAIGNS)]
-    pitch=f"## Outcome-led campaign draft — {theme}\\n\\n{copy}\\n\\nVAYRAI Professional: one $300 USD monthly subscription for supported modules when commercially activated. Six additional sales at $50 contribution profit each would cover the fee before other costs; this is a scenario, not a customer result.\\n\\nCTA: Explore your complimentary business assessment at https://www.vayrai.com/assessment and model your break-even at https://www.vayrai.com/value.\\n\\nRelease check: confirm current capability status, avoid revenue guarantees, and obtain approval before publishing.\\n\\n"
+    pitch=f"## Outcome-led campaign draft — {theme}\n\n{copy}\n\nVAYRAI Professional: one $300 USD monthly subscription for supported modules when commercially activated. Six additional sales at $50 contribution profit each would cover the fee before other costs; this is a scenario, not a customer result.\n\nCTA: Explore your complimentary business assessment at https://www.vayrai.com/assessment and model your break-even at https://www.vayrai.com/value.\n\nRelease check: confirm current capability status, avoid revenue guarantees, and obtain approval before publishing.\n\n"
     return f"# VAYRAI website release draft — {year}-W{week:02d}\n\nLocal structured workforce: seven completed stages. Model inference disabled. No external actions. Review required. Public, nonconfidential example content only.\n\n{pitch}```text\n{report}\n```\n\n## Draft calendar\n\n```csv\n{calendar}\n```\n"
 
 if __name__=="__main__":
