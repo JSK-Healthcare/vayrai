@@ -59,7 +59,7 @@ def test_market_block_avoids_paypal_api_or_tenant_creation():
          'COMPLIANCE_PAID_MARKETS_APPROVED':'US','INTERNATIONAL_MARKETS_REVIEWED':'true',
          'PAYPAL_MARKETS_VERIFIED':'true'}
         with patch.dict(os.environ,flags):
-            resp=c.post('/subscribe',data={'business':'Demo','email':'x@example.com','plan':'starter',
+            resp=c.post('/subscribe',data={'business':'Demo','email':'x@example.com','plan':'professional',
                                         'consent':'yes','country_code':'CA'})
             assert resp.status_code==200 and 'No payment was taken' in resp.text
         with m.db() as con:
