@@ -17,7 +17,7 @@ def publish(client,job):
     if platform=="facebook":
         target=os.environ["VAYRAI_FACEBOOK_PAGE_ID"]
         version=os.environ["FACEBOOK_GRAPH_VERSION"]
-        if job["target"]!=target or not re.fullmatch(r"[0-9]{5,30}",target) or not re.fullmatch(r"v[0-9]{2}\\.0",version):
+        if job["target"]!=target or not re.fullmatch(r"[0-9]{5,30}",target) or not re.fullmatch(r"v[0-9]{2}[.]0",version):
             raise ValueError("Target mismatch")
         base="https://graph.facebook.com/"+version
         headers={"Authorization":"Bearer "+os.environ["FACEBOOK_PAGE_ACCESS_TOKEN"]}
@@ -84,7 +84,7 @@ def main():
     base=os.environ["VAYRAI_WORKER_API_URL"].rstrip("/")
     secret=os.environ["PUBLISH_WORKER_SECRET"]
     if not base.startswith("https://") or len(secret)<32 or os.getenv("NEXUS_DURABLE_STORAGE_VERIFIED")!="true":
-        raise SystemExit("HTTPS and strong worker secret required")
+        raise SystemExit("HTTPS, strong worker secret and verified durable storage required")
     signal.signal(signal.SIGTERM,stop)
     signal.signal(signal.SIGINT,stop)
     with httpx.Client(timeout=20,follow_redirects=False) as client:
