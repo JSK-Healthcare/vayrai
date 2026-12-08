@@ -50,7 +50,7 @@ def test_worldwide_paid_access_requires_market_clearance():
     with tempfile.TemporaryDirectory() as d,patch.object(m,'DATABASE',d+'/t.db'),patch.object(m,'payment_ready',return_value=True):
         m.init_db(); c=TestClient(m.app)
         with patch.dict(os.environ,{'ENABLED_PAID_MARKETS':'US,GB','INTERNATIONAL_MARKETS_REVIEWED':'false','PAYPAL_MARKETS_VERIFIED':'false'}):
-            r=c.post('/subscribe',data={'business':'Test Ltd','email':'hello@example.org','plan':'starter','consent':'yes','country_code':'GB'})
+            r=c.post('/subscribe',data={'business':'Test Ltd','email':'hello@example.org','plan':'professional','consent':'yes','country_code':'GB'})
             assert r.status_code==200 and 'No payment was taken' in r.text
             with m.db() as db:
                 assert db.execute('SELECT COUNT(*) FROM tenants').fetchone()[0]==0
