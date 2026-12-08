@@ -16,7 +16,7 @@ from decimal import Decimal, InvalidOperation
 from email.message import EmailMessage
 from pathlib import Path
 from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment, model_router, workforce, service_suite, launch_readiness, provider_preflight, generation_preflight, generation_suite, ai_lab, public_ai, growth_scorecard
-from . import growth_scorecard, business_ops, research_live, production_probe
+from . import growth_scorecard, business_ops, research_live, production_probe, growth_director
 from urllib.parse import quote
 
 import httpx
@@ -35,6 +35,9 @@ PRO_PLAN_ID = "P-6FB65643KA132691ENMLUODQ"  # Public live plan identifier.
 @asynccontextmanager
 async def lifespan(_app):
     init_db()
+    if growth_director.enabled():
+        with db() as conn:
+            growth_director.cycle(conn)
     if provider_preflight.enabled():
         await provider_preflight.run()
     if generation_preflight.enabled():
@@ -42,6 +45,14 @@ async def lifespan(_app):
     if generation_suite.enabled():
         await generation_suite.run()
     warms=[asyncio.create_task(public_ai.prewarm()),asyncio.create_task(research_live.prewarm())]
+    async def director_loop():
+        while growth_director.enabled():
+            await asyncio.sleep(3600)
+            if growth_director.enabled():
+                with db() as conn:
+                    growth_director.cycle(conn)
+    if growth_director.enabled():
+        warms.append(asyncio.create_task(director_loop()))
     try:
         yield
     finally:
@@ -56,7 +67,7 @@ app.mount('/static',StaticFiles(directory=str(BASE/'static')),name='static')
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/internal/production/probe" and production_probe.authorized(request.headers.get("x-vayrai-autonomy-key",""))) or (request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/subscription","/growth-scorecard","/value","/social","/operations","/research","/test-centre","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/subscription","/robots.txt") and not request.url.path.startswith("/static/")):
+    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/internal/production/probe" and production_probe.authorized(request.headers.get("x-vayrai-autonomy-key",""))) or (request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/subscription","/growth-scorecard","/growth-director","/value","/social","/operations","/research","/test-centre","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/subscription","/robots.txt") and not request.url.path.startswith("/static/")):
         return JSONResponse({"detail":"Isolated demo: no account, data collection, billing or external actions."},status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -129,6 +140,7 @@ def init_db():
         workforce.init(c)
         growth_scorecard.init(c)
         business_ops.init(c)
+        growth_director.initialize(c)
         cols={r['name'] for r in c.execute('PRAGMA table_info(tenants)')}
         if 'portal_token_expires_at' not in cols:
             c.execute('ALTER TABLE tenants ADD COLUMN portal_token_expires_at TEXT')
@@ -338,7 +350,7 @@ async def terms(request: Request):
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "paypal_mode": PP_MODE,
+    return {"status": "ok", "growth_director_enabled": growth_director.enabled(), "paypal_mode": PP_MODE,
             "subscription_plan": "professional", "subscription_usd": 300,
             "live_payment_enabled": PP_MODE=="live" and payment_ready() and not launch_readiness.flag("NEXUS_PUBLIC_DEMO_ONLY")}
 
@@ -1443,6 +1455,24 @@ async def public_ai_generate(request:Request):
     except (httpx.HTTPError,ValueError,RuntimeError,TimeoutError,KeyError,TypeError,IndexError,AttributeError):
         result=None;error="Sample temporarily unavailable. Use the local workforce example instead."
     return page("public_ai.html",request,ready=public_ai.ready(),tasks=public_ai.TASKS,status=public_ai.status(),result=result,error=error,selected=task)
+
+
+@app.get("/growth-director",response_class=HTMLResponse)
+async def public_growth_director(request:Request):
+    with db() as conn:
+        result=growth_director.snapshot(conn)
+    return page("growth_director.html",request,director=result,roles=growth_director.ROLES)
+
+
+@app.get("/api/growth-director")
+async def public_growth_director_status():
+    with db() as conn:
+        result=growth_director.snapshot(conn)
+    return {"engine":"VAYRAI Growth Director",
+            "status":"draft_cycle_active" if result["enabled"] and result["run_day"] else "not_running",
+            "run_day":result["run_day"],"mode":"draft_only","outbound_actions":0,
+            "agents":len(growth_director.ROLES),"drafts":len(result["drafts"]),
+            "verified_metrics_available":bool(result["metrics"])}
 
 
 @app.get("/growth-scorecard",response_class=HTMLResponse)
