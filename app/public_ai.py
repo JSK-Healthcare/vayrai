@@ -16,8 +16,11 @@ TASKS={
  "research":{"title":"Market research protocol","task":"research","facts":{"objective":"growth","industry":"hospitality"},"description":"Create research questions and evidence criteria, without claiming live research."},
  "operations":{"title":"Operational efficiency plan","task":"strategy","facts":{"objective":"operations","industry":"retail"},"description":"Identify repetitive work and propose a measurable workflow experiment."},
  "assistant":{"title":"AI customer assistant","task":"assistant","facts":{"scenario":"sample service desk","question":"appointment enquiry"},"description":"Draft a helpful booking reply without inventing availability or collecting customer data."},
+ "social_campaign":{"title":"Social media campaign AI","task":"social_campaign","facts":{"industry":"services","channel":"linkedin","goal":"qualified enquiries"},"description":"Generate channel-specific copy, a visual brief and measurable campaign objective."},
+ "sales_review":{"title":"Sales qualification AI","task":"sales_review","facts":{"scenario":"fictional service business","stage":"new enquiry","goal":"qualify without pressure"},"description":"Create a qualification checklist, follow-up draft and consent-aware stop condition."},
+ "executive_review":{"title":"Executive review AI","task":"executive_review","facts":{"scenario":"fictional weekly review","signal":"slower response time","goal":"operational improvement"},"description":"Turn a reported deterioration into a test, measure and decision criterion."},
 }
-MAX_ATTEMPTS=6
+MAX_ATTEMPTS=9
 _attempted=set()
 _cache={}
 _lock=asyncio.Lock()
