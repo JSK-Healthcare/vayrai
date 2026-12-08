@@ -67,7 +67,7 @@ app.mount('/static',StaticFiles(directory=str(BASE/'static')),name='static')
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/internal/production/probe" and production_probe.authorized(request.headers.get("x-vayrai-autonomy-key",""))) or (request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/subscription","/growth-scorecard","/growth-director","/growth-director/insights","/api/growth-director","/api/growth-director/distribution","/value","/social","/operations","/research","/test-centre","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/subscription","/robots.txt") and not request.url.path.startswith(("/static/","/growth-director/insights/"))):
+    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/internal/production/probe" and production_probe.authorized(request.headers.get("x-vayrai-autonomy-key",""))) or (request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/subscription","/growth-scorecard","/growth-director","/growth-director/insights","/api/growth-director","/api/growth-director/distribution","/sitemap.xml","/guides/business-automation","/value","/social","/operations","/research","/test-centre","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/subscription","/robots.txt") and not request.url.path.startswith(("/static/","/growth-director/insights/"))):
         return JSONResponse({"detail":"Isolated demo: no account, data collection, billing or external actions."},status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -796,10 +796,45 @@ async def pause(request: Request, token: str = Form(...), paused: str = Form("1"
         c.execute("UPDATE tenants SET paused=? WHERE id=?", (1 if paused == "1" else 0, t["id"]))
     return RedirectResponse(f"/portal?token={quote(token)}", status_code=303)
 
+def public_marketing_origin():
+    # Only VAYRAI-owned domains are permitted to prevent Host-header poisoning.
+    from urllib.parse import urlsplit
+    candidate=os.getenv("PUBLIC_SITE_URL","").strip()
+    try:
+        parsed=urlsplit(candidate)
+        if parsed.scheme=="https" and parsed.hostname in {"vayrai.com","www.vayrai.com","vayrai-preview.onrender.com"} and not parsed.username and not parsed.password and parsed.port in (None,443) and not parsed.path.strip("/") and not parsed.query and not parsed.fragment:
+            return candidate.rstrip("/")
+    except ValueError:
+        pass
+    return "https://vayrai-preview.onrender.com"
+
+
 @app.get("/robots.txt")
 async def robots():
     from fastapi.responses import PlainTextResponse
-    return PlainTextResponse("User-agent: *\nDisallow: /portal\nDisallow: /lead/\nDisallow: /internal/\nDisallow: /paypal/\nDisallow: /optin/\n")
+    base=public_marketing_origin()
+    return PlainTextResponse("User-agent: *\\nDisallow: /portal\\nDisallow: /lead/\\nDisallow: /internal/\\nDisallow: /paypal/\\nDisallow: /optin/\\nSitemap: "+base+"/sitemap.xml\\n")
+
+
+@app.get("/sitemap.xml")
+async def sitemap():
+    from fastapi.responses import Response
+    from xml.sax.saxutils import escape as xml_escape
+    base=public_marketing_origin()
+    # Publish only useful public destination pages, not tenant/ops/private routes,
+    # unreviewed repetitive AI drafts, or incomplete legal policy templates.
+    paths=("/","/assessment","/subscription","/workforce",
+           "/growth-director","/growth-director/insights","/guides/business-automation")
+    body='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+    body+="".join("<url><loc>"+xml_escape(base+path)+"</loc></url>" for path in paths)
+    body+="</urlset>"
+    return Response(body,media_type="application/xml",headers={"Cache-Control":"public, max-age=3600"})
+
+
+@app.get("/guides/business-automation",response_class=HTMLResponse)
+async def marketing_automation_guide(request:Request):
+    return page("guide_business_automation.html",request)
+
 
 
 def require_growth_access(request: Request):
