@@ -6,7 +6,7 @@ nonconfidential choices. No external publishing, spending, browsing, or outreach
 import csv, io, json, os, secrets, uuid, re
 from datetime import datetime, timezone, timedelta
 from html import escape
-from . import autonomy, model_router, nexus_intelligence
+from . import autonomy, model_router, nexus_intelligence, growth_scorecard
 from cryptography.fernet import InvalidToken
 
 INDUSTRIES={"retail":"Retail and e-commerce","services":"Professional services","hospitality":"Hospitality","other":"Small business"}
@@ -148,7 +148,7 @@ def _decode(row):
         return {"id":row["id"],"version":row["version"],"mission":d["mission"],"updated_at":row["updated_at"]}
     except (InvalidToken,KeyError,ValueError,TypeError):raise ValueError("Mission integrity check failed") from None
 def create(c,scope,industry,objective,channel,use_models=False,weekly_key=None):
-    if weekly_key is not None and scope!="brand":raise ValueError("Recurring schedule is brand-only")
+    if weekly_key is not None and scope!="brand" and (not scope.startswith("tenant:") or not growth_scorecard.ready()):raise ValueError("Recurring schedule unavailable")
     if not ready() or not eligible(c,scope):raise ValueError("Workforce is not enabled for this account")
     p=mission(industry,objective,channel,scope=="brand",use_models)
     if scope.startswith("tenant:"):
@@ -160,13 +160,23 @@ def create(c,scope,industry,objective,channel,use_models=False,weekly_key=None):
     try:
         if not eligible(c,scope):raise ValueError("Account inactive")
         if weekly_key is not None:
-            prior=c.execute("SELECT mission_id FROM workforce_brand_runs WHERE week=?",(weekly_key,)).fetchone()
+            if scope=="brand":
+                prior=c.execute("SELECT mission_id FROM workforce_brand_runs WHERE week=?",(weekly_key,)).fetchone()
+            else:
+                s=c.execute("SELECT industry,channel,enabled FROM growth_schedule WHERE scope=?",(scope,)).fetchone()
+                if not s or not s["enabled"] or s["industry"]!=industry or s["channel"]!=channel or not worker_ready(c) or not model_router.flag("GROWTH_RECURRING_DRAFTS_ENABLED"):
+                    raise ValueError("Recurring schedule changed or paused")
+                if use_models:raise ValueError("Recurring missions are local draft-only")
+                if weekly_key!=growth_scorecard.week_start().isoformat():raise ValueError("Invalid schedule week")
+                prior=c.execute("SELECT mission_id FROM workforce_tenant_runs WHERE scope=? AND week=?",(scope,weekly_key)).fetchone()
             if prior:c.execute("COMMIT");return prior[0]
         cap=10 if scope=="brand" else 12
         if c.execute("SELECT COUNT(*) FROM workforce_missions WHERE scope=? AND created_at>=?",(scope,now[:7]+"-01")).fetchone()[0]>=cap:raise ValueError("Monthly pilot mission quota reached")
         if c.execute("SELECT COUNT(*) FROM workforce_missions WHERE scope=?",(scope,)).fetchone()[0]>=100:raise ValueError("Mission storage capacity reached")
         c.execute("INSERT INTO workforce_missions VALUES(?,?,?,?,?,?,?,?,?)",(ident,scope,1,"queued",blob,now,now,None,None))
-        if weekly_key is not None:c.execute("INSERT INTO workforce_brand_runs VALUES(?,?)",(weekly_key,ident))
+        if weekly_key is not None:
+            if scope=="brand":c.execute("INSERT INTO workforce_brand_runs VALUES(?,?)",(weekly_key,ident))
+            else:c.execute("INSERT INTO workforce_tenant_runs VALUES(?,?,?)",(scope,weekly_key,ident))
         c.execute("COMMIT")
     except Exception:c.execute("ROLLBACK");raise
     return ident
@@ -239,7 +249,10 @@ def schedule_brand(c):
     except ValueError:return None
 async def tick(db):
     with db() as c:
-        schedule_brand(c)
+        if worker_ready(c):
+            growth_scorecard.heartbeat(c)
+            schedule_brand(c)
+            growth_scorecard.schedule(c)
         job=claim(c)
     if not job:return {"processed":False}
     result=None
