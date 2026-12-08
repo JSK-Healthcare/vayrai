@@ -10,6 +10,7 @@ import time
 import uuid
 from contextlib import contextmanager, asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from calendar import monthrange
 from decimal import Decimal, InvalidOperation
 from email.message import EmailMessage
 from pathlib import Path
@@ -27,7 +28,8 @@ DATABASE = os.getenv("DATABASE_PATH", str(BASE.parent / "vayrai.db"))
 SITE = os.getenv("APP_BASE_URL", "http://localhost:8000").rstrip("/")
 PP_MODE = os.getenv("PAYPAL_MODE", "sandbox")
 PP_URL = "https://api-m.paypal.com" if PP_MODE == "live" else "https://api-m.sandbox.paypal.com"
-PLAN_PRICES = {"starter": 199, "growth": 399}
+PLAN_PRICES = {"professional": 300}
+PRO_PLAN_ID = "P-6FB65643KA132691ENMLUODQ"  # Public live plan identifier.
 @asynccontextmanager
 async def lifespan(_app):
     init_db()
@@ -234,7 +236,7 @@ def portal_tenant(token):
 
 
 def service_enabled(t):
-    if t["status"] != "active" or t["paused"]:
+    if t["status"] not in ("active", "cancelled") or t["paused"]:
         return False
     try:
         return bool(t["paid_until"] and datetime.fromisoformat(t["paid_until"]) > now())
@@ -324,7 +326,9 @@ async def terms(request: Request):
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "paypal_mode": PP_MODE, "live_payment_enabled": PP_MODE=="live" and payment_ready() and not launch_readiness.flag("NEXUS_PUBLIC_DEMO_ONLY")}
+    return {"status": "ok", "paypal_mode": PP_MODE,
+            "subscription_plan": "professional", "subscription_usd": 300,
+            "live_payment_enabled": PP_MODE=="live" and payment_ready() and not launch_readiness.flag("NEXUS_PUBLIC_DEMO_ONLY")}
 
 @app.post("/audit")
 async def audit(request: Request, email: str = Form(...), business: str = Form(...), website: str = Form(...), consent: str = Form(""), website_field: str = Form(""), industry: str = Form("general"), goal: str = Form("lead_capture"), ai_optin: str = Form(""), marketing_optin: str = Form(""), country_code: str = Form("US")):
@@ -362,13 +366,49 @@ async def audit(request: Request, email: str = Form(...), business: str = Form(.
 
 
 def payment_ready():
-    keys = ("PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET", "PAYPAL_WEBHOOK_ID", "PAYPAL_PLAN_STARTER", "PAYPAL_PLAN_GROWTH")
+    keys = ("PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET", "PAYPAL_WEBHOOK_ID", "PAYPAL_PLAN_PRO")
     explicitly_enabled = os.getenv("BILLING_CHECKOUT_ENABLED", "false").lower() == "true"
     live_approvals = ("LEGAL_APPROVED","PRIVACY_TERMS_APPROVED","PAYPAL_WEBHOOK_TESTED",
                       "PAYPAL_BILLING_RECONCILED","PORTAL_SECURITY_REVIEWED",
                       "CANCELLATION_REFUND_TESTED","DATABASE_BACKUP_VERIFIED","HOSTING_SECURITY_TESTED")
     legal_gate = PP_MODE != "live" or (os.getenv('APP_ENV')=='production' and all(os.getenv(g,'false').lower()=='true' for g in live_approvals))
-    return explicitly_enabled and legal_gate and all(os.getenv(k) for k in keys) and smtp_configured() and SITE.startswith("https://") and PP_MODE in ("sandbox", "live")
+    configured_plan = os.getenv("PAYPAL_PLAN_PRO", "")
+    plan_matches_environment = bool(re.fullmatch(r"P-[A-Za-z0-9]+", configured_plan)) and (
+        (PP_MODE == "live" and configured_plan == PRO_PLAN_ID)
+        or (PP_MODE == "sandbox" and configured_plan != PRO_PLAN_ID))
+    durable_db = os.getenv("DATABASE_BACKUP_VERIFIED", "false").lower() == "true"
+    return (explicitly_enabled and legal_gate and all(os.getenv(k) for k in keys)
+            and plan_matches_environment and durable_db and smtp_configured()
+            and SITE.startswith("https://") and PP_MODE in ("sandbox", "live"))
+
+def monthly_paid_until(start: datetime) -> datetime:
+    """One calendar month after the verified PayPal payment timestamp."""
+    start = start.astimezone(timezone.utc)
+    year = start.year + (start.month == 12)
+    month = (start.month % 12) + 1
+    day = min(start.day, monthrange(year, month)[1])
+    return start.replace(year=year, month=month, day=day)
+
+
+def subscription_paid_until(event, current_paid_until=None):
+    """Calculate entitlement without granting a fixed 32-day access window."""
+    stamp = event.get("create_time")
+    if not isinstance(stamp, str):
+        raise ValueError("Missing payment timestamp")
+    payment_time = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    if payment_time.tzinfo is None:
+        raise ValueError("Timezone required")
+    payment_time = payment_time.astimezone(timezone.utc)
+    if payment_time > now() + timedelta(minutes=5):
+        raise ValueError("Future timestamp")
+    if current_paid_until:
+        old = datetime.fromisoformat(current_paid_until)
+        if old.tzinfo is None:
+            raise ValueError("Invalid prior entitlement")
+        if old > payment_time:
+            payment_time = old
+    return monthly_paid_until(payment_time)
+
 
 async def paypal_token():
     async with httpx.AsyncClient(timeout=15) as client:
@@ -377,7 +417,7 @@ async def paypal_token():
         return r.json()["access_token"]
 
 @app.post("/subscribe")
-async def subscribe(request: Request, email: str = Form(...), business: str = Form(...), plan: str = Form(...), consent: str = Form(""), website_field: str = Form(""), country_code: str = Form("US")):
+async def subscribe(request: Request, email: str = Form(...), business: str = Form(...), plan: str = Form("professional"), consent: str = Form(""), website_field: str = Form(""), country_code: str = Form("US")):
     throttle(request, "subscribe", 6)
     if website_field or consent != "yes" or plan not in PLAN_PRICES:
         raise HTTPException(400, "Invalid signup")
@@ -395,7 +435,7 @@ async def subscribe(request: Request, email: str = Form(...), business: str = Fo
     tenant_id = uuid.uuid4().hex
     with db() as c:
         c.execute("INSERT INTO tenants(id,email,business,plan,status,created_at,public_id,country_code) VALUES(?,?,?,?,'pending',?,?,?)", (tenant_id, email, business, plan, iso(), secrets.token_urlsafe(12),country_code))
-    plan_id = os.getenv(f"PAYPAL_PLAN_{plan.upper()}")
+    plan_id = os.getenv("PAYPAL_PLAN_PRO")
     payload = {"plan_id": plan_id, "custom_id": tenant_id,
                "application_context": {"brand_name": "VAYRAI", "user_action": "SUBSCRIBE_NOW", "return_url": f"{SITE}/checkout-return", "cancel_url": f"{SITE}/checkout-cancel"}}
     try:
@@ -457,7 +497,9 @@ async def paypal_webhook(request: Request):
         raise HTTPException(400, "Invalid event ID")
     kind = event.get("event_type", "")
     resource = event.get("resource") or {}
-    sub_id = resource.get("billing_agreement_id") or resource.get("id")
+    sub_id = (resource.get("billing_agreement_id")
+              if kind == "PAYMENT.SALE.COMPLETED"
+              else resource.get("id") if kind.startswith("BILLING.SUBSCRIPTION.") else None)
     tenant_id = resource.get("custom_id")
     newly_paid = None
     accepted_payment_cents = None
@@ -471,7 +513,7 @@ async def paypal_webhook(request: Request):
         if t is None and tenant_id and kind.startswith("BILLING.SUBSCRIPTION."):
             t = c.execute("SELECT * FROM tenants WHERE id=? AND (subscription_id=? OR subscription_id IS NULL)", (tenant_id, sub_id)).fetchone()
         if t:
-            if kind == "PAYMENT.SALE.COMPLETED" or kind == "PAYMENT.CAPTURE.COMPLETED":
+            if kind == "PAYMENT.SALE.COMPLETED":
                 # Only trust the matching subscription + matching currency and expected amount.
                 amount = resource.get("amount") or {}
                 value = amount.get("total") or amount.get("value")
@@ -483,19 +525,27 @@ async def paypal_webhook(request: Request):
                     enough = amount_decimal.is_finite() and amount_decimal == Decimal(PLAN_PRICES[t["plan"]]) and currency == "USD"
                 except (InvalidOperation, TypeError, ValueError, KeyError):
                     enough = False
+                try:
+                    verified_paid_until = subscription_paid_until(event, t["paid_until"])
+                except (ValueError, TypeError, OverflowError):
+                    verified_paid_until = None
                 # Require a real payment identifier in live mode, deduplicate receipts
                 # independently of delivery-event IDs, and never treat approval as payment.
-                if enough and (receipt_ok or PP_MODE=="sandbox") and not t["paused"] and t["status"] not in ("cancelled", "suspended", "expired"):
+                if enough and verified_paid_until and receipt_ok and not t["paused"] and t["status"] not in ("cancelled", "suspended", "expired"):
                     receipt_key = receipt if receipt_ok else "sandbox-event:"+eid
                     cents=int(amount_decimal*100)
                     inserted=c.execute("INSERT OR IGNORE INTO payment_receipts VALUES(?,?,?,?)",(receipt_key,t["id"],cents,iso())).rowcount
                     if inserted:
-                        paid_until = (now() + timedelta(days=32)).isoformat()
+                        paid_until = verified_paid_until.isoformat()
                         c.execute("UPDATE tenants SET status='active',paid_until=? WHERE id=?", (paid_until, t["id"]))
                         newly_paid = t["id"] if not t["portal_token_hash"] else None
                         accepted_payment_cents = cents
-            elif kind in ("BILLING.SUBSCRIPTION.CANCELLED", "BILLING.SUBSCRIPTION.SUSPENDED", "BILLING.SUBSCRIPTION.EXPIRED"):
-                c.execute("UPDATE tenants SET status=?,paid_until=NULL WHERE id=?", (kind.rsplit(".", 1)[-1].lower(), t["id"]))
+            elif kind == "BILLING.SUBSCRIPTION.CANCELLED":
+                # Cancellation stops renewals but honours the already paid period.
+                c.execute("UPDATE tenants SET status='cancelled' WHERE id=?", (t["id"],))
+            elif kind in ("BILLING.SUBSCRIPTION.SUSPENDED", "BILLING.SUBSCRIPTION.EXPIRED"):
+                c.execute("UPDATE tenants SET status=?,paid_until=NULL WHERE id=?",
+                          (kind.rsplit(".", 1)[-1].lower(), t["id"]))
             elif kind in ("BILLING.SUBSCRIPTION.PAYMENT.FAILED", "PAYMENT.SALE.REFUNDED", "PAYMENT.SALE.REVERSED"):
                 c.execute("UPDATE tenants SET status='past_due',paid_until=NULL WHERE id=?", (t["id"],))
         if t and accepted_payment_cents is not None:
