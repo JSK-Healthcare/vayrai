@@ -15,6 +15,9 @@ def enabled():
     return os.getenv("SOCIAL_PUBLISH_ENABLED","false").lower()=="true"
 
 def target(platform):
+    if platform=="facebook":
+        value=os.getenv("VAYRAI_FACEBOOK_PAGE_ID","")
+        return value if re.fullmatch(r"[0-9]{5,30}",value) else ""
     if platform=="linkedin":
         value=os.getenv("VAYRAI_LINKEDIN_ORG","")
         return value if re.fullmatch(r"urn:li:organization:[0-9]+",value) else ""
@@ -48,7 +51,7 @@ def worker_auth(request):
 
 def install(app, db, require_operator, autonomy):
     def gate(c):
-        if not enabled() or not autonomy.enabled() or autonomy.emergency_stopped(c):
+        if not enabled() or os.getenv("NEXUS_DURABLE_STORAGE_VERIFIED")!="true" or not autonomy.enabled() or autonomy.emergency_stopped(c):
             raise HTTPException(409,"Publishing disabled or emergency stop active")
 
     @app.post("/internal/brand-publishing/queue",status_code=201)
