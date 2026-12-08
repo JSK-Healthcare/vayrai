@@ -17,9 +17,9 @@ def test_live_mode_always_disabled(monkeypatch):
 def test_price_guard():
     plan={"status":"ACTIVE","billing_cycles":[{"tenure_type":"REGULAR","total_cycles":0,"frequency":{"interval_unit":"MONTH","interval_count":1},"pricing_scheme":{"fixed_price":{"currency_code":"USD","value":"300.00"}}}]}
     assert sb.plan_ok(plan,300)
-    assert not sb.plan_ok(plan,300)
-    plan["billing_cycles"][0]["total_cycles"]=1
     assert not sb.plan_ok(plan,199)
+    plan["billing_cycles"][0]["total_cycles"]=1
+    assert not sb.plan_ok(plan,300)
 
 def test_configured_invalid_key_and_unsigned_event(monkeypatch):
     for k,v in {"PAYPAL_MODE":"sandbox","PAYPAL_SANDBOX_TEST_ENABLED":"true","SANDBOX_TEST_KEY":"x"*32,"PAYPAL_CLIENT_ID":"dummy","PAYPAL_CLIENT_SECRET":"dummy","PAYPAL_WEBHOOK_ID":"dummy","PAYPAL_PLAN_PRO":"P-TEST","SANDBOX_BASE_URL":"https://vayrai-paypal-sandbox.onrender.com"}.items():monkeypatch.setenv(k,v)
