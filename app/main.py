@@ -16,7 +16,7 @@ from decimal import Decimal, InvalidOperation
 from email.message import EmailMessage
 from pathlib import Path
 from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment, model_router, workforce, service_suite, launch_readiness, provider_preflight, generation_preflight, generation_suite, ai_lab, public_ai, growth_scorecard
-from . import growth_scorecard
+from . import growth_scorecard, business_ops, research_live
 from urllib.parse import quote
 
 import httpx
@@ -54,7 +54,7 @@ app.mount('/static',StaticFiles(directory=str(BASE/'static')),name='static')
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/subscription","/growth-scorecard","/value","/social","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/subscription","/robots.txt") and not request.url.path.startswith("/static/")):
+    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/subscription","/growth-scorecard","/value","/social","/operations","/research","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/subscription","/robots.txt") and not request.url.path.startswith("/static/")):
         return JSONResponse({"detail":"Isolated demo: no account, data collection, billing or external actions."},status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -68,7 +68,7 @@ async def security_headers(request: Request, call_next):
         response.headers["Cache-Control"]="no-store"
     if request.url.path=="/nexus/studio":
         response.headers["Content-Security-Policy"] += "; img-src 'self' blob:"
-    if request.url.path.startswith(("/portal","/paypal","/optin","/internal","/intelligence/live","/intelligence/try")):
+    if request.url.path.startswith(("/portal","/paypal","/optin","/internal","/customer-assistant","/intelligence/live","/intelligence/try")):
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
     if os.getenv("APP_ENV") == "production":
@@ -126,6 +126,7 @@ def init_db():
         model_router.init(c)
         workforce.init(c)
         growth_scorecard.init(c)
+        business_ops.init(c)
         cols={r['name'] for r in c.execute('PRAGMA table_info(tenants)')}
         if 'portal_token_expires_at' not in cols:
             c.execute('ALTER TABLE tenants ADD COLUMN portal_token_expires_at TEXT')
@@ -1379,7 +1380,10 @@ async def workforce_tick(request:Request):
     require_autonomy_access(request)
     with db() as c:
         if not workforce.worker_ready(c):raise HTTPException(409,"Workforce disabled")
-    return await workforce.tick(db)
+    result=await workforce.tick(db)
+    with db() as c:
+        result['executive_review']=business_ops.review_tick(c)
+    return result
 
 @app.get("/solutions",response_class=HTMLResponse)
 async def service_solutions(request:Request):
@@ -1488,3 +1492,52 @@ async def value_page(request:Request):
 @app.get("/social",response_class=HTMLResponse)
 async def social_directory_page(request:Request):
     return page("social_directory.html",request)
+
+
+@app.get("/operations",response_class=HTMLResponse)
+async def operations_public(request:Request):
+    return page("operations_public.html",request)
+
+@app.get("/research",response_class=HTMLResponse)
+async def research_public(request:Request,kind:str="",selection:str=""):
+    result=None;error=None
+    if kind or selection:
+        try:result=await research_live.research(kind,selection)
+        except (ValueError,TypeError,KeyError,IndexError,httpx.HTTPError,TimeoutError):
+            error="The selected public source is unavailable or not configured. No results were invented."
+    return page("research_live.html",request,countries=research_live.COUNTRIES,companies=research_live.COMPANIES,result=result,error=error,ready=research_live.ready())
+
+@app.get("/portal/operations",response_class=HTMLResponse)
+async def operations_private(request:Request,token:str=""):
+    t=nexus_tenant(token)
+    with db() as c:
+        ready=business_ops.eligible(c,t["id"])
+        result=business_ops.snapshot(c,t["id"]) if ready else None
+        reviews=business_ops.reviews(c,t["id"]) if ready else []
+    return page("operations_private.html",request,token=token,ready=ready,result=result,reviews=reviews,
+                categories=business_ops.CATEGORIES,last_week=(growth_scorecard.week_start()-timedelta(days=7)).isoformat())
+
+@app.post("/portal/operations")
+async def operations_action(request:Request,token:str=Form(...),action:str=Form(...)):
+    t=nexus_tenant(token);throttle(request,"operations",12)
+    data=await request.form()
+    expected={"sync":set(),"transition":{"lead","state"},"faq":{"category","answer"},"outcome":{"post","week","impressions","clicks","leads"}}
+    if action not in expected or set(data)!={"token","action",*expected[action]} or any(len(data.getlist(k))!=1 for k in data):raise HTTPException(422,"Invalid fields")
+    try:
+        with db() as c:
+            business_ops.require(c,t["id"])
+            if action=="sync":business_ops.sync(c,t["id"])
+            elif action=="transition":business_ops.transition(c,t["id"],str(data["lead"]),str(data["state"]))
+            elif action=="faq":business_ops.save_faq(c,t["id"],str(data["category"]),str(data["answer"]))
+            elif action=="outcome":business_ops.outcome(c,t["id"],str(data["post"]),str(data["week"]),int(data["impressions"]),int(data["clicks"]),int(data["leads"]))
+    except (ValueError,TypeError,KeyError):raise HTTPException(422,"Invalid or unavailable operation") from None
+    return RedirectResponse("/portal/operations?token="+quote(token),status_code=303)
+
+@app.get("/customer-assistant/{public_id}",response_class=HTMLResponse)
+async def customer_assistant(request:Request,public_id:str,category:str="handoff"):
+    if category not in business_ops.CATEGORIES:raise HTTPException(422,"Choose a supported enquiry")
+    with db() as c:
+        t=c.execute("SELECT * FROM tenants WHERE public_id=?",(public_id,)).fetchone()
+        if not t or not business_ops.eligible(c,t["id"]):raise HTTPException(404,"Assistant unavailable")
+        answer=business_ops.answer(c,t["id"],category)
+    return page("customer_assistant.html",request,business=t["business"],public_id=public_id,categories=business_ops.CATEGORIES,selected=category,answer=answer)
