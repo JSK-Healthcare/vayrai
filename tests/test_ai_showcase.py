@@ -9,7 +9,7 @@ def configure(monkeypatch):
     monkeypatch.setattr(public_ai,"_cache",{})
     monkeypatch.setattr(public_ai,"_lock",asyncio.Lock())
 
-def test_six_safe_examples_and_model_evidence(monkeypatch):
+def test_nine_safe_examples_and_model_evidence(monkeypatch):
     configure(monkeypatch)
     calls=[]
     def handler(r):
@@ -28,7 +28,7 @@ def test_six_safe_examples_and_model_evidence(monkeypatch):
                 assert output["reported_cost_usd"]=="0.00"
                 assert json.loads(calls[-1]["messages"][1]["content"])==model_router.facts_for(t["task"],t["facts"])
                 assert (await public_ai.generate(key,"yes",c))["cached"]
-            assert len(calls)==6
+            assert len(calls)==9
             with pytest.raises(ValueError):await public_ai.generate("private prompt","yes",c)
     asyncio.run(run())
 
