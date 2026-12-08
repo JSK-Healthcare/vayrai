@@ -67,7 +67,7 @@ app.mount('/static',StaticFiles(directory=str(BASE/'static')),name='static')
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/internal/production/probe" and production_probe.authorized(request.headers.get("x-vayrai-autonomy-key",""))) or (request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/subscription","/growth-scorecard","/growth-director","/value","/social","/operations","/research","/test-centre","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/subscription","/robots.txt") and not request.url.path.startswith("/static/")):
+    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/internal/production/probe" and production_probe.authorized(request.headers.get("x-vayrai-autonomy-key",""))) or (request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/subscription","/growth-scorecard","/growth-director","/growth-director/insights","/value","/social","/operations","/research","/test-centre","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/subscription","/robots.txt") and not request.url.path.startswith("/static/")):
         return JSONResponse({"detail":"Isolated demo: no account, data collection, billing or external actions."},status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -1462,6 +1462,31 @@ async def public_growth_director(request:Request):
     with db() as conn:
         result=growth_director.snapshot(conn)
     return page("growth_director.html",request,director=result,roles=growth_director.ROLES)
+
+
+@app.get("/growth-director/insights", response_class=HTMLResponse)
+async def growth_director_insights(request:Request):
+    with db() as conn:
+        articles=growth_director.site_articles(conn)
+        distribution=growth_director.distribution_status(conn)
+    return page("growth_director_insights.html",request,articles=articles,distribution=distribution)
+
+
+@app.get("/growth-director/insights/{day}", response_class=HTMLResponse)
+async def growth_director_article(day:str,request:Request):
+    if not re.fullmatch(r"20[0-9]{2}-[0-9]{2}-[0-9]{2}",day):
+        raise HTTPException(404,"Article not found")
+    with db() as conn:
+        article=next((a for a in growth_director.site_articles(conn) if a["day"]==day),None)
+    if not article:
+        raise HTTPException(404,"Article not available")
+    return page("growth_director_article.html",request,article=article)
+
+
+@app.get("/api/growth-director/distribution")
+async def growth_director_distribution_status():
+    with db() as conn:
+        return growth_director.distribution_status(conn)
 
 
 @app.get("/api/growth-director")
