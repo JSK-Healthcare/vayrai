@@ -1461,7 +1461,8 @@ async def public_ai_generate(request:Request):
 async def public_growth_director(request:Request):
     with db() as conn:
         result=growth_director.snapshot(conn)
-    return page("growth_director.html",request,director=result,roles=growth_director.ROLES,distribution=growth_director.distribution_status(conn))
+        distribution=growth_director.distribution_status(conn)
+    return page("growth_director.html",request,director=result,roles=growth_director.ROLES,distribution=distribution)
 
 
 @app.get("/growth-director/insights", response_class=HTMLResponse)
