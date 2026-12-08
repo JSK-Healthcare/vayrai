@@ -13,7 +13,7 @@ from urllib.error import HTTPError, URLError
 
 BASE="https://api-m.sandbox.paypal.com"
 PRODUCT="VAYRAI OMNI"
-PLANS={"STARTER":("VAYRAI Starter",199),"GROWTH":("VAYRAI Growth",399)}
+PLANS={"PRO":("VAYRAI Professional Monthly",300)}
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
 
