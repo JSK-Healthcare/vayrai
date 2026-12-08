@@ -79,7 +79,11 @@ async def generate(c,task,answers,plain=False):
         return {"result":"passed_zero_cost_text"}
     try:d=model_router.validate(text)
     except (ValueError,TypeError):raise ProbeError("structured_output_invalid") from None
-    return {"result":"passed_zero_cost_structured_output","draft":d}
+    model=data.get("model")
+    # Display only a short, safe provider-reported model identifier, not credentials or raw metadata.
+    if not isinstance(model,str) or not re.fullmatch(r"[A-Za-z0-9._:/-]{1,160}",model):
+        model=None
+    return {"result":"passed_zero_cost_structured_output","draft":d,"model":model,"reported_cost_usd":"0.00"}
 
 def safe_error(e):
     if isinstance(e,ProbeError):return str(e)
