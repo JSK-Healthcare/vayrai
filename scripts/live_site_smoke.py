@@ -48,7 +48,7 @@ def main():
         a,b=check(c,BASE);d,e=check(c,DOMAIN)
         try:
             r=c.get(BASE+"/research",params={"kind":"market","selection":"ZA"})
-            evidence=r.status_code==200 and "World Bank</a>" in r.text and "South Africa — digital market context" in r.text
+            evidence=r.status_code==200 and "World Bank ↗</a>" in r.text and "South Africa — digital market context" in r.text
             print("VAYRAI_SITE_RESEARCH result="+("pass" if evidence else "unavailable"),flush=True)
         except httpx.HTTPError:print("VAYRAI_SITE_RESEARCH result=unavailable",flush=True)
         # Existing approved fictional example only. If the process already generated it, return the cached sample.
