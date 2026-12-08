@@ -51,6 +51,8 @@ async def security_headers(request: Request, call_next):
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
+    if request.url.path == "/subscription" and os.getenv("PAYPAL_LIVE_BUTTON_ENABLED", "false").lower() == "true":
+        response.headers["Content-Security-Policy"] += "; script-src 'self' 'unsafe-inline' https://www.paypal.com https://www.paypalobjects.com; connect-src 'self' https://www.paypal.com https://www.sandbox.paypal.com; frame-src https://www.paypal.com https://www.sandbox.paypal.com; img-src 'self' data: https://www.paypal.com https://www.paypalobjects.com"
     if request.url.path in ("/nexus/command","/nexus/studio","/assessment","/assessment/ai","/solutions"):
         response.headers["Content-Security-Policy"] += "; media-src 'self' blob:"
         response.headers["Cache-Control"]="no-store"
@@ -253,10 +255,23 @@ def page(name, request, **context):
 async def public_subscription_page(request: Request):
     # Checkout is a PayPal-hosted URL only after a verified and approved setup.
     # No automatic payment activation occurs on this marketing page.
-    checkout_url = os.getenv("PAYPAL_SUBSCRIPTION_CHECKOUT_URL", "").strip()
-    if not checkout_url.startswith("https://www.paypal.com/"):
-        checkout_url = ""
-    return page("subscription.html", request, subscription_checkout_url=checkout_url)
+    # This is a live-capable PayPal button, so only render it when readiness
+    # has been independently verified. Browser approval is not proof of payment.
+    needed = ("LEGAL_APPROVED", "PRIVACY_TERMS_APPROVED",
+              "PAYPAL_WEBHOOK_TESTED", "PAYPAL_BILLING_RECONCILED",
+              "PORTAL_SECURITY_REVIEWED", "CANCELLATION_REFUND_TESTED",
+              "DATABASE_BACKUP_VERIFIED", "HOSTING_SECURITY_TESTED")
+    live_button_ready = (
+        os.getenv("PAYPAL_LIVE_BUTTON_ENABLED", "false").lower() == "true"
+        and os.getenv("APP_ENV") == "production"
+        and os.getenv("PAYPAL_MODE") == "live"
+        and os.getenv("BILLING_CHECKOUT_ENABLED", "false").lower() == "true"
+        and os.getenv("NEXUS_PUBLIC_DEMO_ONLY", "false").lower() != "true"
+        and all(os.getenv(k, "false").lower() == "true" for k in needed)
+        and smtp_configured()
+        and SITE.startswith("https://")
+    )
+    return page("subscription.html", request, paypal_live_button_ready=live_button_ready)
 
 @app.get("/plans", response_class=HTMLResponse)
 async def legacy_plans(request: Request):
