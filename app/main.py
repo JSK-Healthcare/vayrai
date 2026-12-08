@@ -14,7 +14,7 @@ from calendar import monthrange
 from decimal import Decimal, InvalidOperation
 from email.message import EmailMessage
 from pathlib import Path
-from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment, model_router, workforce, service_suite, launch_readiness, provider_preflight, generation_preflight, generation_suite, ai_lab, public_ai
+from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment, model_router, workforce, service_suite, launch_readiness, provider_preflight, generation_preflight, generation_suite, ai_lab, public_ai, growth_scorecard
 from urllib.parse import quote
 
 import httpx
@@ -117,6 +117,7 @@ def init_db():
         assessment.init(c)
         model_router.init(c)
         workforce.init(c)
+        growth_scorecard.init(c)
         cols={r['name'] for r in c.execute('PRAGMA table_info(tenants)')}
         if 'portal_token_expires_at' not in cols:
             c.execute('ALTER TABLE tenants ADD COLUMN portal_token_expires_at TEXT')
@@ -1428,3 +1429,44 @@ async def public_ai_generate(request:Request):
     except (httpx.HTTPError,ValueError,RuntimeError,TimeoutError,KeyError,TypeError,IndexError,AttributeError):
         result=None;error="Sample temporarily unavailable. Use the local workforce example instead."
     return page("public_ai.html",request,ready=public_ai.ready(),tasks=public_ai.TASKS,status=public_ai.status(),result=result,error=error,selected=task)
+
+
+@app.get("/growth-scorecard",response_class=HTMLResponse)
+async def growth_scorecard_public(request:Request):
+    return page("growth_scorecard.html",request,private=False,ready=False,metrics=growth_scorecard.METRICS)
+
+@app.get("/portal/growth",response_class=HTMLResponse)
+async def growth_scorecard_private(request:Request,token:str=""):
+    t=nexus_tenant(token)
+    scope=workforce.scope_for(t["id"])
+    with db() as c:
+        result=growth_scorecard.snapshot(c,scope)
+        activity=growth_scorecard.activity(c,t["id"])
+        schedule=c.execute("SELECT * FROM growth_schedule WHERE scope=?",(scope,)).fetchone()
+        heartbeat=growth_scorecard.last_heartbeat(c)
+        authorized=workforce.worker_ready(c)
+    return page("growth_scorecard.html",request,private=True,ready=growth_scorecard.ready(),token=token,
+        metrics=growth_scorecard.METRICS,currencies=growth_scorecard.CURRENCIES,results=result,
+        activity=activity,schedule=dict(schedule) if schedule else {},heartbeat=heartbeat,worker_authorized=authorized,
+        recurring_enabled=model_router.flag("GROWTH_RECURRING_DRAFTS_ENABLED"),industries=workforce.INDUSTRIES,
+        objectives=workforce.OBJECTIVES,channels=workforce.CHANNELS,
+        last_week=(growth_scorecard.week_start()-timedelta(days=7)).isoformat())
+
+@app.post("/portal/growth")
+async def growth_scorecard_submit(request:Request,token:str=Form(...),action:str=Form(...)):
+    t=nexus_tenant(token)
+    if not growth_scorecard.ready():raise HTTPException(409,"Durable growth evidence storage not enabled")
+    throttle(request,"growth-scorecard",10)
+    scope=workforce.scope_for(t["id"])
+    data=await request.form()
+    try:
+        with db() as c:
+            if action=="record":
+                if set(data)!={"token","action","week","currency",*growth_scorecard.METRICS}:raise ValueError("Invalid fields")
+                growth_scorecard.save(c,scope,str(data["week"]),str(data["currency"]),{k:str(data[k]) for k in growth_scorecard.METRICS})
+            elif action=="schedule":
+                if set(data)!={"token","action","industry","channel","enabled"} or data["enabled"] not in ("yes","no"):raise ValueError("Invalid fields")
+                growth_scorecard.set_schedule(c,scope,str(data["industry"]),str(data["channel"]),data["enabled"]=="yes")
+            else:raise ValueError("Invalid action")
+    except (ValueError,TypeError,KeyError):raise HTTPException(422,"Invalid or unavailable growth action") from None
+    return RedirectResponse("/portal/growth?token="+quote(token),status_code=303)
