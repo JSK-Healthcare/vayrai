@@ -1,10 +1,11 @@
 """Bounded public research: fixed official data sources, no arbitrary URL fetching.
 No scraping, no credentials, no external writes. Separate observed evidence from AI interpretation.
 """
-import asyncio,json,os,re,time
+import asyncio,json,os,re
 from datetime import datetime,timezone
 import httpx
 COUNTRIES={"ZA":"South Africa","US":"United States","GB":"United Kingdom","IN":"India","AU":"Australia","CA":"Canada"}
+ISO3={"ZA":"ZAF","US":"USA","GB":"GBR","IN":"IND","AU":"AUS","CA":"CAN"}
 INDICATORS={"IT.NET.USER.ZS":"Individuals using the Internet (% of population)","SP.POP.TOTL":"Population","NY.GDP.PCAP.CD":"GDP per capita (current US$)"}
 # Selected public software companies: public filings, not an exhaustive market or ranking.
 COMPANIES={"crm":("Salesforce","0001108524"),"commerce":("Shopify","0001594805"),"marketing":("HubSpot","0001404655")}
@@ -26,7 +27,7 @@ async def market(c,country):
         url=f"https://api.worldbank.org/v2/country/{country}/indicator/{code}"
         result=await fetch_json(c,url,{"format":"json","per_page":"12","mrv":"12"})
         if not isinstance(result,list) or len(result)!=2 or not isinstance(result[1],list):raise ValueError("Unexpected source format")
-        valid=[r for r in result[1] if isinstance(r,dict) and r.get("countryiso3code") and re.fullmatch(r"\d{4}",str(r.get("date",""))) and type(r.get("value")) in (int,float) and abs(r["value"])<1e16]
+        valid=[r for r in result[1] if isinstance(r,dict) and r.get("countryiso3code")==ISO3[country] and re.fullmatch(r"\d{4}",str(r.get("date",""))) and type(r.get("value")) in (int,float) and abs(r["value"])<1e16]
         if valid:
             r=max(valid,key=lambda x:x["date"])
             rows.append({"label":label,"value":r["value"],"period":r["date"],"url":f"https://data.worldbank.org/indicator/{code}?locations={country}","source":"World Bank"})
@@ -66,3 +67,12 @@ async def research(kind,selection,client=None):
         _cache[key]=out
         print("VAYRAI_RESEARCH kind="+kind+" selection="+selection+" result=source_validated rows="+str(len(out["rows"])),flush=True)
         return out
+
+
+async def prewarm():
+    if os.getenv("PUBLIC_RESEARCH_PREWARM")!="true" or not ready():return
+    try:
+        out=await research("market","ZA")
+        print("VAYRAI_RESEARCH_SMOKE result=source_validated rows="+str(len(out["rows"])),flush=True)
+    except (httpx.HTTPError,ValueError,TypeError,KeyError,IndexError,TimeoutError):
+        print("VAYRAI_RESEARCH_SMOKE result=source_unavailable",flush=True)
