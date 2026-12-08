@@ -53,3 +53,37 @@ def test_cycle_does_not_fabricate_results(monkeypatch,tmp_path):
             assert snapshot["metrics"]["recorded_paying_accounts"]==0
             assert snapshot["metrics"]["verified_receipts_gross_usd"]==0
             assert all("awaiting_review"==d["state"] for d in snapshot["drafts"])
+
+
+def test_owned_site_publication_is_real_but_separate_from_social(monkeypatch,tmp_path):
+    monkeypatch.setattr(main,"DATABASE",str(tmp_path/"site-publication.db"))
+    monkeypatch.setenv("GROWTH_DIRECTOR_ENABLED","true")
+    monkeypatch.setenv("GROWTH_DIRECTOR_PAUSED","false")
+    monkeypatch.setenv("GROWTH_DIRECTOR_SITE_PUBLISH_ENABLED","true")
+    monkeypatch.setenv("SOCIAL_PUBLISH_ENABLED","false")
+    with TestClient(main.app) as c:
+        status=c.get("/api/growth-director/distribution").json()
+        assert status["website"]["enabled"] is True
+        assert status["website"]["articles"] == 1
+        assert status["social"]["queue_enabled"] is False
+        assert status["unsolicited_messages"] == 0
+        assert status["outbound_spend_usd"] == 0
+        index=c.get("/growth-director/insights")
+        assert index.status_code==200
+        assert "Published educational insights" in index.text
+        day=datetime.now(timezone.utc).date().isoformat()
+        article=c.get("/growth-director/insights/"+day)
+        assert article.status_code==200
+        assert "Draft only" not in article.text
+        assert "preliminary business assessment" in article.text
+        assert c.get("/growth-director/insights/2020-01-01").status_code==404
+        assert c.get("/growth-director").status_code==200
+
+
+def test_public_insights_fail_closed_without_site_permission(monkeypatch,tmp_path):
+    monkeypatch.setattr(main,"DATABASE",str(tmp_path/"closed-publication.db"))
+    monkeypatch.setenv("GROWTH_DIRECTOR_ENABLED","true")
+    monkeypatch.setenv("GROWTH_DIRECTOR_SITE_PUBLISH_ENABLED","false")
+    with TestClient(main.app) as c:
+        assert c.get("/api/growth-director/distribution").json()["website"]["articles"] == 0
+        assert c.get("/growth-director/insights/"+datetime.now(timezone.utc).date().isoformat()).status_code==404
