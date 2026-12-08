@@ -135,7 +135,7 @@ def eligible(c,scope):
     if scope=="brand":return model_router.flag("WORKFORCE_BRAND_ENABLED")
     if not scope.startswith("tenant:"):return False
     t=c.execute("SELECT status,paused,paid_until,plan FROM tenants WHERE id=?",(scope[7:],)).fetchone()
-    if not t or t["status"]!="active" or t["paused"] or t["plan"] not in ("starter","growth"):return False
+    if not t or t["status"] not in ("active","cancelled") or t["paused"] or t["plan"]!="professional":return False
     try:return datetime.fromisoformat(t["paid_until"])>datetime.now(timezone.utc)
     except (TypeError,ValueError):return False
 def _encode(p,scope,ident,version):
@@ -162,7 +162,7 @@ def create(c,scope,industry,objective,channel,use_models=False,weekly_key=None):
         if weekly_key is not None:
             prior=c.execute("SELECT mission_id FROM workforce_brand_runs WHERE week=?",(weekly_key,)).fetchone()
             if prior:c.execute("COMMIT");return prior[0]
-        cap=10 if scope=="brand" else 4 if c.execute("SELECT plan FROM tenants WHERE id=?",(scope[7:],)).fetchone()[0]=="starter" else 12
+        cap=10 if scope=="brand" else 12
         if c.execute("SELECT COUNT(*) FROM workforce_missions WHERE scope=? AND created_at>=?",(scope,now[:7]+"-01")).fetchone()[0]>=cap:raise ValueError("Monthly pilot mission quota reached")
         if c.execute("SELECT COUNT(*) FROM workforce_missions WHERE scope=?",(scope,)).fetchone()[0]>=100:raise ValueError("Mission storage capacity reached")
         c.execute("INSERT INTO workforce_missions VALUES(?,?,?,?,?,?,?,?,?)",(ident,scope,1,"queued",blob,now,now,None,None))
@@ -198,7 +198,7 @@ def claim(c):
         if not worker_ready(c):c.execute("COMMIT");return None
         rows=c.execute("""SELECT m.* FROM workforce_missions m LEFT JOIN tenants t ON m.scope='tenant:'||t.id
           WHERE m.state='queued' AND (m.lease IS NULL OR m.lease_until<=?) AND
-          ((m.scope='brand' AND ?=1) OR (t.status='active' AND t.paused=0 AND t.paid_until>? AND t.plan IN ('starter','growth')))
+          ((m.scope='brand' AND ?=1) OR (t.status IN ('active','cancelled') AND t.paused=0 AND t.paid_until>? AND t.plan='professional'))
           ORDER BY m.updated_at,m.created_at LIMIT 100""",(stamp(),int(model_router.flag("WORKFORCE_BRAND_ENABLED")),stamp())).fetchall()
         for row in rows:
             scope=row["scope"]
