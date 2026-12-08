@@ -36,6 +36,9 @@ ORDERS={
  "creative":("cloudflare","groq_qwen","gemini","openrouter","groq_oss"),
  "research":("gemini","groq_oss","openrouter","cloudflare","groq_qwen"),
  "assistant":("openrouter","groq_oss","gemini","cloudflare","groq_qwen"),
+ "social_campaign":("openrouter","groq_oss","gemini","cloudflare","groq_qwen"),
+ "sales_review":("openrouter","groq_oss","gemini","cloudflare","groq_qwen"),
+ "executive_review":("openrouter","groq_oss","gemini","cloudflare","groq_qwen"),
 }
 PUBLIC_TASKS={
  "marketing":{"channel":{"website","linkedin","instagram"},"topic":{"free assessment","business efficiency","content planning","lead follow-up"}},
@@ -43,6 +46,9 @@ PUBLIC_TASKS={
  "creative":{"objective":{"growth","operations","campaign","profit"},"industry":{"retail","services","hospitality","other"},"channel":{"website","linkedin","instagram"}},
  "research":{"objective":{"growth","operations","campaign","profit"},"industry":{"retail","services","hospitality","other"}},
  "assistant":{"scenario":{"sample service desk"},"question":{"appointment enquiry","pricing enquiry","handoff request"}},
+ "social_campaign":{"industry":{"services"},"channel":{"linkedin"},"goal":{"qualified enquiries"}},
+ "sales_review":{"scenario":{"fictional service business"},"stage":{"new enquiry"},"goal":{"qualify without pressure"}},
+ "executive_review":{"scenario":{"fictional weekly review"},"signal":{"slower response time"},"goal":{"operational improvement"}},
 }
 def flag(key):return os.getenv(key,"false").lower()=="true"
 def init(c):c.executescript(SCHEMA)
@@ -86,6 +92,9 @@ def instructions(task):
            "strategy":"Prepare a generic illustrative business strategy, not advice based on inspected business records.",
            "creative":"Draft generic campaign copy, a short video script and a visual brief suitable for the selected industry and channel. Do not claim creation of images or video files.",
            "research":"Prepare a research protocol, search questions, comparison criteria and evidence collection checklist. Do not invent sources, competitors or findings; no live research was performed.",
+           "social_campaign":"Draft one LinkedIn campaign caption and a distinct visual brief for a fictional service business. Include one measurable goal and a review step. No invented claims or publication.",
+           "sales_review":"For a fictional new enquiry, draft a qualification checklist, a concise consent-aware follow-up and a stop condition. No personal data, messages sent or binding promises.",
+           "executive_review":"Prepare an illustrative executive review based only on the stated direction of change. Suggest one test, a measurable indicator, evidence gaps and a decision criterion. No invented values or verified improvement claims.",
            "assistant":"Act as a fictional service desk assistant. The sample business accepts appointment enquiries, has no verified availability or price list, and can offer human handoff. In summary write a friendly ready-to-review reply to the selected question; specialist_tasks should be one next step for staff, evidence_gaps should state missing facts, and review_checklist should state a safety check. Do not invent opening hours, prices or confirmed appointments. Do not request personal information."}[task]
     return scope+" Return exactly one JSON object with these string fields: "+", ".join(KEYS)+". Each value must contain 1-2000 characters. Distinguish assumptions from facts, include verification gaps and human review. No external tools, live research, private information, links, or claims that actions have been taken."
 def validate(text):
