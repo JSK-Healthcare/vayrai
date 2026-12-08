@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+{% block title %}{{ article.headline }} | VAYRAI Growth Insights{% endblock %}
+{% block content %}
+<article class="hero">
+<div class="eyebrow">VAYRAI Growth Director · Educational insight</div>
+<h1>{{ article.headline }}</h1>
+<p class="fine">Published on the VAYRAI website · {{ article.day }} · Practical framework, not a customer case study</p>
+<p class="sub">{{ article.body }}</p>
+<p>The best starting point is to map your existing workflow, identify where information is lost, and test one measurable improvement before expanding automation. Review any AI-generated recommendations against actual business requirements and applicable rules.</p>
+<p>VAYRAI can help you organise a preliminary assessment, plan draft marketing assets and explore controlled AI-supported workflows. Availability of integrations and outbound actions depends on verified platform permissions.</p>
+<a class="button" href="/assessment">Get a free preliminary business assessment</a>
+</article>
+<section style="margin-top:28px"><a href="/growth-director/insights">View all growth insights</a> · <a href="/growth-director">See how Growth Director works</a></section>
+{% endblock %}
