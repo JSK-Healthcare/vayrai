@@ -11,7 +11,7 @@ from urllib.error import HTTPError
 from scripts.paypal_sandbox_setup import provision_plans, request as sandbox_request, rid
 
 BASE="https://api-m.sandbox.paypal.com"
-PLANS={"starter":199,"growth":399}
+PLANS={"professional":300}
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 WEBHOOK_URL="https://vayrai-paypal-sandbox.onrender.com/paypal/webhook"
 REQUIRED_EVENTS={"PAYMENT.SALE.COMPLETED","PAYMENT.SALE.REFUNDED","PAYMENT.SALE.REVERSED","BILLING.SUBSCRIPTION.CREATED","BILLING.SUBSCRIPTION.ACTIVATED","BILLING.SUBSCRIPTION.CANCELLED","BILLING.SUBSCRIPTION.SUSPENDED","BILLING.SUBSCRIPTION.EXPIRED","BILLING.SUBSCRIPTION.PAYMENT.FAILED"}
@@ -26,7 +26,7 @@ def provision_sandbox():
     try:
         creds=(os.environ["PAYPAL_CLIENT_ID"],os.environ["PAYPAL_CLIENT_SECRET"])
         bearer,plans=provision_plans(creds)
-        if set(plans)!={"STARTER","GROWTH"} or any(not re.fullmatch(r"P-[A-Za-z0-9]+",p) for p in plans.values()) or len(set(plans.values()))!=2:
+        if set(plans)!={"PRO"} or any(not re.fullmatch(r"P-[A-Za-z0-9]+",p) for p in plans.values()):
             raise ValueError("Unexpected plan identifiers")
         data=sandbox_request("/v1/notifications/webhooks",bearer)
         hooks=data.get("webhooks")
@@ -44,7 +44,7 @@ def provision_sandbox():
         if verified.get("url")!=WEBHOOK_URL or not (REQUIRED_EVENTS<=subscribed or "*" in subscribed):
             raise ValueError("Webhook configuration mismatch")
         # Plan and webhook identifiers are non-secret; never print token, response or credentials.
-        print("VAYRAI sandbox provisioning verified: PAYPAL_PLAN_STARTER="+plans["STARTER"]+" PAYPAL_PLAN_GROWTH="+plans["GROWTH"]+" PAYPAL_WEBHOOK_ID="+ident,flush=True)
+        print("VAYRAI sandbox provisioning verified: PAYPAL_PLAN_PRO="+plans["PRO"]+" PAYPAL_WEBHOOK_ID="+ident,flush=True)
     except HTTPError as e:
         print("VAYRAI sandbox provisioning failed: PayPal HTTP "+str(e.code),flush=True)
     except Exception:
@@ -61,7 +61,7 @@ events=set()
 attempts=deque()
 lock=asyncio.Lock()
 def settings_ready():
-    return os.getenv("PAYPAL_MODE")=="sandbox" and os.getenv("PAYPAL_SANDBOX_TEST_ENABLED")=="true" and len(os.getenv("SANDBOX_TEST_KEY",""))>=32 and all(os.getenv(k) for k in ("PAYPAL_CLIENT_ID","PAYPAL_CLIENT_SECRET","PAYPAL_WEBHOOK_ID","PAYPAL_PLAN_STARTER","PAYPAL_PLAN_GROWTH")) and os.getenv("SANDBOX_BASE_URL","").startswith("https://")
+    return os.getenv("PAYPAL_MODE")=="sandbox" and os.getenv("PAYPAL_SANDBOX_TEST_ENABLED")=="true" and len(os.getenv("SANDBOX_TEST_KEY",""))>=32 and all(os.getenv(k) for k in ("PAYPAL_CLIENT_ID","PAYPAL_CLIENT_SECRET","PAYPAL_WEBHOOK_ID","PAYPAL_PLAN_PRO")) and os.getenv("SANDBOX_BASE_URL","").startswith("https://")
 def authorize(key):
     if not settings_ready():raise HTTPException(503,"Sandbox configuration incomplete")
     if not secrets.compare_digest(key,os.environ["SANDBOX_TEST_KEY"]):raise HTTPException(403,"Invalid test authorization")
@@ -82,7 +82,7 @@ async def security(request,call_next):
 async def health():return {"service":"vayrai-paypal-sandbox","mode":"sandbox","configured":settings_ready(),"live_payments":False}
 @app.get("/",response_class=HTMLResponse)
 async def home():
-    return """<!doctype html><meta name=viewport content="width=device-width, initial-scale=1"><title>VAYRAI sandbox</title><style>body{font:17px system-ui;max-width:680px;margin:50px auto;padding:20px;color:#123;background:#eef8f6}input,select,button{padding:10px;margin:7px 0;max-width:95%}label{display:block}</style><h1>VAYRAI PayPal sandbox</h1><p>Operator-only test checkout. No real money, no live customer account, no production entitlement. Test records disappear on restart.</p><form method=post action=/checkout><label>Test authorization key <input type=password name=key required autocomplete=off></label><label>Plan <select name=plan><option value=starter>Starter — USD 199/month</option><option value=growth>Growth — USD 399/month</option></select></label><label><input type=checkbox name=consent value=yes required> I will use a PayPal sandbox Personal account only.</label><button>Start sandbox checkout</button></form><form method=post action=/status><label>Test authorization key <input type=password name=key required autocomplete=off></label><button>Show test records</button></form>"""
+    return """<!doctype html><meta name=viewport content="width=device-width, initial-scale=1"><title>VAYRAI sandbox</title><style>body{font:17px system-ui;max-width:680px;margin:50px auto;padding:20px;color:#123;background:#eef8f6}input,select,button{padding:10px;margin:7px 0;max-width:95%}label{display:block}</style><h1>VAYRAI PayPal sandbox</h1><p>Operator-only test checkout. No real money, no live customer account, no production entitlement. Test records disappear on restart.</p><form method=post action=/checkout><label>Test authorization key <input type=password name=key required autocomplete=off></label><label>Plan <select name=plan><option value=professional>Professional — USD 300/month</option></select></label><label><input type=checkbox name=consent value=yes required> I will use a PayPal sandbox Personal account only.</label><button>Start sandbox checkout</button></form><form method=post action=/status><label>Test authorization key <input type=password name=key required autocomplete=off></label><button>Show test records</button></form>"""
 @app.post("/checkout")
 async def checkout(key:str=Form(...),plan:str=Form(...),consent:str=Form("")):
     authorize(key)
@@ -93,7 +93,7 @@ async def checkout(key:str=Form(...),plan:str=Form(...),consent:str=Form("")):
         if len(attempts)>=5 or len(records)>=50:raise HTTPException(429,"Sandbox test limit reached")
         attempts.append(now)
     try:
-        plan_id=os.environ["PAYPAL_PLAN_"+plan.upper()]
+        plan_id=os.environ["PAYPAL_PLAN_PRO"]
         if not re.fullmatch(r"P-[A-Za-z0-9]+",plan_id):raise ValueError()
         base=os.environ["SANDBOX_BASE_URL"].rstrip("/")
         async with httpx.AsyncClient(timeout=20,follow_redirects=False) as c:
