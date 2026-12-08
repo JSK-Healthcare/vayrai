@@ -1481,7 +1481,16 @@ async def growth_director_article(day:str,request:Request):
         article=next((a for a in growth_director.site_articles(conn) if a["day"]==day),None)
     if not article:
         raise HTTPException(404,"Article not available")
-    return page("growth_director_article.html",request,article=article)
+    # User-initiated share URLs, not API posting. The destination service
+    # requires the actual account holder to sign in and confirm each share.
+    from urllib.parse import quote as encode_url
+    own_url=(os.getenv("PUBLIC_SITE_URL","").rstrip("/") or SITE)+article["link"]
+    article_share={
+        "linkedin":"https://www.linkedin.com/sharing/share-offsite/?url="+encode_url(own_url,safe=""),
+        "facebook":"https://www.facebook.com/sharer/sharer.php?u="+encode_url(own_url,safe=""),
+        "x":"https://twitter.com/intent/tweet?url="+encode_url(own_url,safe="")+"&text="+encode_url(article["headline"],safe=""),
+    }
+    return page("growth_director_article.html",request,article=article,article_share=article_share)
 
 
 @app.get("/api/growth-director/distribution")
