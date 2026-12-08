@@ -470,7 +470,7 @@ def scorecard(conn):
     delivered=int(conn.execute("SELECT COUNT(*) FROM audit_reports WHERE sent_at>=?",(window,)).fetchone()[0])
     active=int(conn.execute("SELECT COUNT(*) FROM tenants WHERE status='active' AND paused=0 AND paid_until>?",(stamp(),)).fetchone()[0])
     eligible_plans=conn.execute("SELECT plan,COUNT(*) n FROM tenants WHERE status='active' AND paused=0 AND paid_until>? GROUP BY plan",(stamp(),)).fetchall()
-    estimated_mrr=sum(int(r['n'])*(199 if r['plan']=='starter' else 399 if r['plan']=='growth' else 0) for r in eligible_plans)
+    estimated_mrr=sum(int(r['n'])*(300 if r['plan']=='professional' else 199 if r['plan']=='starter' else 399 if r['plan']=='growth' else 0) for r in eligible_plans)
     jobs={r['state']:int(r['n']) for r in conn.execute("SELECT state,COUNT(*) n FROM agent_jobs GROUP BY state").fetchall()}
     inc=int(conn.execute("SELECT COUNT(*) FROM agent_incidents WHERE state='open'").fetchone()[0])
     feedback=conn.execute("SELECT AVG(rating) average,COUNT(*) n FROM customer_feedback WHERE created_at>=?",(window,)).fetchone()
