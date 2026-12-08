@@ -24,11 +24,12 @@
     <li>No introductory trial or separate setup fee</li>
     <li>Access to supported tools after confirmed payment and onboarding</li>
    </ul>
-   {% if subscription_checkout_url %}
-   <a class="button" href="{{ subscription_checkout_url }}" rel="noopener noreferrer">Subscribe securely with PayPal</a>
+   {% if paypal_live_button_ready %}
+   <div id="paypal-button-container-P-6FB65643KA132691ENMLUODQ" aria-label="PayPal $300 monthly subscription checkout"></div>
+   <p id="paypal-subscription-status" class="sub-foot" role="status" aria-live="polite">PayPal handles checkout. Service access is only activated after VAYRAI independently confirms payment.</p>
    {% else %}
    <a class="button" href="/assessment">Explore VAYRAI before subscribing</a>
-   <p class="sub-foot">Secure PayPal subscription checkout will appear here after the $300 recurring plan is connected and verified. No payment is collected on this page yet.</p>
+   <p class="sub-foot">Your PayPal $300 monthly subscription plan has been configured. Checkout is not yet available while secure payment confirmation and onboarding are being verified. No payment is collected here.</p>
    {% endif %}
   </aside>
  </div>
@@ -43,4 +44,26 @@
   <p>Prices are in USD. Any applicable tax and the full subscription terms will be shown before you authorise payment. For data processing details, see our <a href="/privacy">Privacy Notice</a> and <a href="/terms">Terms</a>.</p>
  </div>
 </section>
+{% if paypal_live_button_ready %}
+<script src="https://www.paypal.com/sdk/js?client-id=BAAAfah8A5TBYJiqFgDZH-i8o5p7SrgzSlSm-s-2RxTIR2JSo869cNqz58fq6Zdp9auAxGDx8tfLXI7yYE&vault=true&intent=subscription" data-sdk-integration-source="button-factory"></script>
+<script>
+  if (typeof paypal !== 'undefined') {
+    paypal.Buttons({
+      style: { shape: 'rect', color: 'blue', layout: 'vertical', label: 'subscribe' },
+      createSubscription: function(data, actions) {
+        return actions.subscription.create({plan_id: 'P-6FB65643KA132691ENMLUODQ'});
+      },
+      onApprove: function(data) {
+        // Browser approval is not proof of a settled payment.
+        document.getElementById('paypal-subscription-status').textContent =
+          'PayPal approval received. Payment and access are pending secure verification.';
+      },
+      onError: function() {
+        document.getElementById('paypal-subscription-status').textContent =
+          'PayPal checkout could not be completed. No VAYRAI account access has been activated.';
+      }
+    }).render('#paypal-button-container-P-6FB65643KA132691ENMLUODQ');
+  }
+</script>
+{% endif %}
 {% endblock %}
