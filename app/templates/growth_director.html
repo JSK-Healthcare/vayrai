@@ -9,7 +9,8 @@
 <h1>Meet the <span class="accent">Growth Director.</span></h1>
 <p class="gd-lede">VAYRAI uses its own growth planning engine to prioritise measurable improvements, coordinate specialist marketing roles and produce original campaign drafts. See actual generated work, not simulated customer results.</p>
 <span class="gd-status">{% if director.enabled and director.run_day %}Daily drafting engine enabled{% elif director.enabled %}Enabled, awaiting first cycle{% else %}Preview only — not currently scheduled{% endif %}</span>
-<p class="fine">The current autonomous scope is draft generation and measurement review. No social post, email, advertisement or paid AI call is made by this engine.</p>
+<p class="fine">The engine drafts strategy and content, and can publish educational articles on VAYRAI's own website. Social posting, email delivery and advertising remain separately gated by verified account permissions.</p>
+<a class="button alt" href="/growth-director/insights">Read VAYRAI's published Growth Insights</a>
 <a class="button" href="/assessment">Try VAYRAI's free business assessment</a>
 </section>
 <section class="gd-kpis" aria-label="Verified operating signals">
@@ -23,6 +24,14 @@
 <div class="gd-grid">{% for role,name,task in roles %}
 <article class="gd-card"><div class="gd-label">{{ '%02d'|format(loop.index) }} · {{ role }}</div><h3>{{ name }}</h3><p>{{ task }}</p></article>
 {% endfor %}</div>
+</section>
+<section class="gd-wrap">
+<h2>Publishing and distribution</h2>
+<div class="gd-grid">
+<div class="gd-card"><div class="gd-label">Owned website</div><h3>{% if distribution.website.enabled %}Educational distribution enabled{% else %}Not enabled{% endif %}</h3><p>{{ distribution.website.articles }} published educational article(s) currently accessible. <a href="/growth-director/insights">View the articles</a>.</p></div>
+<div class="gd-card"><div class="gd-label">External social channels</div><h3>{% if distribution.social.queue_enabled %}Publishing worker gate enabled{% else %}Live posting disabled{% endif %}</h3><p>LinkedIn: {{ 'configured' if distribution.social.channels.linkedin else 'not connected' }}. Facebook Page: {{ 'configured' if distribution.social.channels.facebook else 'not connected' }}. Bluesky: {{ 'configured' if distribution.social.channels.bluesky else 'not connected' }}. Drafts require exact approval and verified account access before dispatch.</p></div>
+<div class="gd-card"><div class="gd-label">Review queue</div><h3>{{ distribution.drafts_awaiting_review }} draft(s)</h3><p>No paid advertising or unsolicited outreach. Third-party posting cannot start merely because a draft exists.</p></div>
+</div>
 </section>
 <section class="gd-wrap">
 <h2>Current strategic decision</h2>
@@ -42,7 +51,7 @@
 </div></section>
 <section class="gd-wrap gd-note"><h2>What is real and what is planned?</h2>
 <p><strong>Working demonstration:</strong> bounded daily strategic planning, five original channel drafts, eight coordinated specialist roles, actual aggregated first-party counts and a review-first status record.</p>
-<p><strong>Not yet enabled:</strong> posting to connected social accounts, advertising expenditure, outbound sales messages, autonomous account provisioning and verified conversion attribution. These require separate permissions, integrations and testing.</p>
+<p><strong>Owned-site publication:</strong> educational content can be distributed to VAYRAI's own public insights pages. External platform publishing, advertising expenditure, outbound sales messages, account provisioning and verified conversion attribution remain separately controlled.</p>
 <p>See the <a href="/subscription">VAYRAI Professional subscription</a> or try a <a href="/assessment">free preliminary assessment</a>.</p>
 </section>
 {% endblock %}
