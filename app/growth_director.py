@@ -128,6 +128,43 @@ def cycle(conn, run_day=None):
         conn.execute("ROLLBACK")
         raise
 
+def site_publishing_enabled():
+    """VAYRAI may distribute its own, factual educational copy on its own site."""
+    return enabled() and os.getenv("GROWTH_DIRECTOR_SITE_PUBLISH_ENABLED", "false").lower() == "true"
+
+
+def site_articles(conn):
+    if not site_publishing_enabled():
+        return []
+    rows=conn.execute("""SELECT c.run_day,c.topic,d.headline,d.body
+          FROM growth_director_cycles c
+          JOIN growth_director_drafts d ON d.run_day=c.run_day AND d.channel='website'
+          ORDER BY c.run_day DESC LIMIT 30""").fetchall()
+    results=[]
+    for row in rows:
+        # The internal draft contains editorial annotations; never publish
+        # those annotations as part of the customer-facing article.
+        body=row["body"].split(" VAYRAI offers a free preliminary",1)[0].strip()
+        if len(body)<80:
+            continue
+        results.append({"day":row["run_day"],"headline":row["headline"],
+                        "body":body,"link":"/growth-director/insights/"+row["run_day"]})
+    return results
+
+
+def distribution_status(conn):
+    social = ("LinkedIn","Facebook","Bluesky")
+    from . import publishing
+    rows = conn.execute("SELECT COUNT(*) FROM growth_director_drafts WHERE state='awaiting_review'").fetchone()
+    return {"website":{"enabled":site_publishing_enabled(),
+                        "articles":len(site_articles(conn))},
+            "social":{"queue_enabled":publishing.enabled(),
+                      "channels":{name.lower():bool(publishing.target(name.lower())) for name in social}},
+            "drafts_awaiting_review":int(rows[0]),
+            "outbound_spend_usd":0,
+            "unsolicited_messages":0}
+
+
 def snapshot(conn):
     latest = conn.execute("SELECT * FROM growth_director_cycles ORDER BY run_day DESC LIMIT 1").fetchone()
     if not latest:
