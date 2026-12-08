@@ -1,0 +1,60 @@
+# Stage 1: upgrade existing compute before attaching persistent disk; no customer activation.
+# First-stage production infrastructure: no commercial activation or live payments.
+# Adopt existing public web service; preserve existing credentials and domain.
+services:
+  - type: web
+    name: vayrai-nexus-preview
+    runtime: python
+    region: virginia
+    plan: starter
+    branch: vayrai-publishing-worker
+    autoDeployTrigger: off
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers
+    healthCheckPath: /health
+    envVars:
+      - key: AUTONOMY_OPS_SECRET
+        generateValue: true
+      - key: PRODUCTION_PROBE_ENABLED
+        value: "false"
+      - key: NEXUS_PUBLIC_DEMO_ONLY
+        value: "true"
+      - key: BILLING_CHECKOUT_ENABLED
+        value: "false"
+      - key: AUTONOMY_ENABLED
+        value: "false"
+      - key: AUTONOMY_KILL_SWITCH
+        value: "true"
+      - key: SOCIAL_PUBLISH_ENABLED
+        value: "false"
+      - key: NEXUS_DURABLE_STORAGE_VERIFIED
+        value: "false"
+      - key: DATABASE_BACKUP_VERIFIED
+        value: "false"
+      - key: PAYPAL_MODE
+        value: sandbox
+  - type: worker
+    name: vayrai-workforce-worker
+    runtime: python
+    region: virginia
+    plan: starter
+    branch: vayrai-publishing-worker
+    autoDeployTrigger: off
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m scripts.workforce_worker
+    envVars:
+      - key: VAYRAI_WORKER_API_URL
+        value: https://vayrai-nexus-preview.onrender.com
+      - key: AUTONOMY_OPS_SECRET
+        fromService:
+          type: web
+          name: vayrai-nexus-preview
+          envVarKey: AUTONOMY_OPS_SECRET
+      - key: WORKFORCE_PROBE_ONLY
+        value: "true"
+      - key: WORKFORCE_WORKER_ENABLED
+        value: "false"
+      - key: BILLING_CHECKOUT_ENABLED
+        value: "false"
+      - key: PYTHONUNBUFFERED
+        value: "1"
