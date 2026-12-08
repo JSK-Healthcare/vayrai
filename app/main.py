@@ -47,7 +47,7 @@ app.mount('/static',StaticFiles(directory=str(BASE/'static')),name='static')
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/subscription","/growth-scorecard","/value","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/subscription","/robots.txt") and not request.url.path.startswith("/static/")):
+    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/subscription","/growth-scorecard","/value","/social","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/subscription","/robots.txt") and not request.url.path.startswith("/static/")):
         return JSONResponse({"detail":"Isolated demo: no account, data collection, billing or external actions."},status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -253,7 +253,7 @@ def page(name, request, **context):
         "show_analytics_prompt":request.cookies.get('va_analytics_preference') not in ('yes','no'),
         "demo_only":os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true",
         "agent_roles":agents.roles(), "social_profiles":social.configured_profiles(),
-        "social_share_links":social.sharing_links(os.getenv('PUBLIC_SITE_URL',SITE)), **context})
+        "social_platforms":social.directory(), "social_brand_icons":{k:v[0] for k,v in social.BRANDS.items()}, "social_share_links":social.sharing_links(os.getenv('PUBLIC_SITE_URL',SITE)), **context})
 
 @app.get("/subscription", response_class=HTMLResponse)
 async def public_subscription_page(request: Request):
@@ -1476,3 +1476,8 @@ async def growth_scorecard_submit(request:Request,token:str=Form(...),action:str
 @app.get("/value",response_class=HTMLResponse)
 async def value_page(request:Request):
     return page("value.html",request)
+
+
+@app.get("/social",response_class=HTMLResponse)
+async def social_directory_page(request:Request):
+    return page("social_directory.html",request)
