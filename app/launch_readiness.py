@@ -23,7 +23,7 @@ def snapshot(db_path,site,mode,smtp_ready,payment_ready,worker_ready):
       "worker_heartbeat_verified":False, # not inferred from enable flag
       "email_configured":bool(smtp_ready),
       "paypal_mode":mode,
-      "paypal_configuration_present":present("PAYPAL_CLIENT_ID","PAYPAL_CLIENT_SECRET","PAYPAL_PLAN_STARTER","PAYPAL_PLAN_GROWTH","PAYPAL_WEBHOOK_ID"),
+      "paypal_configuration_present":present("PAYPAL_CLIENT_ID","PAYPAL_CLIENT_SECRET","PAYPAL_PLAN_PRO","PAYPAL_WEBHOOK_ID"),
       "billing_configuration_ready":bool(payment_ready),
       "social_publishing_authorized":flag("SOCIAL_PUBLISH_ENABLED"),
       "unconfirmed_launch_approvals":[k for k in required if not flag(k)],
