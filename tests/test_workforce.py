@@ -15,7 +15,7 @@ def setup(tmp_path,monkeypatch):
     monkeypatch.setenv("AUTONOMY_KILL_SWITCH","false")
     main.init_db()
     with main.db() as c:
-        for t,plan in (("a","starter"),("b","growth")):
+        for t,plan in (("a","professional"),("b","professional")):
             c.execute("INSERT INTO tenants(id,email,business,plan,status,paid_until,created_at) VALUES(?,?,?,?,?,?,?)",
                 (t,t+"@example.com","Example",plan,"active",(datetime.now(timezone.utc)+timedelta(days=20)).isoformat(),w.stamp()))
 
@@ -49,7 +49,7 @@ def test_private_queue_isolation_review_and_quota(tmp_path,monkeypatch):
         with pytest.raises(ValueError):w.review(c,"tenant:a",mid,1,"approve")
         w.review(c,"tenant:a",mid,p["version"],"approve")
         assert w.get(c,"tenant:a",mid)["mission"]["state"]=="reviewed"
-        for _ in range(3):w.create(c,"tenant:a","retail","growth","website")
+        for _ in range(11):w.create(c,"tenant:a","retail","growth","website")
         with pytest.raises(ValueError):w.create(c,"tenant:a","retail","growth","website")
 
 def test_lease_cancel_and_subscription(tmp_path,monkeypatch):
