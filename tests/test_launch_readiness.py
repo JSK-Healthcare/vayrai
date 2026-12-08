@@ -51,9 +51,9 @@ def test_verified_payment_to_first_mission_with_mocked_provider_and_email(tmp_pa
     monkeypatch.setattr(main,"send_mail",send)
     with TestClient(main.app) as c:
         with main.db() as db:
-            db.execute("INSERT INTO tenants(id,email,business,plan,status,created_at,subscription_id) VALUES(?,?,?,?,?,?,?)",("t1","test@example.com","Test company","starter","pending",main.iso(),"I-TEST"))
-        base={"event_type":"PAYMENT.SALE.COMPLETED","resource":{"id":"SALE-TEST","billing_agreement_id":"I-TEST","amount":{"total":"199.00","currency":"USD"}}}
-        under=dict(base,id="wrong-amount",resource={**base["resource"],"amount":{"total":"198.99","currency":"USD"}})
+            db.execute("INSERT INTO tenants(id,email,business,plan,status,created_at,subscription_id) VALUES(?,?,?,?,?,?,?)",("t1","test@example.com","Test company","professional","pending",main.iso(),"I-TEST"))
+        base={"create_time":main.iso(),"event_type":"PAYMENT.SALE.COMPLETED","resource":{"id":"SALE-TEST","billing_agreement_id":"I-TEST","amount":{"total":"300.00","currency":"USD"}}}
+        under=dict(base,id="wrong-amount",resource={**base["resource"],"amount":{"total":"299.99","currency":"USD"}})
         assert c.post("/paypal/webhook",json=under).status_code==200
         assert not deliveries
         assert c.get("/checkout-return").status_code==200
@@ -76,13 +76,17 @@ def test_verified_payment_to_first_mission_with_mocked_provider_and_email(tmp_pa
         assert len(deliveries)==1
         cancelled={"id":"cancel-event","event_type":"BILLING.SUBSCRIPTION.CANCELLED","resource":{"id":"I-TEST"}}
         assert c.post("/paypal/webhook",json=cancelled).status_code==200
+        # Cancellation preserves access through the paid-through date.
+        assert c.get("/portal/workforce",params={"token":token}).status_code==200
+        with main.db() as db:
+            db.execute("UPDATE tenants SET paid_until=? WHERE id='t1'", ((main.now()-timedelta(days=1)).isoformat(),))
         assert c.get("/portal/workforce",params={"token":token}).status_code==403
 
 def test_failed_email_clears_undelivered_token(tmp_path,monkeypatch):
     monkeypatch.setattr(main,"DATABASE",str(tmp_path/"mail.db"))
     main.init_db()
     with main.db() as c:
-        c.execute("INSERT INTO tenants(id,email,business,plan,status,created_at) VALUES(?,?,?,?,?,?)",("t","t@example.com","Sample","starter","active",main.iso()))
+        c.execute("INSERT INTO tenants(id,email,business,plan,status,created_at) VALUES(?,?,?,?,?,?)",("t","t@example.com","Sample","professional","active",main.iso()))
     monkeypatch.setattr(main,"send_mail",lambda *args:False)
     assert not main.issue_portal_link("t")
     with main.db() as c:
