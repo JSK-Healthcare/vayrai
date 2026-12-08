@@ -9,7 +9,7 @@ def test_aurora_home_and_dashboard(tmp_path,monkeypatch):
         assert h.status_code==200
         assert "aurora-core.svg" in h.text and "core-platform" in h.text
         assert "Get my free business assessment" in h.text
-        assert "$199" in h.text and "$399" in h.text
+        assert "$300" in h.text and "$199" not in h.text and "$399" not in h.text
         assert "10,000+" not in h.text and "$29 " not in h.text
         w=c.get("/workforce?industry=retail&objective=campaign&channel=linkedin")
         assert w.status_code==200
