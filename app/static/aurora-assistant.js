@@ -4,7 +4,7 @@
  growth:["How can I improve business growth?","Start by choosing one measurable outcome: qualified enquiries, bookings or repeat purchases. Run a growth mission to receive a strategy, research protocol and campaign draft. Review the work before implementing it."],
  assessment:["How do I assess my business?","Use the free business assessment. Your industry, goal and selected maturity levels determine the readiness score and 30-day plan. The assessment is not a live audit of your website."],
  booking:["How can VAYRAI help with bookings?","Explore the customer desk in Solutions. It demonstrates appointment selection, calendar export and receptionist replies. A real booking integration requires a connected calendar."],
- pricing:["What does VAYRAI cost?","The planned Starter subscription is USD 199 per month; Growth is USD 399 per month. The public examples and guided assessment are free. Checkout is not yet available."],
+ pricing:["What does VAYRAI cost?","VAYRAI Professional is USD 300 per month, with access to all supported modules and usage safeguards. The public examples and guided assessment are free. Checkout is not yet available."],
  ai:["Can I try live AI?","Yes. Open the public AI pilot to request a nonconfidential business growth plan or campaign example through OpenRouter. Verified successful outputs are shared to conserve free usage. No private information or paid fallback."]
  };
  if(typeof module!=="undefined"){module.exports={topics};return;}
