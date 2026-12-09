@@ -2,8 +2,10 @@
 import logging
 import os
 import re
+from pathlib import Path
 
 LOG = logging.getLogger("uvicorn.error")
+SUPABASE_CA = Path("/etc/secrets/supabase-ca.crt")
 TABLES = frozenset(("tenants", "audit_requests", "leads", "webhook_events",
                     "payment_receipts", "growth_director_cycles", "growth_director_drafts"))
 QUERY = """
@@ -35,7 +37,8 @@ def check():
         # Explicit parameters prevent URI options from weakening TLS or changing the host.
         phase = "connection"
         with psycopg.connect(host=host, port=5432, dbname="postgres", user=user,
-                             password=password, sslmode="verify-full", sslrootcert="system",
+                             password=password, sslmode="verify-full",
+                             sslrootcert=str(SUPABASE_CA) if SUPABASE_CA.is_file() else "system",
                              connect_timeout=5, application_name="vayrai-staging-probe",
                              prepare_threshold=None) as conn:
             phase = "query"
