@@ -16,7 +16,7 @@ from decimal import Decimal, InvalidOperation
 from email.message import EmailMessage
 from pathlib import Path
 from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment, model_router, workforce, service_suite, launch_readiness, provider_preflight, generation_preflight, generation_suite, ai_lab, public_ai, growth_scorecard
-from . import growth_scorecard, business_ops, research_live, production_probe, growth_director, posthog_analytics
+from . import growth_scorecard, business_ops, research_live, production_probe, growth_director, posthog_analytics, supabase_probe
 from urllib.parse import quote
 
 import httpx
@@ -44,7 +44,8 @@ async def lifespan(_app):
         await generation_preflight.run()
     if generation_suite.enabled():
         await generation_suite.run()
-    warms=[asyncio.create_task(public_ai.prewarm()),asyncio.create_task(research_live.prewarm())]
+    warms=[asyncio.create_task(public_ai.prewarm()),asyncio.create_task(research_live.prewarm()),
+           asyncio.create_task(asyncio.to_thread(supabase_probe.run))]
     async def director_loop():
         while growth_director.enabled():
             await asyncio.sleep(3600)

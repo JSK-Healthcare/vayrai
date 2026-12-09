@@ -28,5 +28,7 @@ def test_supabase_staging_has_no_automatic_sqlite_cutover():
     requirements=(ROOT/"requirements.txt").read_text()
     assert "sqlite3.connect(DATABASE" in main
     assert "SUPABASE_DATABASE_URL" not in main
-    assert "psycopg" not in requirements
+    assert "psycopg[binary]==" in requirements
+    assert "supabase_probe.run" in main
+    assert "psycopg.connect" not in main
     assert "SUPABASE_DATABASE_URL" in (ROOT/"docs/SUPABASE_MIGRATION_READINESS.md").read_text()
