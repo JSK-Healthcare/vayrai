@@ -227,8 +227,8 @@ def digest_token(token):
 def issue_portal_link(tenant_id):
     token = secrets.token_urlsafe(32)
     with db() as c:
-        t = c.execute("SELECT email FROM tenants WHERE id=?", (tenant_id,)).fetchone()
-        if not t:
+        t = c.execute("SELECT * FROM tenants WHERE id=?", (tenant_id,)).fetchone()
+        if not t or not service_enabled(t):
             return False
         c.execute("UPDATE tenants SET portal_token_hash=?,portal_token_expires_at=? WHERE id=?", (digest_token(token), (now()+timedelta(hours=24)).isoformat(), tenant_id))
         email = t["email"]
@@ -296,8 +296,7 @@ async def public_subscription_page(request: Request):
         and os.getenv("BILLING_CHECKOUT_ENABLED", "false").lower() == "true"
         and os.getenv("NEXUS_PUBLIC_DEMO_ONLY", "false").lower() != "true"
         and all(os.getenv(k, "false").lower() == "true" for k in needed)
-        and smtp_configured()
-        and SITE.startswith("https://")
+        and payment_ready()
     )
     return page("subscription.html", request, paypal_live_button_ready=live_button_ready)
 
@@ -426,6 +425,7 @@ def payment_ready():
         or (PP_MODE == "sandbox" and configured_plan != PRO_PLAN_ID))
     durable_db = os.getenv("DATABASE_BACKUP_VERIFIED", "false").lower() == "true"
     return (explicitly_enabled and legal_gate and all(os.getenv(k) for k in keys)
+            and os.getenv("NEXUS_PUBLIC_DEMO_ONLY", "false").lower() != "true"
             and plan_matches_environment and durable_db and smtp_configured()
             and SITE.startswith("https://") and PP_MODE in ("sandbox", "live"))
 
