@@ -18,6 +18,7 @@ def check():
     uri = os.getenv("SUPABASE_DATABASE_URL", "").strip()
     if not uri:
         return "not_configured"
+    phase = "configuration"
     try:
         import psycopg
         from psycopg.conninfo import conninfo_to_dict
@@ -32,18 +33,35 @@ def check():
                 or not password or password == "[YOUR-PASSWORD]"):
             return "invalid_session_pooler_configuration"
         # Explicit parameters prevent URI options from weakening TLS or changing the host.
+        phase = "connection"
         with psycopg.connect(host=host, port=5432, dbname="postgres", user=user,
                              password=password, sslmode="verify-full", sslrootcert="system",
                              connect_timeout=5, application_name="vayrai-staging-probe",
                              prepare_threshold=None) as conn:
+            phase = "query"
             conn.execute("SET TRANSACTION READ ONLY")
             conn.execute("SET LOCAL statement_timeout = '5s'")
             rows = dict(conn.execute(QUERY).fetchall())
             if not all(rows.get(table) is True for table in TABLES):
                 return "schema_verification_failed"
         return "connected_private_schema_verified"
-    except Exception:
-        # Even connection exception messages can contain sensitive configuration.
+    except Exception as exc:
+        # Classify internally, but never emit the original exception or any credential.
+        message = str(exc).lower()
+        state = getattr(exc, "sqlstate", None)
+        if phase == "configuration":
+            return "invalid_connection_configuration"
+        if state in ("28P01", "28000") or any(t in message for t in
+                ("password authentication failed", "authentication failed", "tenant or user not found")):
+            return "authentication_failed"
+        if any(t in message for t in ("certificate", "ssl", "tls", "rootcert")):
+            return "tls_verification_failed"
+        if any(t in message for t in ("could not translate host", "name resolution", "getaddrinfo")):
+            return "dns_resolution_failed"
+        if any(t in message for t in ("timeout", "timed out", "connection refused", "network is unreachable")):
+            return "network_or_timeout"
+        if phase == "query":
+            return "read_only_query_failed"
         return "connection_or_query_failed"
 
 def run():
