@@ -36,3 +36,14 @@ def test_no_exception_or_secret_logging(monkeypatch, caplog):
     assert supabase_probe.run() == "connection_or_query_failed"
     assert URI not in caplog.text
     assert "dummy-test-password" not in caplog.text
+
+def test_safe_failure_classification(monkeypatch):
+    monkeypatch.setenv("SUPABASE_DATABASE_URL", URI)
+    for error, expected in [
+        ("password authentication failed", "authentication_failed"),
+        ("certificate verify failed", "tls_verification_failed"),
+        ("could not translate host name", "dns_resolution_failed"),
+        ("connection timed out", "network_or_timeout"),
+    ]:
+        monkeypatch.setattr(psycopg, "connect", MagicMock(side_effect=RuntimeError(error)))
+        assert supabase_probe.check() == expected
