@@ -56,3 +56,42 @@ def test_brand_publish_lifecycle(tmp_path, monkeypatch):
     second=c.post(root+"/queue",json={**data,"caption":"Cancel this"},headers=op).json()["id"]
     assert c.post(root+"/jobs/"+second+"/cancel",headers=op).status_code==200
     assert c.post(root+"/claim",headers=worker).json()["job"] is None
+
+
+def test_growth_director_draft_requires_exact_operator_approval(tmp_path,monkeypatch):
+    secret="z"*40
+    monkeypatch.setenv("VAYRAI_LINKEDIN_ORG","urn:li:organization:98765")
+    monkeypatch.setenv("SOCIAL_PUBLISH_ENABLED","false")
+    from app import publishing
+    @contextmanager
+    def database():
+        conn=sqlite3.connect(tmp_path/"growth-publishing.db",isolation_level=None)
+        conn.row_factory=sqlite3.Row
+        try:yield conn
+        finally:conn.close()
+    with database() as conn:
+        conn.execute("CREATE TABLE growth_director_drafts(id TEXT PRIMARY KEY,channel TEXT NOT NULL,state TEXT NOT NULL)")
+        conn.execute("INSERT INTO growth_director_drafts VALUES ('2026-12-08:linkedin','linkedin','awaiting_review')")
+    class Autonomy:
+        enabled=staticmethod(lambda:True)
+        emergency_stopped=staticmethod(lambda c:False)
+    def operator(request):
+        if request.headers.get("x-vayrai-autonomy-key") != secret:
+            raise HTTPException(403)
+    app=FastAPI()
+    publishing.install(app,database,operator,Autonomy)
+    c=TestClient(app)
+    data={"source_draft_id":"2026-12-08:linkedin","platform":"linkedin",
+          "caption":"A reviewed educational post from VAYRAI. Learn more at https://vayrai.com/assessment",
+          "scheduled_for":datetime.now(timezone.utc).isoformat(),
+          "approve_exact_public_post":True}
+    route="/internal/growth-director/distribution/queue"
+    assert c.post(route,json=data).status_code==403
+    headers={"x-vayrai-autonomy-key":secret}
+    assert c.post(route,json={**data,"approve_exact_public_post":False},headers=headers).status_code==422
+    assert c.post(route,json={**data,"source_draft_id":"2026-12-08:missing"},headers=headers).status_code==404
+    posted=c.post(route,json=data,headers=headers)
+    assert posted.status_code==201
+    assert posted.json()["note"].startswith("Approved job queued")
+    assert c.post(route,json=data,headers=headers).json()["duplicate"] is True
+    assert c.get("/internal/brand-publishing/jobs",headers=headers).json()["jobs"][0]["state"]=="queued"

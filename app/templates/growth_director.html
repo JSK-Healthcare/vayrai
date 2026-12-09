@@ -1,0 +1,57 @@
+{% extends 'base.html' %}
+{% block title %}Growth Director | VAYRAI Autonomous Growth Engine{% endblock %}
+{% block content %}
+<style>
+.gd-head{padding:50px 32px;border-radius:23px;background:radial-gradient(circle at 88% 18%,rgba(44,241,190,.23),transparent 45%),linear-gradient(125deg,#0d304e,#061727);border:1px solid #247d7c}.gd-head h1{font-size:clamp(2.7rem,5vw,4.9rem);margin:16px 0}.gd-lede{max-width:760px;font-size:1.08rem}.gd-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:15px;margin:27px 0}.gd-kpi{padding:21px;border:1px solid #326477;background:#09263a;border-radius:15px}.gd-kpi strong{display:block;font-size:1.9rem;color:#72f4d5}.gd-kpi span{font-size:.83rem;color:#b3d5d9}.gd-card{border:1px solid #2b6275;border-radius:16px;background:#0b283d;padding:21px}.gd-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:15px}.gd-card h3{margin:0 0 12px}.gd-card p{margin:0}.gd-label{font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:#7be9c8;font-weight:800}.gd-small{font-size:.85rem}.gd-status{display:inline-block;border:1px solid #3e9b92;border-radius:100px;padding:7px 11px;color:#9bf8da;background:#0c403d;font-size:.82rem}.gd-wrap{margin:34px 0}.gd-wrap h2{margin-bottom:17px}.gd-draft{min-height:225px}.gd-note{padding:18px;border:1px solid #486075;border-radius:13px;background:#0b2638}.gd-date{font-size:.8rem;color:#a7c4ca}@media(max-width:700px){.gd-head{padding:28px 19px}}
+</style>
+<section class="gd-head">
+<div class="eyebrow">A live first-party demonstration · VAYRAI Growth OS</div>
+<h1>Meet the <span class="accent">Growth Director.</span></h1>
+<p class="gd-lede">VAYRAI uses its own growth planning engine to prioritise measurable improvements, coordinate specialist marketing roles and produce original campaign drafts. See actual generated work, not simulated customer results.</p>
+<span class="gd-status">{% if director.enabled and director.run_day %}Daily drafting engine enabled{% elif director.enabled %}Enabled, awaiting first cycle{% else %}Preview only — not currently scheduled{% endif %}</span>
+<p class="fine">The engine drafts strategy and content, and can publish educational articles on VAYRAI's own website. Social posting, email delivery and advertising remain separately gated by verified account permissions.</p>
+<a class="button alt" href="/growth-director/insights">Read VAYRAI's published Growth Insights</a>
+<a class="button" href="/assessment">Try VAYRAI's free business assessment</a>
+</section>
+<section class="gd-kpis" aria-label="Verified operating signals">
+<div class="gd-kpi"><strong>{{ roles|length }}</strong><span>Specialist planning roles</span></div>
+<div class="gd-kpi"><strong>{{ director.drafts|length }}</strong><span>Most recent editorial drafts</span></div>
+<div class="gd-kpi"><strong>{{ director.metrics.recorded_audit_requests if director.metrics else '—' }}</strong><span>Recorded assessment requests (not necessarily qualified leads)</span></div>
+<div class="gd-kpi"><strong>{{ director.outbound_actions }}</strong><span>External marketing actions taken by this engine</span></div>
+</section>
+<section class="gd-wrap">
+<h2>How the autonomous growth cycle works</h2>
+<div class="gd-grid">{% for role,name,task in roles %}
+<article class="gd-card"><div class="gd-label">{{ '%02d'|format(loop.index) }} · {{ role }}</div><h3>{{ name }}</h3><p>{{ task }}</p></article>
+{% endfor %}</div>
+</section>
+<section class="gd-wrap">
+<h2>Publishing and distribution</h2>
+<div class="gd-grid">
+<div class="gd-card"><div class="gd-label">Owned website</div><h3>{% if distribution.website.enabled %}Educational distribution enabled{% else %}Not enabled{% endif %}</h3><p>{{ distribution.website.articles }} published educational article(s) currently accessible. <a href="/growth-director/insights">View the articles</a>.</p></div>
+<div class="gd-card"><div class="gd-label">External social channels</div><h3>{% if distribution.social.queue_enabled %}Publishing worker gate enabled{% else %}Live posting disabled{% endif %}</h3><p>LinkedIn: {{ 'configured' if distribution.social.channels.linkedin else 'not connected' }}. Facebook Page: {{ 'configured' if distribution.social.channels.facebook else 'not connected' }}. Bluesky: {{ 'configured' if distribution.social.channels.bluesky else 'not connected' }}. Drafts require exact approval and verified account access before dispatch.</p></div>
+<div class="gd-card"><div class="gd-label">Review queue</div><h3>{{ distribution.drafts_awaiting_review }} draft(s)</h3><p>No paid advertising or unsolicited outreach. Third-party posting cannot start merely because a draft exists.</p></div>
+</div>
+</section>
+<section class="gd-wrap">
+<h2>Current strategic decision</h2>
+{% if director.run_day %}
+<div class="gd-note"><p class="gd-date">Cycle: {{ director.run_day }} UTC · Generated {{ director.generated_at }} · Review-first</p>
+<h3>{{ director.topic }}</h3><p>Audience hypothesis: {{ director.audience }}</p>
+{% for agent in director.agents %}{% if agent.agent == 'director' %}<p><strong>Growth Director priority:</strong> {{ agent.task }}</p>{% endif %}{% endfor %}
+</div>
+{% else %}<div class="gd-note">The first recorded planning cycle is not yet available. No campaign results are claimed.</div>{% endif %}
+</section>
+<section class="gd-wrap">
+<h2>Actual generated marketing drafts</h2>
+<p class="fine">These are original, unapproved materials stored by VAYRAI's growth engine. They are <strong>not</strong> published social posts, delivered emails or finished videos.</p>
+<div class="gd-grid">{% for d in director.drafts %}
+<article class="gd-card gd-draft"><div class="gd-label">{{ d.channel|replace('_',' ') }} · {{ d.state|replace('_',' ') }}</div><h3>{{ d.headline }}</h3><p class="gd-small">{{ d.body }}</p></article>
+{% else %}<div class="gd-note">Drafts will appear when the first planning cycle is recorded.</div>{% endfor %}
+</div></section>
+<section class="gd-wrap gd-note"><h2>What is real and what is planned?</h2>
+<p><strong>Working demonstration:</strong> bounded daily strategic planning, five original channel drafts, eight coordinated specialist roles, actual aggregated first-party counts and a review-first status record.</p>
+<p><strong>Owned-site publication:</strong> educational content can be distributed to VAYRAI's own public insights pages. External platform publishing, advertising expenditure, outbound sales messages, account provisioning and verified conversion attribution remain separately controlled.</p>
+<p>See the <a href="/subscription">VAYRAI Professional subscription</a> or try a <a href="/assessment">free preliminary assessment</a>.</p>
+</section>
+{% endblock %}

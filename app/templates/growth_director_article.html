@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+{% block title %}{{ article.headline }} | VAYRAI Growth Insights{% endblock %}
+{% block content %}
+<article class="hero">
+<div class="eyebrow">VAYRAI Growth Director · Educational insight</div>
+<h1>{{ article.headline }}</h1>
+<p class="fine">Published on the VAYRAI website · {{ article.day }} · Practical framework, not a customer case study</p>
+<p class="sub">{{ article.body }}</p>
+<p>The best starting point is to map your existing workflow, identify where information is lost, and test one measurable improvement before expanding automation. Review any AI-generated recommendations against actual business requirements and applicable rules.</p>
+<p>VAYRAI can help you organise a preliminary assessment, plan draft marketing assets and explore controlled AI-supported workflows. Availability of integrations and outbound actions depends on verified platform permissions.</p>
+<a class="button" href="/assessment">Get a free preliminary business assessment</a>
+<div class="gd-social-share" style="margin:26px 0 4px;padding:18px;border:1px solid #326477;border-radius:14px;background:#0b283d">
+  <strong>Distribute this insight</strong>
+  <p class="fine">Share from an account you control. You will review and confirm the post on the destination platform; no third-party API posting occurs here.</p>
+  <div style="display:flex;flex-wrap:wrap;gap:12px">
+    <a class="button alt" href="{{ article_share.linkedin }}" target="_blank" rel="noopener noreferrer">Share on LinkedIn</a>
+    <a class="button alt" href="{{ article_share.facebook }}" target="_blank" rel="noopener noreferrer">Share on Facebook</a>
+    <a class="button alt" href="{{ article_share.x }}" target="_blank" rel="noopener noreferrer">Share on X</a>
+  </div>
+</div>
+</article>
+<section style="margin-top:28px"><a href="/growth-director/insights">View all growth insights</a> · <a href="/growth-director">See how Growth Director works</a></section>
+{% endblock %}

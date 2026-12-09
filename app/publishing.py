@@ -44,6 +44,13 @@ class Result(BaseModel):
     state: str
     receipt: str = Field(default="",max_length=300)
 
+class DirectorPost(BaseModel):
+    source_draft_id: str = Field(min_length=12,max_length=100)
+    platform: str
+    caption: str = Field(min_length=1,max_length=3000)
+    scheduled_for: datetime
+    approve_exact_public_post: bool = False
+
 def worker_auth(request):
     key=os.getenv("PUBLISH_WORKER_SECRET","")
     if len(key)<32 or not secrets.compare_digest(key,request.headers.get("x-vayrai-publish-worker","")):
@@ -86,6 +93,31 @@ def install(app, db, require_operator, autonomy):
                 c.execute("ROLLBACK")
                 raise
         return {"id":job,"state":"queued","target":dest}
+
+    @app.post("/internal/growth-director/distribution/queue",status_code=201)
+    def queue_growth_director_post(data: DirectorPost,request: Request):
+        """Owner may approve an exact post derived from an existing Growth Director draft.
+
+        This does not bypass account verification or the worker's live-publish gate.
+        It deliberately cannot turn on external delivery on its own.
+        """
+        require_operator(request)
+        if data.platform not in ("linkedin","facebook","bluesky"):
+            raise HTTPException(422,"Platform unsupported by verified brand worker")
+        if not data.approve_exact_public_post:
+            raise HTTPException(422,"Review and explicitly approve the exact public caption")
+        if len(data.caption.strip()) > (300 if data.platform=="bluesky" else 3000):
+            raise HTTPException(422,"Caption too long for target")
+        with db() as conn:
+            row=conn.execute("SELECT id,state FROM growth_director_drafts WHERE id=? AND channel='linkedin'",
+                             (data.source_draft_id,)).fetchone()
+            if not row or row["state"]!="awaiting_review":
+                raise HTTPException(404,"Source Growth Director draft unavailable")
+        job=queue(Draft(platform=data.platform,caption=data.caption,
+                        scheduled_for=data.scheduled_for,
+                        approve_exact_public_post=True),request)
+        return {**job,"source_draft_id":data.source_draft_id,
+                "note":"Approved job queued; actual delivery requires independent worker, account verification and enablement"}
 
     @app.get("/internal/brand-publishing/jobs")
     def listing(request: Request):

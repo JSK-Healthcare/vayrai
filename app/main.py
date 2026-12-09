@@ -16,7 +16,7 @@ from decimal import Decimal, InvalidOperation
 from email.message import EmailMessage
 from pathlib import Path
 from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment, model_router, workforce, service_suite, launch_readiness, provider_preflight, generation_preflight, generation_suite, ai_lab, public_ai, growth_scorecard
-from . import growth_scorecard, business_ops, research_live, production_probe
+from . import growth_scorecard, business_ops, research_live, production_probe, growth_director, posthog_analytics, supabase_probe, paypal_preflight
 from urllib.parse import quote
 
 import httpx
@@ -35,13 +35,27 @@ PRO_PLAN_ID = "P-6FB65643KA132691ENMLUODQ"  # Public live plan identifier.
 @asynccontextmanager
 async def lifespan(_app):
     init_db()
+    if growth_director.enabled():
+        with db() as conn:
+            growth_director.cycle(conn)
     if provider_preflight.enabled():
         await provider_preflight.run()
     if generation_preflight.enabled():
         await generation_preflight.run()
     if generation_suite.enabled():
         await generation_suite.run()
-    warms=[asyncio.create_task(public_ai.prewarm()),asyncio.create_task(research_live.prewarm())]
+    warms=[asyncio.create_task(public_ai.prewarm()),asyncio.create_task(research_live.prewarm()),
+           asyncio.create_task(asyncio.to_thread(supabase_probe.run))]
+    if os.getenv("PAYPAL_PREFLIGHT_ENABLED", "false").lower() == "true":
+        warms.append(asyncio.create_task(paypal_preflight.run(PP_MODE, SITE, paypal_plan_contract_valid)))
+    async def director_loop():
+        while growth_director.enabled():
+            await asyncio.sleep(3600)
+            if growth_director.enabled():
+                with db() as conn:
+                    growth_director.cycle(conn)
+    if growth_director.enabled():
+        warms.append(asyncio.create_task(director_loop()))
     try:
         yield
     finally:
@@ -56,7 +70,7 @@ app.mount('/static',StaticFiles(directory=str(BASE/'static')),name='static')
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/internal/production/probe" and production_probe.authorized(request.headers.get("x-vayrai-autonomy-key",""))) or (request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/subscription","/growth-scorecard","/value","/social","/operations","/research","/test-centre","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/subscription","/robots.txt") and not request.url.path.startswith("/static/")):
+    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/internal/production/probe" and production_probe.authorized(request.headers.get("x-vayrai-autonomy-key",""))) or (request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/subscription","/growth-scorecard","/growth-director","/growth-director/insights","/api/growth-director","/api/growth-director/distribution","/sitemap.xml","/guides/business-automation","/value","/social","/operations","/research","/test-centre","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/subscription","/robots.txt") and not request.url.path.startswith(("/static/","/growth-director/insights/"))):
         return JSONResponse({"detail":"Isolated demo: no account, data collection, billing or external actions."},status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -129,6 +143,7 @@ def init_db():
         workforce.init(c)
         growth_scorecard.init(c)
         business_ops.init(c)
+        growth_director.initialize(c)
         cols={r['name'] for r in c.execute('PRAGMA table_info(tenants)')}
         if 'portal_token_expires_at' not in cols:
             c.execute('ALTER TABLE tenants ADD COLUMN portal_token_expires_at TEXT')
@@ -214,8 +229,8 @@ def digest_token(token):
 def issue_portal_link(tenant_id):
     token = secrets.token_urlsafe(32)
     with db() as c:
-        t = c.execute("SELECT email FROM tenants WHERE id=?", (tenant_id,)).fetchone()
-        if not t:
+        t = c.execute("SELECT * FROM tenants WHERE id=?", (tenant_id,)).fetchone()
+        if not t or not service_enabled(t):
             return False
         c.execute("UPDATE tenants SET portal_token_hash=?,portal_token_expires_at=? WHERE id=?", (digest_token(token), (now()+timedelta(hours=24)).isoformat(), tenant_id))
         email = t["email"]
@@ -260,6 +275,7 @@ def page(name, request, **context):
     return templates.TemplateResponse(request, name, {
         "request":request, "site":SITE, "market_options":markets.country_options(),
         "analytics_enabled":request.cookies.get('va_analytics_consent')=='yes',
+        "posthog_tracking_ready":(posthog_analytics.configured() and request.cookies.get("va_analytics_consent")=="yes"),
         "show_analytics_prompt":request.cookies.get('va_analytics_preference') not in ('yes','no'),
         "demo_only":os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true",
         "agent_roles":agents.roles(), "social_profiles":social.configured_profiles(),
@@ -282,8 +298,7 @@ async def public_subscription_page(request: Request):
         and os.getenv("BILLING_CHECKOUT_ENABLED", "false").lower() == "true"
         and os.getenv("NEXUS_PUBLIC_DEMO_ONLY", "false").lower() != "true"
         and all(os.getenv(k, "false").lower() == "true" for k in needed)
-        and smtp_configured()
-        and SITE.startswith("https://")
+        and payment_ready()
     )
     return page("subscription.html", request, paypal_live_button_ready=live_button_ready)
 
@@ -308,6 +323,33 @@ def tracked_landing(request,template,**context):
     response.set_cookie('va_vid',visitor,max_age=60*60*24*30,httponly=True,secure=secure,samesite='lax')
     response.set_cookie('va_home_variant',variant,max_age=60*60*24*30,httponly=True,secure=secure,samesite='lax')
     return response
+
+@app.post("/analytics/track", status_code=204)
+async def optin_posthog_event(request: Request):
+    """Forward only consented, whitelisted page categories, never PII or URLs."""
+    from fastapi.responses import Response
+    if not posthog_analytics.configured():
+        return Response(status_code=204)
+    if request.cookies.get("va_analytics_consent") != "yes":
+        return Response(status_code=204)
+    visitor = request.cookies.get("va_vid", "")
+    if not growth.visitor_ok(visitor):
+        return Response(status_code=204)
+    throttle(request, "posthog-pageview", 40)
+    try:
+        raw = bytearray()
+        async for chunk in request.stream():
+            raw.extend(chunk)
+            if len(raw) > 1024:
+                raise HTTPException(413, "Analytics event too large")
+        body = json.loads(raw)
+    except (ValueError, UnicodeDecodeError, TypeError):
+        raise HTTPException(422, "Invalid analytics event")
+    if not isinstance(body, dict) or set(body) != {"page"} or not isinstance(body["page"], str) or body["page"] not in posthog_analytics.PUBLIC_PAGE_EVENTS:
+        raise HTTPException(422, "Unsupported analytics event")
+    await posthog_analytics.record_pageview(body["page"], visitor)
+    return Response(status_code=204)
+
 
 @app.post('/preferences/analytics')
 async def set_analytics_preference(request: Request, choice: str = Form(...)):
@@ -338,7 +380,7 @@ async def terms(request: Request):
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "paypal_mode": PP_MODE,
+    return {"status": "ok", "growth_director_enabled": growth_director.enabled(), "paypal_mode": PP_MODE,
             "subscription_plan": "professional", "subscription_usd": 300,
             "live_payment_enabled": PP_MODE=="live" and payment_ready() and not launch_readiness.flag("NEXUS_PUBLIC_DEMO_ONLY")}
 
@@ -360,18 +402,24 @@ async def audit(request: Request, email: str = Form(...), business: str = Form(.
     if goal not in autonomy.intelligence.ALLOWED_GOALS:
         raise HTTPException(422, "Invalid goal")
     with db() as c:
-        audit_id = uuid.uuid4().hex
-        c.execute("INSERT INTO audit_requests(id,email,website,business,consent,created_at,country_code) VALUES(?,?,?,?,?,?,?)", (audit_id, email, website, business, 1, iso(), country_code))
-        c.execute("INSERT INTO audit_context(audit_id,industry,goal,ai_optin) VALUES(?,?,?,?)",(audit_id,industry,goal,1 if ai_optin=="yes" else 0))
-        autonomy.enqueue(c, "prepare_audit", {"audit_id":audit_id}, f"audit-prep:{audit_id}")
-        if marketing_optin=='yes':
-            token=nurture.register(c,email)
-            if token:
-                autonomy.enqueue(c,'send_optin_confirmation',{'email':email,'token':token},f'confirm-optin:{email}')
-        visitor = request.cookies.get("va_vid")
-        variant = request.cookies.get("va_home_variant")
-        if request.cookies.get("va_analytics_consent")=="yes" and growth.visitor_ok(visitor) and variant in ("A", "B"):
-            growth.add_event(c, "audit_requested", visitor, variant=variant, experiment=growth.EXPERIMENT, require_impression=True)
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            audit_id = uuid.uuid4().hex
+            c.execute("INSERT INTO audit_requests(id,email,website,business,consent,created_at,country_code) VALUES(?,?,?,?,?,?,?)", (audit_id, email, website, business, 1, iso(), country_code))
+            c.execute("INSERT INTO audit_context(audit_id,industry,goal,ai_optin) VALUES(?,?,?,?)",(audit_id,industry,goal,1 if ai_optin=="yes" else 0))
+            autonomy.enqueue(c, "prepare_audit", {"audit_id":audit_id}, f"audit-prep:{audit_id}")
+            if marketing_optin=='yes':
+                token=nurture.register(c,email)
+                if token:
+                    autonomy.enqueue(c,'send_optin_confirmation',{'email':email,'token':token},f'confirm-optin:{email}')
+            visitor = request.cookies.get("va_vid")
+            variant = request.cookies.get("va_home_variant")
+            if request.cookies.get("va_analytics_consent")=="yes" and growth.visitor_ok(visitor) and variant in ("A", "B"):
+                growth.add_event(c, "audit_requested", visitor, variant=variant, experiment=growth.EXPERIMENT, require_impression=True)
+            c.execute("COMMIT")
+        except Exception:
+            c.execute("ROLLBACK")
+            raise
     # No external URL fetch or invented website inspection. The private worker
     # processes a factual preliminary checklist after safe launch gates are set.
     return page("message.html", request, title="Request received", message="Thank you. Your review request is recorded. A preliminary checklist can be emailed after automated delivery is activated. No website inspection or guaranteed result is claimed.")
@@ -390,6 +438,7 @@ def payment_ready():
         or (PP_MODE == "sandbox" and configured_plan != PRO_PLAN_ID))
     durable_db = os.getenv("DATABASE_BACKUP_VERIFIED", "false").lower() == "true"
     return (explicitly_enabled and legal_gate and all(os.getenv(k) for k in keys)
+            and os.getenv("NEXUS_PUBLIC_DEMO_ONLY", "false").lower() != "true"
             and plan_matches_environment and durable_db and smtp_configured()
             and SITE.startswith("https://") and PP_MODE in ("sandbox", "live"))
 
@@ -784,10 +833,45 @@ async def pause(request: Request, token: str = Form(...), paused: str = Form("1"
         c.execute("UPDATE tenants SET paused=? WHERE id=?", (1 if paused == "1" else 0, t["id"]))
     return RedirectResponse(f"/portal?token={quote(token)}", status_code=303)
 
+def public_marketing_origin():
+    # Only VAYRAI-owned domains are permitted to prevent Host-header poisoning.
+    from urllib.parse import urlsplit
+    candidate=os.getenv("PUBLIC_SITE_URL","").strip()
+    try:
+        parsed=urlsplit(candidate)
+        if parsed.scheme=="https" and parsed.hostname in {"vayrai.com","www.vayrai.com","vayrai-preview.onrender.com"} and not parsed.username and not parsed.password and parsed.port in (None,443) and not parsed.path.strip("/") and not parsed.query and not parsed.fragment:
+            return candidate.rstrip("/")
+    except ValueError:
+        pass
+    return "https://vayrai-preview.onrender.com"
+
+
 @app.get("/robots.txt")
 async def robots():
     from fastapi.responses import PlainTextResponse
-    return PlainTextResponse("User-agent: *\nDisallow: /portal\nDisallow: /lead/\nDisallow: /internal/\nDisallow: /paypal/\nDisallow: /optin/\n")
+    base=public_marketing_origin()
+    return PlainTextResponse("User-agent: *\\nDisallow: /portal\\nDisallow: /lead/\\nDisallow: /internal/\\nDisallow: /paypal/\\nDisallow: /optin/\\nSitemap: "+base+"/sitemap.xml\\n")
+
+
+@app.get("/sitemap.xml")
+async def sitemap():
+    from fastapi.responses import Response
+    from xml.sax.saxutils import escape as xml_escape
+    base=public_marketing_origin()
+    # Publish only useful public destination pages, not tenant/ops/private routes,
+    # unreviewed repetitive AI drafts, or incomplete legal policy templates.
+    paths=("/","/assessment","/subscription","/workforce",
+           "/growth-director","/growth-director/insights","/guides/business-automation")
+    body='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+    body+="".join("<url><loc>"+xml_escape(base+path)+"</loc></url>" for path in paths)
+    body+="</urlset>"
+    return Response(body,media_type="application/xml",headers={"Cache-Control":"public, max-age=3600"})
+
+
+@app.get("/guides/business-automation",response_class=HTMLResponse)
+async def marketing_automation_guide(request:Request):
+    return page("guide_business_automation.html",request)
+
 
 
 def require_growth_access(request: Request):
@@ -1443,6 +1527,59 @@ async def public_ai_generate(request:Request):
     except (httpx.HTTPError,ValueError,RuntimeError,TimeoutError,KeyError,TypeError,IndexError,AttributeError):
         result=None;error="Sample temporarily unavailable. Use the local workforce example instead."
     return page("public_ai.html",request,ready=public_ai.ready(),tasks=public_ai.TASKS,status=public_ai.status(),result=result,error=error,selected=task)
+
+
+@app.get("/growth-director",response_class=HTMLResponse)
+async def public_growth_director(request:Request):
+    with db() as conn:
+        result=growth_director.snapshot(conn)
+        distribution=growth_director.distribution_status(conn)
+    return page("growth_director.html",request,director=result,roles=growth_director.ROLES,distribution=distribution)
+
+
+@app.get("/growth-director/insights", response_class=HTMLResponse)
+async def growth_director_insights(request:Request):
+    with db() as conn:
+        articles=growth_director.site_articles(conn)
+        distribution=growth_director.distribution_status(conn)
+    return page("growth_director_insights.html",request,articles=articles,distribution=distribution)
+
+
+@app.get("/growth-director/insights/{day}", response_class=HTMLResponse)
+async def growth_director_article(day:str,request:Request):
+    if not re.fullmatch(r"20[0-9]{2}-[0-9]{2}-[0-9]{2}",day):
+        raise HTTPException(404,"Article not found")
+    with db() as conn:
+        article=next((a for a in growth_director.site_articles(conn) if a["day"]==day),None)
+    if not article:
+        raise HTTPException(404,"Article not available")
+    # User-initiated share URLs, not API posting. The destination service
+    # requires the actual account holder to sign in and confirm each share.
+    from urllib.parse import quote as encode_url
+    own_url=(os.getenv("PUBLIC_SITE_URL","").rstrip("/") or SITE)+article["link"]
+    article_share={
+        "linkedin":"https://www.linkedin.com/sharing/share-offsite/?url="+encode_url(own_url,safe=""),
+        "facebook":"https://www.facebook.com/sharer/sharer.php?u="+encode_url(own_url,safe=""),
+        "x":"https://twitter.com/intent/tweet?url="+encode_url(own_url,safe="")+"&text="+encode_url(article["headline"],safe=""),
+    }
+    return page("growth_director_article.html",request,article=article,article_share=article_share)
+
+
+@app.get("/api/growth-director/distribution")
+async def growth_director_distribution_status():
+    with db() as conn:
+        return growth_director.distribution_status(conn)
+
+
+@app.get("/api/growth-director")
+async def public_growth_director_status():
+    with db() as conn:
+        result=growth_director.snapshot(conn)
+    return {"engine":"VAYRAI Growth Director",
+            "status":"draft_cycle_active" if result["enabled"] and result["run_day"] else "not_running",
+            "run_day":result["run_day"],"mode":"draft_only","outbound_actions":0,
+            "agents":len(growth_director.ROLES),"drafts":len(result["drafts"]),
+            "verified_metrics_available":bool(result["metrics"])}
 
 
 @app.get("/growth-scorecard",response_class=HTMLResponse)

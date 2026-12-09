@@ -6,3 +6,4 @@ python-multipart>=0.0.12,<1
 email-validator>=2.2,<3
 pytest>=8,<10
 cryptography>=44,<48
+psycopg[binary]==3.3.4
