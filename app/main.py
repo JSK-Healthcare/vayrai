@@ -335,10 +335,15 @@ async def optin_posthog_event(request: Request):
         return Response(status_code=204)
     throttle(request, "posthog-pageview", 40)
     try:
-        body = await request.json()
+        raw = bytearray()
+        async for chunk in request.stream():
+            raw.extend(chunk)
+            if len(raw) > 1024:
+                raise HTTPException(413, "Analytics event too large")
+        body = json.loads(raw)
     except (ValueError, UnicodeDecodeError, TypeError):
         raise HTTPException(422, "Invalid analytics event")
-    if not isinstance(body, dict) or set(body) != {"page"} or body["page"] not in posthog_analytics.PUBLIC_PAGE_EVENTS:
+    if not isinstance(body, dict) or set(body) != {"page"} or not isinstance(body["page"], str) or body["page"] not in posthog_analytics.PUBLIC_PAGE_EVENTS:
         raise HTTPException(422, "Unsupported analytics event")
     await posthog_analytics.record_pageview(body["page"], visitor)
     return Response(status_code=204)
@@ -395,18 +400,24 @@ async def audit(request: Request, email: str = Form(...), business: str = Form(.
     if goal not in autonomy.intelligence.ALLOWED_GOALS:
         raise HTTPException(422, "Invalid goal")
     with db() as c:
-        audit_id = uuid.uuid4().hex
-        c.execute("INSERT INTO audit_requests(id,email,website,business,consent,created_at,country_code) VALUES(?,?,?,?,?,?,?)", (audit_id, email, website, business, 1, iso(), country_code))
-        c.execute("INSERT INTO audit_context(audit_id,industry,goal,ai_optin) VALUES(?,?,?,?)",(audit_id,industry,goal,1 if ai_optin=="yes" else 0))
-        autonomy.enqueue(c, "prepare_audit", {"audit_id":audit_id}, f"audit-prep:{audit_id}")
-        if marketing_optin=='yes':
-            token=nurture.register(c,email)
-            if token:
-                autonomy.enqueue(c,'send_optin_confirmation',{'email':email,'token':token},f'confirm-optin:{email}')
-        visitor = request.cookies.get("va_vid")
-        variant = request.cookies.get("va_home_variant")
-        if request.cookies.get("va_analytics_consent")=="yes" and growth.visitor_ok(visitor) and variant in ("A", "B"):
-            growth.add_event(c, "audit_requested", visitor, variant=variant, experiment=growth.EXPERIMENT, require_impression=True)
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            audit_id = uuid.uuid4().hex
+            c.execute("INSERT INTO audit_requests(id,email,website,business,consent,created_at,country_code) VALUES(?,?,?,?,?,?,?)", (audit_id, email, website, business, 1, iso(), country_code))
+            c.execute("INSERT INTO audit_context(audit_id,industry,goal,ai_optin) VALUES(?,?,?,?)",(audit_id,industry,goal,1 if ai_optin=="yes" else 0))
+            autonomy.enqueue(c, "prepare_audit", {"audit_id":audit_id}, f"audit-prep:{audit_id}")
+            if marketing_optin=='yes':
+                token=nurture.register(c,email)
+                if token:
+                    autonomy.enqueue(c,'send_optin_confirmation',{'email':email,'token':token},f'confirm-optin:{email}')
+            visitor = request.cookies.get("va_vid")
+            variant = request.cookies.get("va_home_variant")
+            if request.cookies.get("va_analytics_consent")=="yes" and growth.visitor_ok(visitor) and variant in ("A", "B"):
+                growth.add_event(c, "audit_requested", visitor, variant=variant, experiment=growth.EXPERIMENT, require_impression=True)
+            c.execute("COMMIT")
+        except Exception:
+            c.execute("ROLLBACK")
+            raise
     # No external URL fetch or invented website inspection. The private worker
     # processes a factual preliminary checklist after safe launch gates are set.
     return page("message.html", request, title="Request received", message="Thank you. Your review request is recorded. A preliminary checklist can be emailed after automated delivery is activated. No website inspection or guaranteed result is claimed.")
