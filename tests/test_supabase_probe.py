@@ -47,3 +47,17 @@ def test_safe_failure_classification(monkeypatch):
     ]:
         monkeypatch.setattr(psycopg, "connect", MagicMock(side_effect=RuntimeError(error)))
         assert supabase_probe.check() == expected
+
+
+def test_project_ca_retains_hostname_verification(monkeypatch, tmp_path):
+    ca = tmp_path / "supabase-ca.crt"
+    ca.write_text("test fixture only")
+    monkeypatch.setattr(supabase_probe, "SUPABASE_CA", ca)
+    monkeypatch.setenv("SUPABASE_DATABASE_URL", URI + "?sslmode=disable")
+    connect = MagicMock()
+    conn = connect.return_value.__enter__.return_value
+    conn.execute.return_value.fetchall.return_value = [(t, True) for t in supabase_probe.TABLES]
+    monkeypatch.setattr(psycopg, "connect", connect)
+    assert supabase_probe.check() == "connected_private_schema_verified"
+    assert connect.call_args.kwargs["sslrootcert"] == str(ca)
+    assert connect.call_args.kwargs["sslmode"] == "verify-full"
