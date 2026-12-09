@@ -2,6 +2,7 @@
 import logging
 import os
 import re
+from pathlib import Path
 
 LOG = logging.getLogger("uvicorn.error")
 TABLES = frozenset(("tenants", "audit_requests", "leads", "webhook_events",
@@ -33,9 +34,11 @@ def check():
                 or not password or password == "[YOUR-PASSWORD]"):
             return "invalid_session_pooler_configuration"
         # Explicit parameters prevent URI options from weakening TLS or changing the host.
+        ca_path = Path("/etc/secrets/supabase-ca.crt")
+        trust_root = str(ca_path) if ca_path.is_file() else "system"
         phase = "connection"
         with psycopg.connect(host=host, port=5432, dbname="postgres", user=user,
-                             password=password, sslmode="verify-full", sslrootcert="system",
+                             password=password, sslmode="verify-full", sslrootcert=trust_root,
                              connect_timeout=5, application_name="vayrai-staging-probe",
                              prepare_threshold=None) as conn:
             phase = "query"
