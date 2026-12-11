@@ -68,8 +68,10 @@ async def initial_setup():
         try:
             await asyncio.to_thread(sandbox_ledger.snapshot)
             print("VAYRAI durable sandbox ledger connected",flush=True)
+        except sandbox_ledger.LedgerConnectionError as exc:
+            print("VAYRAI durable sandbox ledger unavailable; reason="+str(exc)+"; no in-memory fallback",flush=True)
         except Exception:
-            print("VAYRAI durable sandbox ledger unavailable; no in-memory fallback",flush=True)
+            print("VAYRAI durable sandbox ledger unavailable; reason=snapshot_failed; no in-memory fallback",flush=True)
 
 # Intentionally ephemeral, no real subscriber data or access activation.
 records={}
