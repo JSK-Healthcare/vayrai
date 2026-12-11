@@ -33,9 +33,9 @@ def restricted_params():
     return json.loads(Fernet(os.environ["NEXUS_MEMORY_KEY"].encode("ascii")).decrypt(path.read_bytes()))
 
 def open_connection(p,restricted=False):
-    if (not re.fullmatch(r"aws-[a-z0-9-]+\\.pooler\\.supabase\\.com",p.get("host",""))
+    if (not re.fullmatch(r"aws-[a-z0-9-]+\.pooler\.supabase\.com",p.get("host",""))
         or p.get("port")!="5432" or p.get("dbname")!="postgres"
-        or not re.fullmatch(r"[A-Za-z0-9_]+\\."+PROJECT,p.get("user",""))
+        or not re.fullmatch(r"[A-Za-z0-9_]+\."+PROJECT,p.get("user",""))
         or not p.get("password")):
         raise ValueError("unexpected project/session pooler")
     if restricted and p["user"]!=RUNTIME_ROLE+"."+PROJECT:
