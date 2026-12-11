@@ -57,6 +57,16 @@ async def lifespan(_app):
                 child.kill()
                 await child.wait()
                 print("VAYRAI_PRODUCTION_BILLING_REHEARSAL timeout",flush=True)
+        if os.getenv("PRODUCTION_PG_SNAPSHOT_ENABLED","false")=="true":
+            import sys
+            child=await asyncio.create_subprocess_exec(sys.executable,"-m","scripts.postgres_pilot_snapshot")
+            try:
+                await asyncio.wait_for(child.wait(),timeout=75)
+                print("VAYRAI_PG_SNAPSHOT exit_code="+str(child.returncode),flush=True)
+            except asyncio.TimeoutError:
+                child.kill()
+                await child.wait()
+                print("VAYRAI_PG_SNAPSHOT timeout",flush=True)
         async def pilot_loop():
             while True:
                 await asyncio.sleep(3600)
