@@ -82,6 +82,11 @@ def translate(sql,params=()):
         raise ValueError("Schema and SQLite maintenance SQL must use explicit migrations")
     if re.match(r"(?is)^INSERT\s+OR\s+IGNORE\s+INTO\b",s):
         s=re.sub(r"(?is)^INSERT\s+OR\s+IGNORE\s+INTO\b","INSERT INTO",s,count=1)+" ON CONFLICT DO NOTHING"
+    # PostgreSQL requires qualification when both target and excluded have
+    # the incremented column. These are the three audited legacy upserts.
+    for table,column in (("counters","count"),("model_attempts","attempts"),("agent_incidents","occurrences")):
+        if re.match(r"(?is)^INSERT\s+INTO\s+"+table+r"\b",s) and re.search(r"(?is)\bON\s+CONFLICT\b",s):
+            s=re.sub(r"\b"+column+r"\s*=\s*"+column+r"\s*\+\s*1\b",column+"="+table+"."+column+"+1",s)
     # Preserve literal percent signs for psycopg's parameter parser.
     if params:
         s=s.replace("%","%%")
