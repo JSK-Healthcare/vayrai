@@ -75,15 +75,16 @@ async def lifespan(_app):
                         growth_director.cycle(conn)
                 except (sqlite3.Error,RuntimeError,ValueError):
                     print("VAYRAI_POSTGRES_PILOT growth_cycle_failed",flush=True)
-        task=asyncio.create_task(pilot_loop())
+        tasks=[asyncio.create_task(pilot_loop())]
+        if os.getenv("COMMERCIAL_PREFLIGHT_ENABLED","false")=="true":
+            from . import commercial_preflight
+            tasks.append(asyncio.create_task(commercial_preflight.run(SITE,paypal_plan_contract_valid)))
         try:
             yield
         finally:
-            task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks,return_exceptions=True)
         return
     if growth_director.enabled():
         with db() as conn:
