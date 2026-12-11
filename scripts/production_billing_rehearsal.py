@@ -45,9 +45,59 @@ async def run():
         prefix=uuid.uuid4().hex
         a,b=prefix+"a",prefix+"b"
         sa,sb="I-"+a,"I-"+b
-        for ident,sub in ((a,sa),(b,sb)):
-            c.execute("INSERT INTO tenants(id,email,business,plan,status,created_at,subscription_id,country_code) VALUES(?,?,?,?,?,?,?,?)",
-                (ident,ident+"@example.invalid","Synthetic test","professional","pending",main.iso(),sub,"US"))
+        # Exercise actual signup handler, in the same isolated transaction.
+        # Mock only external PayPal requests; no real subscription is created.
+        import httpx
+        from unittest.mock import patch
+        from starlette.requests import Request as SignupRequest
+        from fastapi.responses import HTMLResponse
+        original_payment_ready=main.payment_ready
+        original_page=main.page
+        async def fake_token():
+            return "synthetic-token"
+        calls=[]
+        expected_plan=main.PRO_PLAN_ID
+        valid_plan={"status":"ACTIVE","billing_cycles":[{"tenure_type":"REGULAR",
+            "total_cycles":0,"frequency":{"interval_unit":"MONTH","interval_count":1},
+            "pricing_scheme":{"fixed_price":{"currency_code":"USD","value":"300"}}}],
+            "payment_preferences":{"setup_fee":{"value":"0"}},
+            "taxes":{"percentage":"0"}}
+        def transport(req):
+            calls.append(req.method)
+            if req.method=="GET" and req.url.path=="/v1/billing/plans/"+expected_plan:
+                return httpx.Response(200,json=valid_plan)
+            if req.method=="POST" and req.url.path=="/v1/billing/subscriptions":
+                payload=json.loads(req.content)
+                if payload["plan_id"]!=expected_plan or not payload.get("custom_id") or req.headers.get("PayPal-Request-Id")!=payload["custom_id"]:
+                    raise RuntimeError("Bad checkout payload")
+                return httpx.Response(201,json={"id":sa,"links":[{"rel":"approve","href":"https://www.paypal.com/webapps/billing/subscriptions?ba_token="+sa}]})
+            raise RuntimeError("Unexpected provider request")
+        real_client=httpx.AsyncClient
+        def fixture_client(*args,**kwargs):
+            return real_client(transport=httpx.MockTransport(transport))
+        req=SignupRequest({"type":"http","method":"POST","path":"/subscribe","headers":[],"client":("127.0.0.1",12345)})
+        main.payment_ready=lambda:True
+        main.page=lambda *args,**kwargs:HTMLResponse("fixture")
+        with patch.object(main,"paypal_token",fake_token), patch.object(main.httpx,"AsyncClient",fixture_client), patch.dict(os.environ,{"ENABLED_PAID_MARKETS":"US","PAYPAL_PLAN_PRO":expected_plan}):
+            try:
+                await main.subscribe(req,email="synthetic@example.invalid",business="Synthetic test",consent="")
+            except HTTPException as exc:
+                require(exc.status_code==400 and not calls,"Checkout requires explicit consent")
+            else:
+                raise RuntimeError("Consent bypass")
+            response=await main.subscribe(req,email="synthetic@example.invalid",business="Synthetic test",consent="yes",country_code="ZA")
+            require(response.status_code==200 and not calls,"Unapproved country does not create subscription")
+            response=await main.subscribe(req,email="synthetic@example.invalid",business="Synthetic test",consent="yes",country_code="US")
+            require(response.status_code==303 and calls==["GET","POST"],"Checkout validates plan and creates provider subscription fixture")
+        main.payment_ready=original_payment_ready
+        main.page=original_page
+        row=c.execute("SELECT id,status FROM tenants WHERE subscription_id=?",(sa,)).fetchone()
+        require(row is not None and row["status"]=="pending","Checkout stores pending subscription before payment")
+        a=row["id"]
+        # Use synthetic account address for the existing onboarding assertions.
+        c.execute("UPDATE tenants SET email=? WHERE id=?",(a+"@example.invalid",a))
+        c.execute("INSERT INTO tenants(id,email,business,plan,status,created_at,subscription_id,country_code) VALUES(?,?,?,?,?,?,?,?)",
+            (b,b+"@example.invalid","Synthetic test","professional","pending",main.iso(),sb,"US"))
         def tenant(ident):
             return c.execute("SELECT * FROM tenants WHERE id=?",(ident,)).fetchone()
         async def deliver(kind,resource,eid):
