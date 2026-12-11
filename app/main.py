@@ -38,6 +38,31 @@ async def lifespan(_app):
     if database_backend() == "postgres_stage":
         yield
         return
+    if database_backend() == "postgres_pilot":
+        # This phase permits only internal, deterministic growth drafts.
+        # No automatic customer workflow, provider generation, or outbound messaging.
+        with db() as conn:
+            result=growth_director.cycle(conn)
+            if result.get("active"):
+                print("VAYRAI_POSTGRES_PILOT growth_cycle_ready=true external_actions=0",flush=True)
+        async def pilot_loop():
+            while True:
+                await asyncio.sleep(3600)
+                try:
+                    with db() as conn:
+                        growth_director.cycle(conn)
+                except (sqlite3.Error,RuntimeError,ValueError):
+                    print("VAYRAI_POSTGRES_PILOT growth_cycle_failed",flush=True)
+        task=asyncio.create_task(pilot_loop())
+        try:
+            yield
+        finally:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+        return
     if growth_director.enabled():
         with db() as conn:
             growth_director.cycle(conn)
@@ -73,6 +98,13 @@ app.mount('/static',StaticFiles(directory=str(BASE/'static')),name='static')
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
+    if database_backend()=="postgres_pilot" and request.method not in ("GET","HEAD"):
+        permitted=(request.method=="POST" and (
+            (request.url.path=="/internal/production/probe" and production_probe.authorized(request.headers.get("x-vayrai-autonomy-key","")))
+            or (request.url.path=="/intelligence/live" and ai_lab.ready())
+            or (request.url.path=="/intelligence/try" and public_ai.ready())))
+        if not permitted:
+            return JSONResponse({"detail":"Controlled PostgreSQL pilot: customer actions disabled"},status_code=403)
     if database_backend() == "postgres_stage" and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/health","/subscription","/privacy","/terms","/growth-director","/growth-director/insights","/api/growth-director","/api/growth-director/distribution") and not request.url.path.startswith("/static/")):
         return JSONResponse({"detail":"Read-only PostgreSQL staging rehearsal"},status_code=403)
     if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/internal/production/probe" and production_probe.authorized(request.headers.get("x-vayrai-autonomy-key",""))) or (request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/subscription","/growth-scorecard","/growth-director","/growth-director/insights","/api/growth-director","/api/growth-director/distribution","/sitemap.xml","/guides/business-automation","/value","/social","/operations","/research","/test-centre","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/subscription","/robots.txt") and not request.url.path.startswith(("/static/","/growth-director/insights/"))):
@@ -133,14 +165,29 @@ def database_backend():
         and os.getenv("AUTONOMY_KILL_SWITCH")=="true"
         and os.getenv("POSTHOG_ENABLED","false")=="false"):
         return mode
+    if (mode=="postgres_pilot" and os.getenv("APP_ENV")=="production"
+        and os.getenv("NEXUS_PUBLIC_DEMO_ONLY")=="true"
+        and os.getenv("BILLING_CHECKOUT_ENABLED")=="false"
+        and os.getenv("AUTONOMY_ENABLED")=="false"
+        and os.getenv("AUTONOMY_KILL_SWITCH")=="true"
+        and all(os.getenv(k,"false")=="false" for k in (
+            "PAYPAL_LIVE_BUTTON_ENABLED","POSTHOG_ENABLED","WORKFORCE_ENABLED",
+            "WORKFORCE_BRAND_ENABLED","WORKFORCE_BRAND_AUTOSCHEDULE",
+            "GROWTH_RECURRING_DRAFTS_ENABLED","GROWTH_DIRECTOR_SITE_PUBLISH_ENABLED",
+            "GROWTH_AUTO_OPTIMIZE","CONTENT_AUTOPUBLISH_ENABLED","SOCIAL_PUBLISH_ENABLED",
+            "AUDIT_EMAIL_ENABLED","NURTURE_EMAIL_ENABLED","CLIENT_LEAD_DELIVERY_ENABLED",
+            "OPTIN_CONFIRMATION_ENABLED","PORTAL_ACCESS_REQUESTS_ENABLED"))):
+        return mode
     raise RuntimeError("Unsupported or unsafe database backend configuration")
 
 @contextmanager
 def db():
-    if database_backend()=="postgres_stage":
+    mode=database_backend()
+    if mode in ("postgres_stage","postgres_pilot"):
         from .postgres_stage import staging_db
         with staging_db() as conn:
-            conn.raw.execute("SET default_transaction_read_only TO on")
+            if mode=="postgres_stage":
+                conn.raw.execute("SET default_transaction_read_only TO on")
             yield conn
         return
     conn = sqlite3.connect(DATABASE, timeout=15, isolation_level=None)
@@ -153,10 +200,17 @@ def db():
         conn.close()
 
 def init_db():
-    if database_backend()=="postgres_stage":
+    if database_backend() in ("postgres_stage","postgres_pilot"):
         with db() as c:
             if c.execute("SELECT COUNT(*) FROM content_library").fetchone()[0]<1:
                 raise RuntimeError("PostgreSQL staging data not loaded")
+            if database_backend()=="postgres_pilot":
+                # Do not create or alter schemas automatically. The reviewed
+                # 44-table migration has already been applied.
+                if c.execute("SELECT COUNT(*) FROM growth_experiments").fetchone()[0]<1:
+                    raise RuntimeError("PostgreSQL growth state missing")
+                if c.execute("SELECT COUNT(*) FROM ops_state WHERE name='emergency_stop'").fetchone()[0]!=1:
+                    raise RuntimeError("PostgreSQL operations state missing")
         return
     Path(DATABASE).parent.mkdir(parents=True, exist_ok=True)
     with db() as c:
@@ -337,7 +391,7 @@ async def legacy_plans(request: Request):
 
 def tracked_landing(request,template,**context):
     # International privacy default: no measurement cookies or A/B event until opt-in.
-    if database_backend()=="postgres_stage" or request.cookies.get('va_analytics_consent') != 'yes':
+    if database_backend() in ("postgres_stage","postgres_pilot") or request.cookies.get('va_analytics_consent') != 'yes':
         return page(template,request,variant='A',**context)
     visitor=request.cookies.get('va_vid')
     if not growth.visitor_ok(visitor):
@@ -455,6 +509,8 @@ async def audit(request: Request, email: str = Form(...), business: str = Form(.
 
 
 def payment_ready():
+    if database_backend() in ("postgres_stage","postgres_pilot"):
+        return False
     keys = ("PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET", "PAYPAL_WEBHOOK_ID", "PAYPAL_PLAN_PRO")
     explicitly_enabled = os.getenv("BILLING_CHECKOUT_ENABLED", "false").lower() == "true"
     live_approvals = ("LEGAL_APPROVED","PRIVACY_TERMS_APPROVED","PAYPAL_WEBHOOK_TESTED",
