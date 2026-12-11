@@ -34,6 +34,7 @@ def connect():
         role, has_runtime = c.execute("SELECT current_user, has_schema_privilege(current_user,'vayrai_runtime_stage','USAGE')").fetchone()
         if role != ROLE or has_runtime:
             raise ValueError("Unexpected database privileges")
+        c.commit()
         return c
     except Exception:
         c.close()
