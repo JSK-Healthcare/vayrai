@@ -80,14 +80,14 @@ async def run():
         main.page=lambda *args,**kwargs:HTMLResponse("fixture")
         with patch.object(main,"paypal_token",fake_token), patch.object(main.httpx,"AsyncClient",fixture_client), patch.dict(os.environ,{"ENABLED_PAID_MARKETS":"US","PAYPAL_PLAN_PRO":expected_plan}):
             try:
-                await main.subscribe(req,email="synthetic@example.invalid",business="Synthetic test",consent="")
+                await main.subscribe(req,email="synthetic@example.invalid",business="Synthetic test",plan="professional",website_field="",consent="",country_code="US")
             except HTTPException as exc:
                 require(exc.status_code==400 and not calls,"Checkout requires explicit consent")
             else:
                 raise RuntimeError("Consent bypass")
-            response=await main.subscribe(req,email="synthetic@example.invalid",business="Synthetic test",consent="yes",country_code="ZA")
+            response=await main.subscribe(req,email="synthetic@example.invalid",business="Synthetic test",plan="professional",website_field="",consent="yes",country_code="ZA")
             require(response.status_code==200 and not calls,"Unapproved country does not create subscription")
-            response=await main.subscribe(req,email="synthetic@example.invalid",business="Synthetic test",consent="yes",country_code="US")
+            response=await main.subscribe(req,email="synthetic@example.invalid",business="Synthetic test",plan="professional",website_field="",consent="yes",country_code="US")
             require(response.status_code==303 and calls==["GET","POST"],"Checkout validates plan and creates provider subscription fixture")
         main.payment_ready=original_payment_ready
         main.page=original_page
