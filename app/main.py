@@ -45,6 +45,18 @@ async def lifespan(_app):
             result=growth_director.cycle(conn)
             if result.get("active"):
                 print("VAYRAI_POSTGRES_PILOT growth_cycle_ready=true external_actions=0",flush=True)
+        # One explicitly enabled, process-isolated synthetic billing rehearsal.
+        # The serving process never receives monkeypatched payment or email handlers.
+        if os.getenv("PRODUCTION_BILLING_REHEARSAL_ENABLED","false")=="true":
+            import sys
+            child=await asyncio.create_subprocess_exec(sys.executable,"-m","scripts.production_billing_rehearsal")
+            try:
+                await asyncio.wait_for(child.wait(),timeout=90)
+                print("VAYRAI_PRODUCTION_BILLING_REHEARSAL exit_code="+str(child.returncode),flush=True)
+            except asyncio.TimeoutError:
+                child.kill()
+                await child.wait()
+                print("VAYRAI_PRODUCTION_BILLING_REHEARSAL timeout",flush=True)
         async def pilot_loop():
             while True:
                 await asyncio.sleep(3600)
