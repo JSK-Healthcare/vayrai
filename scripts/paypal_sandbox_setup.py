@@ -4,7 +4,7 @@ No subscriptions or charges are created. Run only with sandbox credentials.
 """
 import os
 import json
-import base64
+import httpx
 import uuid
 from decimal import Decimal
 from urllib.request import Request, build_opener, HTTPRedirectHandler
@@ -22,9 +22,20 @@ def request(path,token=None,body=None,request_id=None,credentials=None):
     headers={"Accept":"application/json"}
     data=None
     if credentials:
-        headers["Authorization"]="Basic "+base64.b64encode(":".join(credentials).encode()).decode()
-        headers["Content-Type"]="application/x-www-form-urlencoded"
-        data=b"grant_type=client_credentials"
+        if path!="/v1/oauth2/token":
+            raise ValueError("Credentials permitted only for sandbox OAuth")
+        # Use standard Basic authentication and form encoding, equivalent to
+        # curl --user ... -d grant_type=client_credentials. No environment
+        # proxy or .netrc overrides and no redirects with credentials.
+        with httpx.Client(timeout=25,follow_redirects=False,trust_env=False) as client:
+            response=client.post(BASE+path,auth=httpx.BasicAuth(*credentials),
+                data={"grant_type":"client_credentials"},
+                headers={"Accept":"application/json","Accept-Language":"en_US"})
+        if response.status_code!=200:
+            print("VAYRAI sandbox OAuth endpoint HTTP "+str(response.status_code),flush=True)
+            raise HTTPError(BASE+path,response.status_code,"Sandbox OAuth rejected",None,None)
+        print("VAYRAI sandbox OAuth endpoint HTTP 200",flush=True)
+        return response.json()
     else:
         headers["Authorization"]="Bearer "+token
         if body is not None:
