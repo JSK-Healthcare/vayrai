@@ -17,32 +17,64 @@ TABLE_COUNT = 44
 # coarse serialization for the initial staging implementation; measure contention.
 LOCK_ID = 748112602611
 
+RUNTIME_ROLE="vayrai_runtime_app"
+def credential_path():
+    mount=Path(os.environ["VAYRAI_PERSISTENT_MOUNT"]).resolve()
+    if not mount.is_mount():
+        raise ValueError("Persistent mount unavailable")
+    return mount/"runtime-role-credential.fernet"
+
+def restricted_params():
+    from cryptography.fernet import Fernet
+    import json
+    path=credential_path()
+    if not path.is_file() or path.is_symlink() or path.stat().st_mode & 0o077:
+        raise ValueError("Private runtime credential unavailable")
+    return json.loads(Fernet(os.environ["NEXUS_MEMORY_KEY"].encode("ascii")).decrypt(path.read_bytes()))
+
+def open_connection(p,restricted=False):
+    if (not re.fullmatch(r"aws-[a-z0-9-]+\\.pooler\\.supabase\\.com",p.get("host",""))
+        or p.get("port")!="5432" or p.get("dbname")!="postgres"
+        or not re.fullmatch(r"[A-Za-z0-9_]+\\."+PROJECT,p.get("user",""))
+        or not p.get("password")):
+        raise ValueError("unexpected project/session pooler")
+    if restricted and p["user"]!=RUNTIME_ROLE+"."+PROJECT:
+        raise ValueError("restricted user required")
+    ca=Path("/etc/secrets/supabase-ca.crt")
+    if not ca.is_file():
+        raise ValueError("missing official CA")
+    conn=psycopg.connect(host=p["host"],port=5432,dbname="postgres",
+        user=p["user"],password=p["password"],sslmode="verify-full",
+        sslrootcert=str(ca),connect_timeout=8,autocommit=True,
+        prepare_threshold=None,application_name="vayrai-runtime-stage")
+    try:
+        conn.execute("SET search_path TO vayrai_runtime_stage, pg_catalog")
+        conn.execute("SET statement_timeout TO '15s'")
+        conn.execute("SET lock_timeout TO '10s'")
+        n=conn.execute("SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname='vayrai_runtime_stage'").fetchone()[0]
+        if n!=TABLE_COUNT:
+            raise ValueError("unexpected staging schema")
+        if restricted:
+            row=conn.execute("""SELECT current_user, rolsuper, rolcreaterole, rolcreatedb, rolbypassrls,
+                has_schema_privilege(current_user,'vayrai_runtime_stage','CREATE'),
+                has_schema_privilege(current_user,'vayrai_sandbox_billing','USAGE'),
+                has_schema_privilege(current_user,'vayrai_private','USAGE'),
+                has_table_privilege(current_user,'vayrai_runtime_stage.payment_receipts','UPDATE,DELETE'),
+                has_table_privilege(current_user,'vayrai_runtime_stage.webhook_events','UPDATE,DELETE')
+                FROM pg_roles WHERE rolname=current_user""").fetchone()
+            if not row or row[0]!=RUNTIME_ROLE or any(row[1:]):
+                raise ValueError("unexpected role privileges")
+            conn.execute("SELECT count(*) FROM tenants").fetchone()
+        return conn
+    except Exception:
+        conn.close()
+        raise
+
 def connect():
     try:
-        p = conninfo_to_dict(os.environ["SUPABASE_DATABASE_URL"].strip())
-        if (not re.fullmatch(r"aws-[a-z0-9-]+\.pooler\.supabase\.com",p.get("host",""))
-            or p.get("port")!="5432" or p.get("dbname")!="postgres"
-            or not re.fullmatch(r"[A-Za-z0-9_]+\."+PROJECT,p.get("user",""))
-            or not p.get("password")):
-            raise ValueError("unexpected project/session pooler")
-        ca = Path("/etc/secrets/supabase-ca.crt")
-        if not ca.is_file():
-            raise ValueError("missing official CA")
-        conn = psycopg.connect(host=p["host"],port=5432,dbname="postgres",
-            user=p["user"],password=p["password"],sslmode="verify-full",
-            sslrootcert=str(ca),connect_timeout=8,autocommit=True,
-            prepare_threshold=None,application_name="vayrai-runtime-stage")
-        try:
-            conn.execute("SET search_path TO vayrai_runtime_stage, pg_catalog")
-            conn.execute("SET statement_timeout TO '15s'")
-            conn.execute("SET lock_timeout TO '10s'")
-            n=conn.execute("SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname='vayrai_runtime_stage'").fetchone()[0]
-            if n!=TABLE_COUNT:
-                raise ValueError("unexpected staging schema")
-            return conn
-        except Exception:
-            conn.close()
-            raise
+        restricted=os.getenv("VAYRAI_RUNTIME_ROLE_REQUIRED","false")=="true"
+        p=restricted_params() if restricted else conninfo_to_dict(os.environ["SUPABASE_DATABASE_URL"].strip())
+        return open_connection(p,restricted=restricted)
     except Exception:
         raise RuntimeError("PostgreSQL staging connection or schema verification failed") from None
 
