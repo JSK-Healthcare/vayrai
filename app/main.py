@@ -173,7 +173,7 @@ def database_backend():
         and all(os.getenv(k,"false")=="false" for k in (
             "PAYPAL_LIVE_BUTTON_ENABLED","POSTHOG_ENABLED","WORKFORCE_ENABLED",
             "WORKFORCE_BRAND_ENABLED","WORKFORCE_BRAND_AUTOSCHEDULE",
-            "GROWTH_RECURRING_DRAFTS_ENABLED","GROWTH_DIRECTOR_SITE_PUBLISH_ENABLED",
+            "GROWTH_RECURRING_DRAFTS_ENABLED",
             "GROWTH_AUTO_OPTIMIZE","CONTENT_AUTOPUBLISH_ENABLED","SOCIAL_PUBLISH_ENABLED",
             "AUDIT_EMAIL_ENABLED","NURTURE_EMAIL_ENABLED","CLIENT_LEAD_DELIVERY_ENABLED",
             "OPTIN_CONFIRMATION_ENABLED","PORTAL_ACCESS_REQUESTS_ENABLED"))):
@@ -1802,4 +1802,15 @@ async def infrastructure_probe(request:Request):
     except (ValueError,OSError,sqlite3.Error):
         raise HTTPException(409,"Persistent infrastructure probe not ready") from None
     print("VAYRAI_INFRASTRUCTURE persistent_mount=true ticks="+str(result["ticks"])+" synthetic_backup_present=true external_actions=0",flush=True)
+    from . import brand_pilot
+    if brand_pilot.enabled():
+        try:
+            with db() as conn:
+                outcome=brand_pilot.tick(conn)
+            result["brand_workforce"]=outcome
+            if outcome.get("processed"):
+                print("VAYRAI_BRAND_PILOT completed_tasks="+str(outcome["completed_tasks"])+" state="+outcome["state"]+" external_actions=0",flush=True)
+        except Exception:
+            print("VAYRAI_BRAND_PILOT blocked_or_failed",flush=True)
+            result["brand_workforce"]={"enabled":False,"processed":False,"external_actions":0}
     return result
