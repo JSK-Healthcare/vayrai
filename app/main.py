@@ -107,6 +107,11 @@ async def lifespan(_app):
                 task.cancel()
             await asyncio.gather(*tasks,return_exceptions=True)
         return
+    if database_backend()=="postgres_commercial":
+        # Existing checkout gate stays closed if any required approval is absent.
+        # Do not run unrestricted AI/provider startup tasks in this initial release.
+        yield
+        return
     if growth_director.enabled():
         with db() as conn:
             growth_director.cycle(conn)
@@ -155,6 +160,16 @@ app.mount('/static',StaticFiles(directory=str(BASE/'static')),name='static')
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
+    if database_backend()=="postgres_commercial":
+        # Expose only reviewed billing, account, and bounded workforce writes.
+        # Signed webhooks stay available if new checkout is paused.
+        allowed_posts={"/subscribe","/paypal/webhook","/portal/access",
+                       "/portal/workforce/action","/internal/workforce/tick",
+                       "/portal/pause","/preferences/analytics"}
+        if request.method not in ("GET","HEAD") and not (request.method=="POST" and request.url.path in allowed_posts):
+            return JSONResponse({"detail":"This operation is not enabled for the initial commercial release"},status_code=403)
+        if request.url.path=="/subscribe" and not payment_ready():
+            return JSONResponse({"detail":"New subscriptions are paused"},status_code=503)
     if database_backend()=="postgres_pilot" and request.method not in ("GET","HEAD"):
         permitted=(request.method=="POST" and (
             (request.url.path=="/internal/production/probe" and production_probe.authorized(request.headers.get("x-vayrai-autonomy-key","")))
@@ -235,12 +250,24 @@ def database_backend():
             "AUDIT_EMAIL_ENABLED","NURTURE_EMAIL_ENABLED","CLIENT_LEAD_DELIVERY_ENABLED",
             "OPTIN_CONFIRMATION_ENABLED","PORTAL_ACCESS_REQUESTS_ENABLED"))):
         return mode
+    if (mode=="postgres_commercial" and os.getenv("APP_ENV")=="production"
+        and os.getenv("PAYPAL_MODE")=="live"
+        and os.getenv("VAYRAI_RUNTIME_ROLE_REQUIRED")=="true"
+        and os.getenv("NEXUS_PUBLIC_DEMO_ONLY")=="false"
+        and os.getenv("RUNTIME_ROLE_BOOTSTRAP_ENABLED","false")=="false"
+        and all(os.getenv(k,"false")=="false" for k in (
+            "POSTHOG_ENABLED","SOCIAL_PUBLISH_ENABLED","CONTENT_AUTOPUBLISH_ENABLED",
+            "AUDIT_EMAIL_ENABLED","NURTURE_EMAIL_ENABLED","CLIENT_LEAD_DELIVERY_ENABLED",
+            "OPTIN_CONFIRMATION_ENABLED","GROWTH_AUTO_OPTIMIZE","WORKFORCE_BRAND_AUTOSCHEDULE",
+            "GROWTH_RECURRING_DRAFTS_ENABLED","PRODUCTION_BILLING_REHEARSAL_ENABLED",
+            "PRODUCTION_PG_SNAPSHOT_ENABLED"))):
+        return mode
     raise RuntimeError("Unsupported or unsafe database backend configuration")
 
 @contextmanager
 def db():
     mode=database_backend()
-    if mode in ("postgres_stage","postgres_pilot"):
+    if mode in ("postgres_stage","postgres_pilot","postgres_commercial"):
         from .postgres_stage import staging_db
         with staging_db() as conn:
             if mode=="postgres_stage":
@@ -257,11 +284,11 @@ def db():
         conn.close()
 
 def init_db():
-    if database_backend() in ("postgres_stage","postgres_pilot"):
+    if database_backend() in ("postgres_stage","postgres_pilot","postgres_commercial"):
         with db() as c:
             if c.execute("SELECT COUNT(*) FROM content_library").fetchone()[0]<1:
                 raise RuntimeError("PostgreSQL staging data not loaded")
-            if database_backend()=="postgres_pilot":
+            if database_backend() in ("postgres_pilot","postgres_commercial"):
                 # Do not create or alter schemas automatically. The reviewed
                 # 44-table migration has already been applied.
                 if c.execute("SELECT COUNT(*) FROM growth_experiments").fetchone()[0]<1:
@@ -448,7 +475,7 @@ async def legacy_plans(request: Request):
 
 def tracked_landing(request,template,**context):
     # International privacy default: no measurement cookies or A/B event until opt-in.
-    if database_backend() in ("postgres_stage","postgres_pilot") or request.cookies.get('va_analytics_consent') != 'yes':
+    if database_backend() in ("postgres_stage","postgres_pilot","postgres_commercial") or request.cookies.get('va_analytics_consent') != 'yes':
         return page(template,request,variant='A',**context)
     visitor=request.cookies.get('va_vid')
     if not growth.visitor_ok(visitor):
@@ -566,7 +593,16 @@ async def audit(request: Request, email: str = Form(...), business: str = Form(.
 
 
 def payment_ready():
-    if database_backend() in ("postgres_stage","postgres_pilot"):
+    mode=database_backend()
+    if mode in ("postgres_stage","postgres_pilot"):
+        return False
+    if mode=="postgres_commercial" and not all(os.getenv(k,"false")=="true" for k in (
+        "VAYRAI_RUNTIME_ROLE_REQUIRED","COMMERCIAL_RELEASE_APPROVED","OFFSITE_RECOVERY_VERIFIED",
+        "PAYPAL_LIVE_BUTTON_ENABLED","PORTAL_ACCESS_REQUESTS_ENABLED","WORKFORCE_ENABLED",
+        "NEXUS_KNOWLEDGE_ENABLED","NEXUS_DURABLE_STORAGE_VERIFIED","CUSTOMER_WORKER_VERIFIED",
+        "SMTP_DELIVERY_VERIFIED","US_MARKET_COMPLIANCE_APPROVED")):
+        return False
+    if mode=="postgres_commercial" and (not markets.checkout_country_enabled("US") or not workforce.ready() or not autonomy.enabled()):
         return False
     keys = ("PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET", "PAYPAL_WEBHOOK_ID", "PAYPAL_PLAN_PRO")
     explicitly_enabled = os.getenv("BILLING_CHECKOUT_ENABLED", "false").lower() == "true"
@@ -764,6 +800,9 @@ async def paypal_webhook(request: Request):
         # Some subscription notifications contain custom_id; only bind if it matches a pending locally-created checkout.
         if t is None and tenant_id and kind.startswith("BILLING.SUBSCRIPTION."):
             t = c.execute("SELECT * FROM tenants WHERE id=? AND (subscription_id=? OR subscription_id IS NULL)", (tenant_id, sub_id)).fetchone()
+        if t is None and kind=="PAYMENT.SALE.COMPLETED":
+            c.execute("ROLLBACK")
+            raise HTTPException(503,"Payment awaiting subscription reconciliation")
         if t:
             if kind == "PAYMENT.SALE.COMPLETED":
                 # Only trust the matching subscription + matching currency and expected amount.
