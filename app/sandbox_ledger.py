@@ -2,7 +2,8 @@
 import os
 import re
 from decimal import Decimal, InvalidOperation
-from urllib.parse import urlsplit, unquote
+from pathlib import Path
+from psycopg.conninfo import conninfo_to_dict
 import psycopg
 
 SCHEMA = "vayrai_sandbox_billing"
@@ -16,29 +17,61 @@ ALLOWED = {"PAYMENT.SALE.COMPLETED", "PAYMENT.SALE.REFUNDED", "PAYMENT.SALE.REVE
 def enabled():
     return os.getenv("SANDBOX_LEDGER_REQUIRED") == "true"
 
+class LedgerConnectionError(RuntimeError):
+    pass
+
 def connect():
     if not enabled() or os.getenv("PAYPAL_MODE") != "sandbox":
-        raise ValueError("Sandbox ledger not enabled")
-    url = os.environ["SANDBOX_DATABASE_URL"]
-    u = urlsplit(url)
-    if (u.scheme not in ("postgresql", "postgres") or u.username != ROLE+"."+PROJECT
-            or not u.password or u.path != "/postgres" or u.port != 5432
-            or not re.fullmatch(r"aws-[0-9]+-us-east-2\.pooler\.supabase\.com", u.hostname or "")
-            or u.query or u.fragment):
-        raise ValueError("Sandbox role and project required")
-    c = psycopg.connect(host=u.hostname, port=5432, dbname="postgres",
-        user=unquote(u.username), password=unquote(u.password),
-        sslmode="verify-full", sslrootcert="/etc/secrets/sandbox-supabase-ca.crt",
-        connect_timeout=8, prepare_threshold=None, options="-c statement_timeout=10000")
+        raise LedgerConnectionError("mode_disabled")
     try:
+        p = conninfo_to_dict(os.environ["SANDBOX_DATABASE_URL"].strip())
+    except Exception:
+        raise LedgerConnectionError("uri_parse_failed") from None
+    if (p.get("user") != ROLE+"."+PROJECT or not p.get("password")
+            or p.get("dbname") != "postgres" or p.get("port") != "5432"
+            or not re.fullmatch(r"aws-[0-9]+-us-east-2\.pooler\.supabase\.com", p.get("host",""))):
+        raise LedgerConnectionError("uri_role_project_host_mismatch")
+    ca = Path("/etc/secrets/sandbox-supabase-ca.crt")
+    if not ca.is_file():
+        raise LedgerConnectionError("ca_file_missing")
+    try:
+        if "-----BEGIN CERTIFICATE-----" not in ca.read_text(encoding="ascii"):
+            raise ValueError()
+    except Exception:
+        raise LedgerConnectionError("ca_file_invalid") from None
+    try:
+        c = psycopg.connect(host=p["host"], port=5432, dbname="postgres",
+            user=p["user"], password=p["password"],
+            sslmode="verify-full", sslrootcert=str(ca),
+            connect_timeout=8, prepare_threshold=None)
+    except psycopg.Error as exc:
+        # Classify internally but never include server error text or credentials in logs.
+        msg = str(exc).lower()
+        if "certificate" in msg or "ssl" in msg or "tls" in msg:
+            reason = "tls_verification_failed"
+        elif "password authentication" in msg or "authentication failed" in msg or "invalid password" in msg or "tenant or user not found" in msg:
+            reason = "role_authentication_failed"
+        elif "timeout" in msg or "timed out" in msg:
+            reason = "connection_timeout"
+        else:
+            reason = "database_connection_failed"
+        raise LedgerConnectionError(reason) from None
+    try:
+        c.execute("SET statement_timeout TO '10s'")
+        c.execute("SET lock_timeout TO '5s'")
+        c.execute("SET search_path TO pg_catalog")
         role, has_runtime = c.execute("SELECT current_user, has_schema_privilege(current_user,'vayrai_runtime_stage','USAGE')").fetchone()
         if role != ROLE or has_runtime:
-            raise ValueError("Unexpected database privileges")
+            raise LedgerConnectionError("unexpected_role_privileges")
         c.commit()
         return c
-    except Exception:
+    except LedgerConnectionError:
         c.close()
         raise
+    except Exception:
+        c.close()
+        raise LedgerConnectionError("session_validation_failed") from None
+
 
 def safe_id(value, subscription=False):
     pattern = r"I-[A-Za-z0-9-]{1,90}" if subscription else r"[A-Za-z0-9_-]{1,120}"
