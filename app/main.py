@@ -67,6 +67,16 @@ async def lifespan(_app):
                 child.kill()
                 await child.wait()
                 print("VAYRAI_PG_SNAPSHOT timeout",flush=True)
+        if os.getenv("RUNTIME_ROLE_BOOTSTRAP_ENABLED","false")=="true":
+            import sys
+            child=await asyncio.create_subprocess_exec(sys.executable,"-m","scripts.bootstrap_runtime_role")
+            try:
+                await asyncio.wait_for(child.wait(),timeout=60)
+                print("VAYRAI_RUNTIME_ROLE exit_code="+str(child.returncode),flush=True)
+            except asyncio.TimeoutError:
+                child.kill()
+                await child.wait()
+                print("VAYRAI_RUNTIME_ROLE timeout; manual review required",flush=True)
         async def pilot_loop():
             while True:
                 await asyncio.sleep(3600)
