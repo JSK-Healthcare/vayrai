@@ -1,5 +1,6 @@
 """VAYRAI self-service MVP. No payments or outreach are simulated as real."""
 import html
+import logging
 import asyncio
 import json
 import os
@@ -77,6 +78,16 @@ async def lifespan(_app):
                 child.kill()
                 await child.wait()
                 print("VAYRAI_RUNTIME_ROLE timeout; manual review required",flush=True)
+        if os.getenv("VERIFY_EXISTING_PG_SNAPSHOT","false")=="true":
+            import sys
+            child=await asyncio.create_subprocess_exec(sys.executable,"-m","scripts.verify_existing_pg_snapshot")
+            try:
+                await asyncio.wait_for(child.wait(),timeout=75)
+                print("VAYRAI_INDEPENDENT_BACKUP exit_code="+str(child.returncode),flush=True)
+            except asyncio.TimeoutError:
+                child.kill()
+                await child.wait()
+                print("VAYRAI_INDEPENDENT_BACKUP timeout",flush=True)
         async def pilot_loop():
             while True:
                 await asyncio.sleep(3600)
@@ -125,6 +136,19 @@ async def lifespan(_app):
         for warm in warms:
             try:await warm
             except asyncio.CancelledError:pass
+
+class AccessLogPrivacyFilter(logging.Filter):
+    def filter(self, record):
+        # Uvicorn access logs include the request target. Keep paths, drop
+        # query strings containing login tokens or other personal identifiers.
+        if record.name=="uvicorn.access" and isinstance(record.args,tuple) and len(record.args)==5:
+            args=list(record.args)
+            if isinstance(args[2],str):
+                args[2]=args[2].split("?",1)[0]
+            record.args=tuple(args)
+        return True
+
+logging.getLogger("uvicorn.access").addFilter(AccessLogPrivacyFilter())
 
 app = FastAPI(title="VAYRAI — Self-Service Growth Automation", docs_url=None, redoc_url=None, lifespan=lifespan)
 app.mount('/static',StaticFiles(directory=str(BASE/'static')),name='static')
