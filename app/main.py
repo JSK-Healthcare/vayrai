@@ -45,6 +45,18 @@ async def lifespan(_app):
             result=growth_director.cycle(conn)
             if result.get("active"):
                 print("VAYRAI_POSTGRES_PILOT growth_cycle_ready=true external_actions=0",flush=True)
+        # One explicitly enabled, process-isolated synthetic billing rehearsal.
+        # The serving process never receives monkeypatched payment or email handlers.
+        if os.getenv("PRODUCTION_BILLING_REHEARSAL_ENABLED","false")=="true":
+            import sys
+            child=await asyncio.create_subprocess_exec(sys.executable,"-m","scripts.production_billing_rehearsal")
+            try:
+                await asyncio.wait_for(child.wait(),timeout=90)
+                print("VAYRAI_PRODUCTION_BILLING_REHEARSAL exit_code="+str(child.returncode),flush=True)
+            except asyncio.TimeoutError:
+                child.kill()
+                await child.wait()
+                print("VAYRAI_PRODUCTION_BILLING_REHEARSAL timeout",flush=True)
         async def pilot_loop():
             while True:
                 await asyncio.sleep(3600)
@@ -686,6 +698,24 @@ async def paypal_webhook(request: Request):
             c.execute("COMMIT")
             return {"received": True, "duplicate": True}
         t = c.execute("SELECT * FROM tenants WHERE subscription_id=?", (sub_id,)).fetchone() if sub_id else None
+        # A signed refund/reversal may carry the original sale ID instead of
+        # billing_agreement_id. Bind it through the already verified receipt.
+        if kind in ("PAYMENT.SALE.REFUNDED", "PAYMENT.SALE.REVERSED"):
+            sale_id = resource.get("sale_id")
+            if kind == "PAYMENT.SALE.REVERSED" and not sale_id:
+                sale_id = resource.get("id")
+            if isinstance(sale_id, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", sale_id):
+                receipt_tenant = c.execute("SELECT t.* FROM tenants t JOIN payment_receipts p ON p.tenant_id=t.id WHERE p.id=?", (sale_id,)).fetchone()
+                if receipt_tenant:
+                    if sub_id and receipt_tenant["subscription_id"] != sub_id:
+                        c.execute("ROLLBACK")
+                        raise HTTPException(409, "Conflicting payment identifiers")
+                    t = receipt_tenant
+                elif t is None:
+                    # Do not acknowledge an unmatched signed refund before its
+                    # original sale is recorded; PayPal can retry delivery.
+                    c.execute("ROLLBACK")
+                    raise HTTPException(503, "Refund awaiting receipt reconciliation")
         # Some subscription notifications contain custom_id; only bind if it matches a pending locally-created checkout.
         if t is None and tenant_id and kind.startswith("BILLING.SUBSCRIPTION."):
             t = c.execute("SELECT * FROM tenants WHERE id=? AND (subscription_id=? OR subscription_id IS NULL)", (tenant_id, sub_id)).fetchone()
@@ -719,7 +749,7 @@ async def paypal_webhook(request: Request):
                         accepted_payment_cents = cents
             elif kind == "BILLING.SUBSCRIPTION.CANCELLED":
                 # Cancellation stops renewals but honours the already paid period.
-                c.execute("UPDATE tenants SET status='cancelled' WHERE id=?", (t["id"],))
+                c.execute("UPDATE tenants SET status='cancelled' WHERE id=? AND status IN ('active','pending','cancelled')", (t["id"],))
             elif kind in ("BILLING.SUBSCRIPTION.SUSPENDED", "BILLING.SUBSCRIPTION.EXPIRED"):
                 c.execute("UPDATE tenants SET status=?,paid_until=NULL WHERE id=?",
                           (kind.rsplit(".", 1)[-1].lower(), t["id"]))

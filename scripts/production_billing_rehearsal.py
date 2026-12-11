@@ -1,0 +1,107 @@
+"""Synthetic payment-to-entitlement rehearsal against the real PostgreSQL handler.
+No provider calls, emails or real customer changes. Roll back all synthetic rows.
+Run as a separate process, never in the serving application.
+"""
+import asyncio
+import json
+import os
+import uuid
+from contextlib import contextmanager
+from datetime import timedelta
+from urllib.parse import urlsplit, parse_qs
+from starlette.requests import Request
+from fastapi import HTTPException
+from app.postgres_stage import connect, LOCK_ID
+from scripts.postgres_runtime_rehearsal import RehearsalConnection, require
+
+async def run():
+    if os.getenv("VAYRAI_DATABASE_BACKEND")!="postgres_pilot" or os.getenv("BILLING_CHECKOUT_ENABLED")!="false" or os.getenv("APP_ENV")!="production":
+        raise RuntimeError("Controlled pilot required")
+    from app import main
+    if main.payment_ready():
+        raise RuntimeError("Checkout must be blocked")
+    raw=connect()
+    try:
+        raw.execute("BEGIN")
+        raw.execute("SELECT pg_advisory_xact_lock(%s)",(LOCK_ID,))
+        for table in ("tenants","payment_receipts","webhook_events"):
+            if raw.execute("SELECT count(*) FROM "+table).fetchone()[0]:
+                raise RuntimeError("Empty customer tables required")
+        c=RehearsalConnection(raw)
+        @contextmanager
+        def local_db():
+            yield c
+        main.db=local_db
+        # Explicit fixture: bypass only provider signature call, not business logic.
+        signed=False
+        async def verify(request,event):
+            return signed
+        main.verify_paypal_event=verify
+        messages=[]
+        def fake_mail(to,subject,body):
+            messages.append((to,subject,body))
+            return True
+        main.send_mail=fake_mail
+        prefix=uuid.uuid4().hex
+        a,b=prefix+"a",prefix+"b"
+        sa,sb="I-"+a,"I-"+b
+        for ident,sub in ((a,sa),(b,sb)):
+            c.execute("INSERT INTO tenants(id,email,business,plan,status,created_at,subscription_id,country_code) VALUES(?,?,?,?,?,?,?,?)",
+                (ident,ident+"@example.invalid","Synthetic test","professional","pending",main.iso(),sub,"US"))
+        def tenant(ident):
+            return c.execute("SELECT * FROM tenants WHERE id=?",(ident,)).fetchone()
+        async def deliver(kind,resource,eid):
+            payload=json.dumps({"id":prefix+eid,"event_type":kind,"create_time":main.iso(),"resource":resource}).encode()
+            async def receive():
+                return {"type":"http.request","body":payload,"more_body":False}
+            return await main.paypal_webhook(Request({"type":"http","method":"POST","path":"/paypal/webhook","headers":[]},receive))
+        sale={"id":prefix+"sale","billing_agreement_id":sa,"amount":{"currency":"USD","total":"300.00"}}
+        try:
+            await deliver("PAYMENT.SALE.COMPLETED",sale,"unsigned")
+        except HTTPException as exc:
+            require(exc.status_code==403,"Unsigned event rejected")
+        else:
+            raise RuntimeError("Unsigned event accepted")
+        signed=True
+        await deliver("BILLING.SUBSCRIPTION.ACTIVATED",{"id":sa},"activate")
+        require(not main.service_enabled(tenant(a)) and not messages,"Approval alone grants no access")
+        await deliver("PAYMENT.SALE.COMPLETED",{**sale,"id":prefix+"wrong","amount":{"currency":"EUR","total":"300.00"}},"wrongcurrency")
+        await deliver("PAYMENT.SALE.COMPLETED",{**sale,"id":prefix+"short","amount":{"currency":"USD","total":"299.00"}},"wrongamount")
+        require(not main.service_enabled(tenant(a)),"Wrong amount and currency rejected")
+        await deliver("PAYMENT.SALE.COMPLETED",sale,"pay")
+        require(main.service_enabled(tenant(a)) and not main.service_enabled(tenant(b)),"Verified synthetic payment grants isolated entitlement")
+        require(len(messages)==1 and messages[0][0]==a+"@example.invalid","Onboarding routed to correct synthetic customer")
+        token=parse_qs(urlsplit(messages[0][2].splitlines()[1]).query)["token"][0]
+        require(main.portal_tenant(token)["id"]==a,"Hashed onboarding token resolves correct account")
+        paid=tenant(a)["paid_until"]
+        require((await deliver("PAYMENT.SALE.COMPLETED",sale,"pay")).get("duplicate") is True,"Duplicate webhook rejected")
+        await deliver("PAYMENT.SALE.COMPLETED",sale,"duplicate-sale")
+        require(tenant(a)["paid_until"]==paid and len(messages)==1,"Duplicate receipt does not extend access")
+        await deliver("BILLING.SUBSCRIPTION.CANCELLED",{"id":sa},"cancel")
+        require(tenant(a)["status"]=="cancelled" and main.service_enabled(tenant(a)),"Cancellation retains already paid period")
+        await deliver("PAYMENT.SALE.REFUNDED",{"id":prefix+"refund","sale_id":sale["id"]},"refund")
+        require(tenant(a)["status"]=="past_due" and not main.service_enabled(tenant(a)),"Refund sale-ID lookup revokes access")
+        await deliver("BILLING.SUBSCRIPTION.CANCELLED",{"id":sa},"late-cancel")
+        await deliver("PAYMENT.SALE.COMPLETED",sale,"late-sale")
+        require(not main.service_enabled(tenant(a)),"Late cancellation and duplicate sale cannot restore access")
+        c.execute("UPDATE tenants SET status='active',paid_until=? WHERE id=?",((main.now()-timedelta(days=1)).isoformat(),b))
+        require(not main.service_enabled(tenant(b)),"Expired access denied")
+        c.execute("UPDATE tenants SET portal_token_expires_at=? WHERE id=?",((main.now()-timedelta(days=1)).isoformat(),a))
+        try:
+            main.portal_tenant(token)
+        except HTTPException as exc:
+            require(exc.status_code==403,"Expired portal token denied")
+        else:
+            raise RuntimeError("Expired token accepted")
+        raw.execute("ROLLBACK")
+        require(all(raw.execute("SELECT count(*) FROM "+t).fetchone()[0]==0 for t in ("tenants","payment_receipts","webhook_events")),"Synthetic customer and billing rows rolled back")
+        print("VAYRAI_PRODUCTION_BILLING_REHEARSAL PASSED provider_signature=fixture external_actions=0",flush=True)
+    finally:
+        raw.close()
+
+if __name__=="__main__":
+    try:
+        asyncio.run(run())
+    except Exception as exc:
+        print("VAYRAI_PRODUCTION_BILLING_REHEARSAL FAILED "+type(exc).__name__,flush=True)
+        raise SystemExit(1) from None
