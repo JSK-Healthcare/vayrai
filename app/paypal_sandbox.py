@@ -16,6 +16,14 @@ app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 WEBHOOK_URL="https://vayrai-paypal-sandbox.onrender.com/paypal/webhook"
 REQUIRED_EVENTS={"PAYMENT.SALE.COMPLETED","PAYMENT.SALE.REFUNDED","PAYMENT.SALE.REVERSED","BILLING.SUBSCRIPTION.CREATED","BILLING.SUBSCRIPTION.ACTIVATED","BILLING.SUBSCRIPTION.CANCELLED","BILLING.SUBSCRIPTION.SUSPENDED","BILLING.SUBSCRIPTION.EXPIRED","BILLING.SUBSCRIPTION.PAYMENT.FAILED"}
 
+def sandbox_credentials():
+    # Render values pasted from a dashboard can include trailing newlines.
+    raw=(os.getenv("PAYPAL_CLIENT_ID",""),os.getenv("PAYPAL_CLIENT_SECRET",""))
+    creds=tuple(value.strip() for value in raw)
+    if not all(creds) or any(any(ch.isspace() for ch in value) for value in creds):
+        raise ValueError("Missing or malformed sandbox credentials")
+    return creds
+
 def provision_sandbox():
     # Only the separate, disabled sandbox service may run this one-time setup.
     if os.getenv("PAYPAL_MODE")!="sandbox" or os.getenv("PAYPAL_SANDBOX_PROVISION")!="true" or os.getenv("PAYPAL_SANDBOX_TEST_ENABLED")!="false":
@@ -24,7 +32,8 @@ def provision_sandbox():
         print("VAYRAI sandbox provisioning blocked: unexpected service URL",flush=True)
         return
     try:
-        creds=(os.environ["PAYPAL_CLIENT_ID"],os.environ["PAYPAL_CLIENT_SECRET"])
+        creds=sandbox_credentials()
+        print("VAYRAI sandbox OAuth credential formatting verified; surrounding whitespace normalized",flush=True)
         bearer,plans=provision_plans(creds)
         if set(plans)!={"PRO"} or any(not re.fullmatch(r"P-[A-Za-z0-9]+",p) for p in plans.values()):
             raise ValueError("Unexpected plan identifiers")
@@ -66,7 +75,7 @@ def authorize(key):
     if not settings_ready():raise HTTPException(503,"Sandbox configuration incomplete")
     if not secrets.compare_digest(key,os.environ["SANDBOX_TEST_KEY"]):raise HTTPException(403,"Invalid test authorization")
 async def token(c):
-    r=await c.post(BASE+"/v1/oauth2/token",data={"grant_type":"client_credentials"},auth=(os.environ["PAYPAL_CLIENT_ID"],os.environ["PAYPAL_CLIENT_SECRET"]))
+    r=await c.post(BASE+"/v1/oauth2/token",data={"grant_type":"client_credentials"},auth=sandbox_credentials())
     r.raise_for_status();return r.json()["access_token"]
 def plan_ok(p,price):
     try:
