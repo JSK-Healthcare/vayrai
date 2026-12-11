@@ -35,6 +35,9 @@ PRO_PLAN_ID = "P-6FB65643KA132691ENMLUODQ"  # Public live plan identifier.
 @asynccontextmanager
 async def lifespan(_app):
     init_db()
+    if database_backend() == "postgres_stage":
+        yield
+        return
     if growth_director.enabled():
         with db() as conn:
             growth_director.cycle(conn)
@@ -70,6 +73,8 @@ app.mount('/static',StaticFiles(directory=str(BASE/'static')),name='static')
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
+    if database_backend() == "postgres_stage" and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/health","/subscription","/privacy","/terms","/growth-director","/growth-director/insights","/api/growth-director","/api/growth-director/distribution") and not request.url.path.startswith("/static/")):
+        return JSONResponse({"detail":"Read-only PostgreSQL staging rehearsal"},status_code=403)
     if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/internal/production/probe" and production_probe.authorized(request.headers.get("x-vayrai-autonomy-key",""))) or (request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/subscription","/growth-scorecard","/growth-director","/growth-director/insights","/api/growth-director","/api/growth-director/distribution","/sitemap.xml","/guides/business-automation","/value","/social","/operations","/research","/test-centre","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/subscription","/robots.txt") and not request.url.path.startswith(("/static/","/growth-director/insights/"))):
         return JSONResponse({"detail":"Isolated demo: no account, data collection, billing or external actions."},status_code=403)
     response = await call_next(request)
@@ -117,8 +122,27 @@ def now():
 def iso():
     return now().isoformat()
 
+def database_backend():
+    mode=os.getenv("VAYRAI_DATABASE_BACKEND","sqlite")
+    if mode=="sqlite":
+        return mode
+    if (mode=="postgres_stage" and os.getenv("APP_ENV")=="staging"
+        and os.getenv("NEXUS_PUBLIC_DEMO_ONLY")=="true"
+        and os.getenv("BILLING_CHECKOUT_ENABLED")=="false"
+        and os.getenv("AUTONOMY_ENABLED")=="false"
+        and os.getenv("AUTONOMY_KILL_SWITCH")=="true"
+        and os.getenv("POSTHOG_ENABLED","false")=="false"):
+        return mode
+    raise RuntimeError("Unsupported or unsafe database backend configuration")
+
 @contextmanager
 def db():
+    if database_backend()=="postgres_stage":
+        from .postgres_stage import staging_db
+        with staging_db() as conn:
+            conn.raw.execute("SET default_transaction_read_only TO on")
+            yield conn
+        return
     conn = sqlite3.connect(DATABASE, timeout=15, isolation_level=None)
     conn.row_factory = sqlite3.Row
     try:
@@ -129,6 +153,11 @@ def db():
         conn.close()
 
 def init_db():
+    if database_backend()=="postgres_stage":
+        with db() as c:
+            if c.execute("SELECT COUNT(*) FROM content_library").fetchone()[0]<1:
+                raise RuntimeError("PostgreSQL staging data not loaded")
+        return
     Path(DATABASE).parent.mkdir(parents=True, exist_ok=True)
     with db() as c:
         c.executescript(SCHEMA)
@@ -308,7 +337,7 @@ async def legacy_plans(request: Request):
 
 def tracked_landing(request,template,**context):
     # International privacy default: no measurement cookies or A/B event until opt-in.
-    if request.cookies.get('va_analytics_consent') != 'yes':
+    if database_backend()=="postgres_stage" or request.cookies.get('va_analytics_consent') != 'yes':
         return page(template,request,variant='A',**context)
     visitor=request.cookies.get('va_vid')
     if not growth.visitor_ok(visitor):
@@ -380,7 +409,7 @@ async def terms(request: Request):
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "growth_director_enabled": growth_director.enabled(), "paypal_mode": PP_MODE,
+    return {"status": "ok", "database_backend": database_backend(), "growth_director_enabled": growth_director.enabled(), "paypal_mode": PP_MODE,
             "subscription_plan": "professional", "subscription_usd": 300,
             "live_payment_enabled": PP_MODE=="live" and payment_ready() and not launch_readiness.flag("NEXUS_PUBLIC_DEMO_ONLY")}
 
