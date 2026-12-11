@@ -1,4 +1,4 @@
-"""Experimental PostgreSQL staging adapter. Not selected by production runtime.
+"""PostgreSQL adapter for the controlled VAYRAI runtime pilot.
 Preserves the existing SQLite row interface and explicit transaction boundaries.
 Never logs connection secrets; requires the verified VAYRAI staging project.
 """
@@ -121,6 +121,14 @@ class Connection:
             raise sqlite3.IntegrityError("PostgreSQL constraint violation") from None
         except psycopg.Error:
             raise sqlite3.OperationalError("PostgreSQL statement failed") from None
+    def __enter__(self):
+        return self
+    def __exit__(self,kind,value,traceback):
+        # Match sqlite3 autocommit context-manager semantics: only finish
+        # an existing transaction; do not close the underlying connection.
+        if self.raw.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
+            self.raw.execute("ROLLBACK" if kind else "COMMIT")
+        return False
     def close(self):
         self.raw.close()
     def commit(self):
