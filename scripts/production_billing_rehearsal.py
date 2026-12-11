@@ -73,6 +73,29 @@ async def run():
         require(len(messages)==1 and messages[0][0]==a+"@example.invalid","Onboarding routed to correct synthetic customer")
         token=parse_qs(urlsplit(messages[0][2].splitlines()[1]).query)["token"][0]
         require(main.portal_tenant(token)["id"]==a,"Hashed onboarding token resolves correct account")
+        # The synthetic paid account may run a bounded, deterministic mission.
+        # Change flags only inside this isolated child process, never the server.
+        from app import workforce as w, nexus_intelligence as n
+        from cryptography.fernet import Fernet
+        os.environ.update(NEXUS_PUBLIC_DEMO_ONLY="false",NEXUS_KNOWLEDGE_ENABLED="true",
+            NEXUS_DURABLE_STORAGE_VERIFIED="true",NEXUS_MEMORY_KEY=Fernet.generate_key().decode(),
+            WORKFORCE_ENABLED="true",AUTONOMY_ENABLED="true",AUTONOMY_KILL_SWITCH="false",
+            WORKFORCE_BRAND_ENABLED="false",WORKFORCE_BRAND_AUTOSCHEDULE="false")
+        # Existing brand mission is awaiting review. Never claim a queued real mission.
+        if c.execute("SELECT count(*) FROM workforce_missions WHERE state IN ('queued','running')").fetchone()[0]:
+            raise RuntimeError("Existing queued work prevents isolated rehearsal")
+        c.execute("UPDATE ops_state SET value='0' WHERE name='emergency_stop'")
+        require(w.eligible(c,w.scope_for(a)) and not w.eligible(c,w.scope_for(b)),"Workforce access linked to synthetic payment")
+        n.save(c,a,"brand","Synthetic","Synthetic test context")
+        require(n.records(c,b)==[],"Customer knowledge isolated")
+        ident=w.create(c,w.scope_for(a),"services","growth","website",use_models=False)
+        for index in range(len(w.GRAPH)):
+            job=w.claim(c)
+            require(job is not None and job["id"]==ident,"Synthetic customer task claimed "+str(index+1))
+            require(w.finish(c,job),"Synthetic customer task completed "+str(index+1))
+        mission=w.get(c,w.scope_for(a),ident)
+        require(mission["mission"]["state"]=="awaiting_review" and mission["mission"]["external_actions"]==0,"Paid customer seven-agent mission ready for review")
+        require(w.listing(c,w.scope_for(b))==[],"Customer mission isolation verified")
         paid=tenant(a)["paid_until"]
         require((await deliver("PAYMENT.SALE.COMPLETED",sale,"pay")).get("duplicate") is True,"Duplicate webhook rejected")
         await deliver("PAYMENT.SALE.COMPLETED",sale,"duplicate-sale")
@@ -81,6 +104,7 @@ async def run():
         require(tenant(a)["status"]=="cancelled" and main.service_enabled(tenant(a)),"Cancellation retains already paid period")
         await deliver("PAYMENT.SALE.REFUNDED",{"id":prefix+"refund","sale_id":sale["id"]},"refund")
         require(tenant(a)["status"]=="past_due" and not main.service_enabled(tenant(a)),"Refund sale-ID lookup revokes access")
+        require(not w.eligible(c,w.scope_for(a)),"Refund revokes workforce eligibility")
         await deliver("BILLING.SUBSCRIPTION.CANCELLED",{"id":sa},"late-cancel")
         await deliver("PAYMENT.SALE.COMPLETED",sale,"late-sale")
         require(not main.service_enabled(tenant(a)),"Late cancellation and duplicate sale cannot restore access")
@@ -94,6 +118,7 @@ async def run():
         else:
             raise RuntimeError("Expired token accepted")
         raw.execute("ROLLBACK")
+        require(raw.execute("SELECT count(*) FROM workforce_missions WHERE id=%s",(ident,)).fetchone()[0]==0,"Synthetic mission rolled back")
         require(all(raw.execute("SELECT count(*) FROM "+t).fetchone()[0]==0 for t in ("tenants","payment_receipts","webhook_events")),"Synthetic customer and billing rows rolled back")
         print("VAYRAI_PRODUCTION_BILLING_REHEARSAL PASSED provider_signature=fixture external_actions=0",flush=True)
     finally:
