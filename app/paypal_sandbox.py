@@ -4,6 +4,7 @@ from collections import deque
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlsplit
 import httpx
+from . import sandbox_ledger
 from fastapi import FastAPI, Form, Request, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 from html import escape
@@ -63,6 +64,12 @@ def provision_sandbox():
 async def initial_setup():
     if os.getenv("PAYPAL_SANDBOX_PROVISION")=="true":
         await asyncio.to_thread(provision_sandbox)
+    if sandbox_ledger.enabled():
+        try:
+            await asyncio.to_thread(sandbox_ledger.snapshot)
+            print("VAYRAI durable sandbox ledger connected",flush=True)
+        except Exception:
+            print("VAYRAI durable sandbox ledger unavailable; no in-memory fallback",flush=True)
 
 # Intentionally ephemeral, no real subscriber data or access activation.
 records={}
@@ -91,11 +98,19 @@ async def security(request,call_next):
 async def health():return {"service":"vayrai-paypal-sandbox","mode":"sandbox","configured":settings_ready(),"live_payments":False}
 @app.get("/",response_class=HTMLResponse)
 async def home():
-    return """<!doctype html><meta name=viewport content="width=device-width, initial-scale=1"><title>VAYRAI sandbox</title><style>body{font:17px system-ui;max-width:680px;margin:50px auto;padding:20px;color:#123;background:#eef8f6}input,select,button{padding:10px;margin:7px 0;max-width:95%}label{display:block}</style><h1>VAYRAI PayPal sandbox</h1><p>Operator-only test checkout. No real money, no live customer account, no production entitlement. Test records disappear on restart.</p><form method=post action=/checkout><label>Test authorization key <input type=password name=key required autocomplete=off></label><label>Plan <select name=plan><option value=professional>Professional — USD 300/month</option></select></label><label><input type=checkbox name=consent value=yes required> I will use a PayPal sandbox Personal account only.</label><button>Start sandbox checkout</button></form><form method=post action=/status><label>Test authorization key <input type=password name=key required autocomplete=off></label><button>Show test records</button></form>"""
+    return """<!doctype html><meta name=viewport content="width=device-width, initial-scale=1"><title>VAYRAI sandbox</title><style>body{font:17px system-ui;max-width:680px;margin:50px auto;padding:20px;color:#123;background:#eef8f6}input,select,button{padding:10px;margin:7px 0;max-width:95%}label{display:block}</style><h1>VAYRAI PayPal sandbox</h1><p>Operator-only test checkout. No real money, no live customer account, no production entitlement. When the durable ledger is enabled, signed events survive restarts; otherwise test records are temporary.</p><form method=post action=/checkout><label>Test authorization key <input type=password name=key required autocomplete=off></label><label>Plan <select name=plan><option value=professional>Professional — USD 300/month</option></select></label><label><input type=checkbox name=consent value=yes required> I will use a PayPal sandbox Personal account only.</label><button>Start sandbox checkout</button></form><form method=post action=/status><label>Test authorization key <input type=password name=key required autocomplete=off></label><button>Show test records</button></form>"""
 @app.post("/checkout")
 async def checkout(key:str=Form(...),plan:str=Form(...),consent:str=Form("")):
     authorize(key)
     if consent!="yes" or plan not in PLANS:raise HTTPException(422,"Invalid test request")
+    if sandbox_ledger.enabled():
+        try:
+            if len(await asyncio.to_thread(sandbox_ledger.snapshot))>=50:
+                raise HTTPException(429,"Sandbox test limit reached")
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(503,"Durable sandbox ledger unavailable") from None
     async with lock:
         now=time.monotonic()
         while attempts and attempts[0]<now-3600:attempts.popleft()
@@ -114,7 +129,13 @@ async def checkout(key:str=Form(...),plan:str=Form(...),consent:str=Form("")):
             approve=next(x["href"] for x in d["links"] if x["rel"]=="approve")
             u=urlsplit(approve)
             if u.scheme!="https" or u.netloc!="www.sandbox.paypal.com":raise ValueError()
-        async with lock:records[ident]={"plan":plan,"state":"pending","verified_events":[]}
+        if sandbox_ledger.enabled():
+            try:
+                await asyncio.to_thread(sandbox_ledger.add_subscription,ident,plan)
+            except Exception:
+                raise HTTPException(503,"Durable sandbox ledger unavailable; do not retry checkout until reconciled") from None
+        else:
+            async with lock:records[ident]={"plan":plan,"state":"pending","verified_events":[]}
         return RedirectResponse(approve,status_code=303)
     except (httpx.HTTPError,ValueError,KeyError,StopIteration,TypeError):raise HTTPException(503,"Sandbox checkout unavailable; inspect plan settings") from None
 @app.get("/return",response_class=HTMLResponse)
@@ -124,6 +145,11 @@ async def cancelled():return "<h1>Sandbox checkout cancelled</h1><a href='/'>Bac
 @app.post("/status")
 async def status(key:str=Form(...)):
     authorize(key)
+    if sandbox_ledger.enabled():
+        try:
+            return {"sandbox_only":True,"ephemeral":False,"records":await asyncio.to_thread(sandbox_ledger.snapshot)}
+        except Exception:
+            raise HTTPException(503,"Durable sandbox ledger unavailable") from None
     async with lock:return {"sandbox_only":True,"ephemeral":True,"records":dict(records)}
 @app.post("/paypal/webhook")
 async def webhook(request:Request):
@@ -144,6 +170,12 @@ async def webhook(request:Request):
             bearer=await token(c);r=await c.post(BASE+"/v1/notifications/verify-webhook-signature",headers={"Authorization":"Bearer "+bearer},json=data);r.raise_for_status()
             if r.json().get("verification_status")!="SUCCESS":raise HTTPException(403,"Invalid signature")
     except (httpx.HTTPError,ValueError,KeyError):raise HTTPException(503,"Verification unavailable") from None
+    if sandbox_ledger.enabled():
+        try:
+            inserted=await asyncio.to_thread(sandbox_ledger.record,event)
+            return {"received":True,"sandbox_only":True,"durable":True,"recorded":inserted}
+        except Exception:
+            raise HTTPException(503,"Durable sandbox ledger unavailable") from None
     eid=event["id"];kind=event.get("event_type");resource=event["resource"]
     ident=resource.get("billing_agreement_id") or (resource.get("id") if str(kind).startswith("BILLING.SUBSCRIPTION.") else None)
     async with lock:
