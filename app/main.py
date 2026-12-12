@@ -210,7 +210,7 @@ class AccessLogPrivacyFilter(logging.Filter):
 
 logging.getLogger("uvicorn.access").addFilter(AccessLogPrivacyFilter())
 
-from . import global_visibility, omni3, omni3_execution, omni3_models, omni3_integrations
+from . import global_visibility, omni3, omni3_execution, omni3_models, omni3_integrations, omni4
 
 @asynccontextmanager
 async def visibility_lifespan(app_instance):
@@ -223,6 +223,7 @@ async def visibility_lifespan(app_instance):
             if omni3_execution.enabled():tasks.append(asyncio.create_task(omni3_execution.loop(db)))
             if omni3_models.enabled():tasks.append(asyncio.create_task(omni3_models.loop(db)))
             tasks.append(asyncio.create_task(omni3_integrations.loop(db,PP_MODE,SITE,paypal_plan_contract_valid)))
+            if omni4.enabled():tasks.append(asyncio.create_task(omni4.loop(db)))
         try:
             yield
         finally:
@@ -529,7 +530,7 @@ def page(name, request, **context):
         "posthog_tracking_ready":(posthog_analytics.configured() and request.cookies.get("va_analytics_consent")=="yes"),
         "show_analytics_prompt":request.cookies.get('va_analytics_preference') not in ('yes','no'),
         "demo_only":os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true",
-        "omni2_enabled":omni2.enabled(), "omni3_enabled":omni3.enabled(), "omni2_audit_ready":omni2.audit_ready(), "agent_roles":agents.roles(), "social_profiles":social.configured_profiles(),
+        "omni2_enabled":omni2.enabled(), "omni3_enabled":omni3.enabled(), "omni4_enabled":omni4.enabled(), "omni2_audit_ready":omni2.audit_ready(), "agent_roles":agents.roles(), "social_profiles":social.configured_profiles(),
         "social_platforms":social.directory(), "social_brand_icons":{k:v[0] for k,v in social.BRANDS.items()}, "social_share_links":social.sharing_links(os.getenv('PUBLIC_SITE_URL',SITE)), **context})
 
 @app.post("/assessment/completed",status_code=204)
@@ -1301,6 +1302,7 @@ async def sitemap():
     if nextgen.enabled():paths+=tuple("/campaign/"+lang for lang in nextgen.COPY)
     if omni2.enabled():paths+=("/omni2",)
     if omni3.enabled():paths+=("/omni3",)
+    if omni4.enabled():paths+=("/omni4",)
     body='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
     body+="".join("<url><loc>"+xml_escape(base+path)+"</loc></url>" for path in paths)
     body+="</urlset>"
@@ -2095,6 +2097,28 @@ async def commercial_asset(request:Request,day:str,kind:str):
     from fastapi.responses import FileResponse
     return FileResponse(path,media_type="image/png" if kind=="png" else "video/mp4",filename="vayrai-"+day+"."+kind,headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex"})
 
+@app.get("/omni4",response_class=HTMLResponse)
+async def omni4_public(request:Request):
+    if not omni4.enabled():raise HTTPException(404,"Not available")
+    with db() as c:status=omni4.public_status(c)
+    return page("omni4.html",request,private=False,systems=omni4.SYSTEMS,advanced=omni4.ADVANCED,status=status)
+
+@app.get("/portal/omni4",response_class=HTMLResponse)
+async def omni4_private(request:Request,token:str=""):
+    if not omni4.enabled():raise HTTPException(404,"Not available")
+    t=nexus_tenant(token)
+    try:
+        with db() as c:status=omni4.tenant(c,t["id"])
+    except ValueError:raise HTTPException(403,"Paid workforce access required")
+    return page("omni4.html",request,private=True,token=token,systems=omni4.SYSTEMS,advanced=omni4.ADVANCED,status=status)
+
+@app.get("/internal/omni4/status")
+async def omni4_operator(request:Request):
+    if not owner_console.valid(request.headers.get("x-vayrai-dashboard-token","")):
+        require_autonomy_access(request)
+    with db() as c:report=omni4.read_draft(c,omni4.CHANNEL)
+    return JSONResponse({"enabled":omni4.enabled(),"report":report},headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow"})
+
 @app.get("/omni3",response_class=HTMLResponse)
 async def omni3_public(request:Request):
     if not omni3.enabled():raise HTTPException(404,"Not available")
@@ -2227,8 +2251,9 @@ async def commercial_dashboard(request:Request):
         agent_execution=omni3_execution.summary(c)
         independent_models=omni3_models.summary(c)
         integrations=omni3_integrations.current(c)
+        omni4_report=omni4.read_draft(c,omni4.CHANNEL)
         drafts=[dict(x) for x in c.execute("SELECT run_day,headline,body FROM growth_director_drafts WHERE (channel='ai_review' OR channel LIKE 'os_%') AND channel NOT LIKE 'os_agent3_%' AND channel NOT LIKE 'os_model3_%' ORDER BY run_day DESC,channel LIMIT 30")]
-    return JSONResponse({"metrics":result,"customer_success":success_metrics,"agent_execution":agent_execution,"independent_models":independent_models,"integrations":integrations,"ai_campaign_drafts":drafts,"media_day":nextgen.day() if (brand_media.root()/nextgen.day()/"campaign.mp4").is_file() else None,"billing_ready":payment_ready(),"worker_enabled":workforce.ready(),"note":"Gross receipts are not net revenue. MRR is an estimate. No personal details or provider identifiers."},headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow"})
+    return JSONResponse({"metrics":result,"customer_success":success_metrics,"agent_execution":agent_execution,"independent_models":independent_models,"integrations":integrations,"omni4":omni4_report,"ai_campaign_drafts":drafts,"media_day":nextgen.day() if (brand_media.root()/nextgen.day()/"campaign.mp4").is_file() else None,"billing_ready":payment_ready(),"worker_enabled":workforce.ready(),"note":"Gross receipts are not net revenue. MRR is an estimate. No personal details or provider identifiers."},headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow"})
 
 @app.get("/growth-scorecard",response_class=HTMLResponse)
 async def growth_scorecard_public(request:Request):
