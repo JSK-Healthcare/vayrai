@@ -30,6 +30,8 @@
      <label>Business name<input name="business" maxlength="180" autocomplete="organization" required></label>
      <label>Business email<input name="email" type="email" autocomplete="email" required></label>
      <label>Business country<select name="country_code" required>{% for market in market_options %}<option value="{{ market.code }}">{{ market.name }}</option>{% endfor %}</select></label>
+     <label>US business billing state (two-letter abbreviation)<input name="billing_state" maxlength="2" pattern="[A-Z]{2}" autocomplete="address-level1" required></label>
+     <label class="checkbox"><input type="checkbox" name="export_confirmation" value="yes" required><span>I confirm that the contracting business is not resident in South Africa, and the service is supplied to and used by the business outside South Africa. I will notify VAYRAI if these facts change.</span></label>
      <label class="checkbox"><input type="checkbox" name="consent" value="yes" required><span>I accept the <a href="/terms">terms</a> and <a href="/data-processing">data processing terms</a> and acknowledge the <a href="/privacy">privacy notice</a>.</span></label>
      <input type="hidden" name="terms_version" value="2026-12-12.1">
      <label class="checkbox"><input type="checkbox" name="business_authority" value="yes" required><span>I am authorised to bind this business.</span></label>
