@@ -210,7 +210,7 @@ class AccessLogPrivacyFilter(logging.Filter):
 
 logging.getLogger("uvicorn.access").addFilter(AccessLogPrivacyFilter())
 
-from . import global_visibility, omni3, omni3_execution, omni3_models, omni3_integrations, omni4
+from . import global_visibility, omni3, omni3_execution, omni3_models, omni3_integrations, omni4, jsk_pilot
 
 @asynccontextmanager
 async def visibility_lifespan(app_instance):
@@ -224,6 +224,7 @@ async def visibility_lifespan(app_instance):
             if omni3_models.enabled():tasks.append(asyncio.create_task(omni3_models.loop(db)))
             tasks.append(asyncio.create_task(omni3_integrations.loop(db,PP_MODE,SITE,paypal_plan_contract_valid)))
             if omni4.enabled():tasks.append(asyncio.create_task(omni4.loop(db)))
+            if jsk_pilot.enabled():tasks.append(asyncio.create_task(jsk_pilot.loop(db)))
             if os.getenv("JSK_ACCEPTANCE_TEST_20261212")=="true":
                 from . import jsk_acceptance
                 tasks.append(asyncio.create_task(jsk_acceptance.run(db)))
@@ -243,7 +244,7 @@ async def security_headers(request: Request, call_next):
         # Signed webhooks stay available if new checkout is paused.
         allowed_posts={"/subscribe","/checkout/resume","/paypal/webhook","/portal/access",
                        "/portal/workforce/action","/internal/workforce/tick",
-                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit"}
+                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline"}
         if omni2.enabled():
             allowed_posts.update({"/portal/nexus/knowledge","/portal/omni/action","/portal/growth","/portal/operations","/portal/studio/draft","/portal/studio/review","/portal/nexus/action","/portal/omni2/intake"})
             if os.getenv("OMNI2_CRM_INTAKE_ENABLED")=="true" and re.fullmatch(r"/lead/[A-Za-z0-9_-]{12,64}",request.url.path):allowed_posts.add(request.url.path)
@@ -2114,6 +2115,34 @@ async def omni4_private(request:Request,token:str=""):
         with db() as c:status=omni4.tenant(c,t["id"])
     except ValueError:raise HTTPException(403,"Paid workforce access required")
     return page("omni4.html",request,private=True,token=token,systems=omni4.SYSTEMS,advanced=omni4.ADVANCED,status=status)
+
+@app.get("/internal/pilot/jsk")
+async def jsk_pilot_status(request:Request):
+    if not owner_console.valid(request.headers.get("x-vayrai-dashboard-token","")):
+        require_autonomy_access(request)
+    try:result=await asyncio.to_thread(jsk_pilot.status)
+    except (ValueError,OSError,sqlite3.Error):raise HTTPException(409,"Pilot storage not ready") from None
+    return JSONResponse(result,headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow"})
+
+@app.post("/internal/pilot/jsk/baseline")
+async def jsk_pilot_baseline(request:Request):
+    if not owner_console.valid(request.headers.get("x-vayrai-dashboard-token","")):
+        raise HTTPException(403,"Owner session required")
+    if request.headers.get("origin") not in {"https://www.vayrai.com","https://vayrai.com"}:
+        raise HTTPException(403,"Same-site request required")
+    throttle(request,"jsk-pilot-baseline",8)
+    raw=bytearray()
+    async for chunk in request.stream():
+        raw.extend(chunk)
+        if len(raw)>2500:raise HTTPException(413,"Request too large")
+    try:
+        data=json.loads(raw)
+        if not isinstance(data,dict) or set(data)!={"period_end","values"} or not isinstance(data["period_end"],str):raise ValueError("Invalid baseline")
+        with db() as c:
+            if not jsk_pilot.enabled() or not omni4.gate(c):raise HTTPException(409,"Pilot paused")
+        result=await asyncio.to_thread(jsk_pilot.record_baseline,data["period_end"],data["values"])
+    except (ValueError,TypeError,KeyError):raise HTTPException(422,"Invalid period or aggregate measurement") from None
+    return JSONResponse(result,headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow"})
 
 @app.get("/internal/omni4/status")
 async def omni4_operator(request:Request):
