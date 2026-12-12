@@ -90,7 +90,6 @@ async def daily(db,send_mail,site):
             key="commercial:renewal:"+hashlib.sha256((row["id"]+":"+row["paid_until"]).encode()).hexdigest()
             with db() as c:
                 if not reserve_once(c,key):continue
-            import asyncio
             accepted=await asyncio.to_thread(send_mail,row["email"],"VAYRAI subscription service reminder",
                 "Your current paid access period is approaching its end. Your subscription is USD 300 monthly until cancelled. Review or cancel upcoming automatic payments in your PayPal account: https://www.paypal.com/myaccount/autopay/ . For account assistance visit "+site+"/portal/access or contact support@vayrai.com. This is an account service notice, not a promotional message.")
             reminders+=int(bool(accepted))
