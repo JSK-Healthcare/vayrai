@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% block title %}{{ article.headline }} | VAYRAI Growth Insights{% endblock %}
+{% block description %}{{ article.body|truncate(155, true) }}{% endblock %}
 {% block content %}
 <article class="hero">
 <div class="eyebrow">VAYRAI Growth Director · Educational insight</div>
