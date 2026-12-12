@@ -45,7 +45,7 @@ def claim(db):
             slot=c.execute("SELECT count FROM counters WHERE key=?",(key,)).fetchone()
             if slot and int(slot[0])>=DAILY_CAP:c.execute("COMMIT");return None
             rows=c.execute("SELECT id,body,state FROM growth_director_drafts WHERE channel LIKE 'os_model3_%' AND state IN ('queued','running') ORDER BY run_day,channel LIMIT 100").fetchall()
-            for row in rows:
+            for row in sorted(rows,key=lambda r: (int(json.loads(r["body"]).get("attempts",0)),r["id"])):
                 d=json.loads(row["body"])
                 if row["state"]=="running" and str(d.get("lease_until") or "")>now().isoformat():continue
                 if d.get("last_attempt_day")==day:continue
@@ -130,7 +130,17 @@ def summary(c,private=False):
     out={"round_started":str(latest) if latest else None,"jobs":len(rows),"model_powered_roles":validated,"attempts":attempts,"providers":sorted(providers),"states":states,"external_read_attempts":external,"external_read_passes":passed,"external_write_actions":0,"daily_attempt_cap":DAILY_CAP}
     if private:out["details"]=details
     return out
+def self_check():
+    roles=omni3.catalog()
+    assert len(roles)==len({r["id"] for r in roles})==100
+    assert set(OWNED_PROBES).issubset({r["name"] for r in roles})
+    assert all(p in ("/","/health","/robots.txt","/sitemap.xml") for p in OWNED_PROBES.values())
+    for r in roles:
+        model_router.facts_for("omni3_agent",{"role":r["id"],"role_name":r["name"],"department":r["department"],"assignment":r["action"],"evidence":"missing","risk":execution.risk(r)})
+    return {"registered_model_assignments":100,"daily_attempt_cap":DAILY_CAP,"scoped_read_adapters":len(OWNED_PROBES)}
 async def loop(db):
+    try:print("VAYRAI_MODEL3_SELF_CHECK "+json.dumps(self_check()),flush=True)
+    except Exception as exc:print("VAYRAI_MODEL3_SELF_CHECK failed="+type(exc).__name__,flush=True);return
     await asyncio.sleep(45)
     while True:
         try:
