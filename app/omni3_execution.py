@@ -83,7 +83,7 @@ def claim(db):
             c.execute("COMMIT");return None
         except Exception:c.execute("ROLLBACK");raise
 async def consensus(db,role,result):
-    scenario=model_router.facts_for("omni3_vote",{"role":role["id"],"evidence":"available" if result["measurement"]["input_available"] else "missing","risk":risk(role)})
+    scenario=model_router.facts_for("omni3_vote",{"role":role["id"],"role_name":role["name"],"evidence":"available" if result["measurement"]["input_available"] else "missing","risk":risk(role)})
     votes=[];attempted=set()
     async with httpx.AsyncClient(timeout=httpx.Timeout(20,connect=5),follow_redirects=False,trust_env=False) as client:
         for m in model_router.MODELS.values():
@@ -152,6 +152,14 @@ async def run_job(db):
     started=time.monotonic();role=rolemap()[job["role_id"]]
     result=await asyncio.to_thread(execute_adapter,db,role,job)
     votes=await consensus(db,role,result) if job["consensus_requested"] else None
+    if role["name"]=="Task scheduler" and result["decision"]=="proceed" and (votes is None or votes["status"]=="agreement"):
+        # Reuse the explicitly authorised, idempotent weekly brand schedule.
+        # No new external action permissions or model consent.
+        with db() as c:
+            if gate(c) and workforce.worker_ready(c) and workforce.eligible(c,"brand") and model_router.flag("WORKFORCE_BRAND_AUTOSCHEDULE"):
+                mission=workforce.schedule_brand(c)
+                result["dispatch"]={"adapter":"existing_weekly_brand_schedule","status":"mission_queued_or_existing" if mission else "not_due_or_already_scheduled"}
+            else:result["dispatch"]={"adapter":"existing_weekly_brand_schedule","status":"not_authorised_or_worker_not_ready"}
     return await asyncio.to_thread(finish,db,job,result,votes,round((time.monotonic()-started)*1000))
 def summary(c,private=False):
     day=now().date().isoformat()
