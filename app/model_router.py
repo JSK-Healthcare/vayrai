@@ -81,10 +81,13 @@ def outcome(c,m,ok,d):
     c.execute("UPDATE model_attempts SET "+col+"="+col+"+1 WHERE day=? AND provider=?",(d,m.provider))
 def facts_for(task,answers):
     if task=="omni3_vote":
-        if not isinstance(answers,dict) or set(answers)!={"role","evidence","risk"}:
+        if not isinstance(answers,dict) or set(answers)!={"role","role_name","evidence","risk"}:
             raise ValueError("Invalid consensus scenario")
         if not isinstance(answers["role"],str) or not re.fullmatch(r"d(?:0[1-9]|10)-r(?:0[1-9]|1[0-5])",answers["role"]) or answers["evidence"] not in ("available","missing") or answers["risk"] not in ("internal","approval_required"):
             raise ValueError("Invalid consensus scenario")
+        from . import omni3
+        if not any(r["id"]==answers["role"] and r["name"]==answers["role_name"] for r in omni3.catalog()):
+            raise ValueError("Unregistered specialist")
         return dict(answers)
     if task=="assessment":
         from . import assessment
