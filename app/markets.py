@@ -34,6 +34,17 @@ def country_codes_env(var):
 
 def allowed_paid_markets():
     mode=os.getenv('PAID_MARKET_MODE','allowlist').lower()
+    if mode=='owner_managed_global':
+        # Operator accepts tax administration; this is NOT a declaration of
+        # tax exemption or verified local compliance. Provider approval is
+        # still required for every individual subscription.
+        if os.getenv('OWNER_MANAGED_TAX','false')!='true':
+            return set()
+        documented=country_codes_env('PAYPAL_DOCUMENTED_BUYER_MARKETS')
+        blocked=country_codes_env('BLOCKED_PAID_MARKETS')
+        if not documented or blocked is None:
+            return set()
+        return documented-blocked
     if mode=='allowlist':
         configured=country_codes_env('ENABLED_PAID_MARKETS')
         if not configured:

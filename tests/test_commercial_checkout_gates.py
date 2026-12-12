@@ -112,3 +112,18 @@ def test_tax_eligibility_fixture_only(configured):
     assert not eligibility("ZA","OR","yes")
     assert not eligibility("US","CA","yes")
     assert not eligibility("US","OR","")
+
+def test_owner_managed_global_policy(configured):
+    configured.setenv("PAID_MARKET_MODE","owner_managed_global")
+    configured.setenv("OWNER_MANAGED_TAX","true")
+    configured.setenv("PAYPAL_DOCUMENTED_BUYER_MARKETS","US,GB,ZA,AU")
+    configured.setenv("BLOCKED_PAID_MARKETS","ZA")
+    configured.setenv("APPROVED_US_ZERO_TAX_STATES","")
+    configured.setenv("US_MARKET_COMPLIANCE_APPROVED","false")
+    assert main.markets.allowed_paid_markets()=={"US","GB","AU"}
+    assert main.payment_ready()
+    configured.setenv("OWNER_MANAGED_TAX","false")
+    assert not main.payment_ready()
+    configured.setenv("OWNER_MANAGED_TAX","true")
+    configured.setenv("PAYPAL_DOCUMENTED_BUYER_MARKETS","*")
+    assert not main.payment_ready()
