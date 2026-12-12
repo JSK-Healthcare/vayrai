@@ -451,7 +451,7 @@ def service_enabled(t):
 
 def page(name, request, **context):
     return templates.TemplateResponse(request, name, {
-        "request":request, "site":SITE, "market_options":markets.country_options(),
+        "request":request, "site":SITE, "market_options":markets.country_options(), "owner_managed_global":os.getenv("PAID_MARKET_MODE")=="owner_managed_global" and os.getenv("OWNER_MANAGED_TAX")=="true",
         "analytics_enabled":request.cookies.get('va_analytics_consent')=='yes',
         "posthog_tracking_ready":(posthog_analytics.configured() and request.cookies.get("va_analytics_consent")=="yes"),
         "show_analytics_prompt":request.cookies.get('va_analytics_preference') not in ('yes','no'),
@@ -615,14 +615,18 @@ def payment_ready():
         "VAYRAI_RUNTIME_ROLE_REQUIRED","COMMERCIAL_RELEASE_APPROVED","OFFSITE_RECOVERY_VERIFIED",
         "PAYPAL_LIVE_BUTTON_ENABLED","PORTAL_ACCESS_REQUESTS_ENABLED","WORKFORCE_ENABLED",
         "NEXUS_KNOWLEDGE_ENABLED","NEXUS_DURABLE_STORAGE_VERIFIED","CUSTOMER_WORKER_VERIFIED",
-        "SMTP_DELIVERY_VERIFIED","US_MARKET_COMPLIANCE_APPROVED")):
-        return False
-    if mode=="postgres_commercial" and (not markets.checkout_country_enabled("US") or not workforce.ready() or not autonomy.enabled()):
+        "SMTP_DELIVERY_VERIFIED")):
         return False
     if mode=="postgres_commercial":
-        from .tax_market import approved_states
-        if not approved_states():
+        if not workforce.ready() or not autonomy.enabled() or not markets.allowed_paid_markets():
             return False
+        if os.getenv("PAID_MARKET_MODE")=="owner_managed_global":
+            if os.getenv("OWNER_MANAGED_TAX")!="true":
+                return False
+        else:
+            from .tax_market import approved_states
+            if not os.getenv("US_MARKET_COMPLIANCE_APPROVED")=="true" or not markets.checkout_country_enabled("US") or not approved_states():
+                return False
     keys = ("PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET", "PAYPAL_WEBHOOK_ID", "PAYPAL_PLAN_PRO")
     explicitly_enabled = os.getenv("BILLING_CHECKOUT_ENABLED", "false").lower() == "true"
     live_approvals = ("LEGAL_APPROVED","PRIVACY_TERMS_APPROVED","PAYPAL_WEBHOOK_TESTED",
@@ -718,14 +722,15 @@ async def subscribe(request: Request, email: str = Form(...), business: str = Fo
     commercial = database_backend()=="postgres_commercial"
     if commercial and (recurring_consent!="yes" or business_authority!="yes" or terms_version!="2026-12-12.1"):
         raise HTTPException(400,"Separate recurring-payment consent, business authority and current terms required")
-    if commercial:
+    global_tax= commercial and os.getenv("PAID_MARKET_MODE")=="owner_managed_global" and os.getenv("OWNER_MANAGED_TAX")=="true"
+    if commercial and not global_tax:
         from . import tax_market
         if not tax_market.eligibility(country_code,billing_state,export_confirmation):
             raise HTTPException(422,"Business tax jurisdiction or export eligibility not approved. No payment created.")
     tenant_id = uuid.uuid4().hex
     with db() as c:
         if commercial:
-            agreement=json.dumps({"version":"2026-12-12.1","accepted_at":iso(),"terms":True,"privacy_notice_acknowledged":True,"data_processing_terms":True,"recurring_consent":True,"business_authority":True,"currency":"USD","initial_amount":"300.00","renewal_amount":"300.00","frequency":"monthly","trial":False,"setup_fee":"0.00","billing_state":billing_state,"nonresident_export_declaration":True},sort_keys=True)
+            agreement=json.dumps({"version":"2026-12-12.1","accepted_at":iso(),"terms":True,"privacy_notice_acknowledged":True,"data_processing_terms":True,"recurring_consent":True,"business_authority":True,"currency":"USD","initial_amount":"300.00","renewal_amount":"300.00","frequency":"monthly","trial":False,"setup_fee":"0.00","billing_state":billing_state[:80],"nonresident_export_declaration":export_confirmation=="yes","tax_administration":"owner_managed" if global_tax else "reviewed_zero_tax"},sort_keys=True)
             c.execute("INSERT INTO tenants(id,email,business,plan,status,created_at,public_id,country_code,checkout_consent) VALUES(?,?,?,?,'pending',?,?,?,?)",(tenant_id,email,business,plan,iso(),secrets.token_urlsafe(12),country_code,agreement))
         else:
             c.execute("INSERT INTO tenants(id,email,business,plan,status,created_at,public_id,country_code) VALUES(?,?,?,?,'pending',?,?,?)", (tenant_id, email, business, plan, iso(), secrets.token_urlsafe(12),country_code))
