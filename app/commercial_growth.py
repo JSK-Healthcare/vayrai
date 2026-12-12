@@ -3,7 +3,9 @@ import json
 import hashlib
 import os
 from datetime import datetime, timedelta, timezone
-from . import growth_director, model_router
+from . import growth_director, model_router, free_generation, nurture
+import httpx
+import asyncio
 
 def flag(key):
     return os.getenv(key,"false").lower()=="true"
@@ -53,22 +55,30 @@ async def daily(db,send_mail,site):
         return {"enabled":False}
     now=datetime.now(timezone.utc)
     day=now.date().isoformat()
+    # Separate strictly free, public-brand-only route. No customer records.
+    strict_free=flag("COMMERCIAL_BRAND_FREE_AI_ENABLED") and flag("MODEL_OPENROUTER_FREE_VERIFIED") and flag("MODEL_OPENROUTER_TERMS_REVIEWED") and bool(os.getenv("OPENROUTER_API_KEY"))
+    provider_ready=strict_free or model_router.available()
     with db() as c:
         result=growth_director.cycle(c)
-        ai_attempt=flag("COMMERCIAL_AI_DRAFTS_ENABLED") and model_router.available() and reserve_once(c,"commercial:ai:"+day)
+        ai_attempt=flag("COMMERCIAL_AI_DRAFTS_ENABLED") and provider_ready and reserve_once(c,"commercial:ai:"+day)
     generated=False
-    model_status="not_requested" if not flag("COMMERCIAL_AI_DRAFTS_ENABLED") else ("attempted" if ai_attempt else ("daily_attempt_reserved" if model_router.available() else "no_approved_provider_available"))
+    model_status="not_requested" if not flag("COMMERCIAL_AI_DRAFTS_ENABLED") else ("attempted" if ai_attempt else ("daily_attempt_reserved" if provider_ready else "no_approved_provider_available"))
     if ai_attempt:
         try:
             # Only fixed public brand context, no customer data or paid model fallback.
-            out=await model_router.run(db,"marketing",{"channel":"linkedin","topic":"free assessment"},consent=True)
+            if strict_free:
+                async with httpx.AsyncClient(timeout=httpx.Timeout(35,connect=5),follow_redirects=False,trust_env=False) as client:
+                    out=await free_generation.generate(client,"marketing",{"channel":"linkedin","topic":"free assessment"})
+                if out.get("result")!="passed_zero_cost_structured_output":raise ValueError("Unverified free output")
+            else:
+                out=await model_router.run(db,"marketing",{"channel":"linkedin","topic":"free assessment"},consent=True)
             with db() as c:
                 c.execute("INSERT INTO growth_director_drafts(id,run_day,channel,headline,body,state) VALUES(?,?,?,?,?,?)",
                     (day+":ai_review",day,"ai_review","AI campaign concept — review required",json.dumps(out,ensure_ascii=False),"awaiting_review"))
             generated=True
             model_status="generated"
-        except (ValueError,RuntimeError,TypeError,KeyError):
-            model_status="provider_or_quota_unavailable"
+        except (httpx.HTTPError,ValueError,RuntimeError,TypeError,KeyError) as exc:
+            model_status=free_generation.safe_error(exc) if strict_free else "provider_or_quota_unavailable"
     reminders=0
     if flag("COMMERCIAL_SERVICE_REMINDERS_ENABLED"):
         # Contractual service notice only, never a prospect or marketing list.
