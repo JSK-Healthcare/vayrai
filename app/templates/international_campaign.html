@@ -1,0 +1,13 @@
+{% extends 'base.html' %}
+{% block title %}{{labels[0]}} | VAYRAI{% endblock %}
+{% block description %}{{labels[1]}}{% endblock %}
+{% block content %}
+<section class="hero" lang="{{language}}"><div class="eyebrow">VAYRAI · Professional</div>
+<h1>{{labels[0]}}</h1><p class="sub">{{labels[1] if variant=='A' else labels[2]}}</p>
+<p>USD 300 / month · Professional</p>
+<a class="button" href="/subscription?ref=campaign">{{labels[3]}} →</a>
+<a class="button alt" href="/assessment">{{labels[4]}}</a>
+<p class="fine">Subscription terms, checkout and service support are currently in English.</p>
+<nav aria-label="Language" style="display:flex;flex-wrap:wrap;gap:12px">{% for code,name in languages.items() %}<a href="/campaign/{{code}}" hreflang="{{code}}">{{name}}</a>{% endfor %}</nav>
+</section>
+{% endblock %}
