@@ -15,7 +15,7 @@ import httpx
 KEY = "9c47c638af224a92a4fbc69e3d7b5e81"  # public IndexNow ownership token
 HOSTS = {"vayrai.com", "www.vayrai.com"}
 LANGUAGES = ("en","es","fr","pt","de")
-PUBLIC_PATHS = ("/","/assessment","/subscription","/workforce","/growth-director","/growth-director/insights","/guides/business-automation","/partners","/newsletter")
+PUBLIC_PATHS = ("/","/assessment","/subscription","/workforce","/growth-director","/growth-director/insights","/guides/business-automation","/partners","/newsletter","/omni3")
 CHECKS = ("/","/robots.txt","/sitemap.xml","/subscription","/privacy","/terms","/health")
 STATE = {"checked_at":None,"checks":[],"indexnow":"awaiting first check","sitemap_urls":0,"source":"Single deployment region; not a global availability guarantee"}
 
