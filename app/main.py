@@ -238,6 +238,8 @@ async def security_headers(request: Request, call_next):
     if request.url.path.startswith(("/portal","/paypal","/optin","/internal","/customer-assistant","/intelligence/live","/intelligence/try","/checkout","/subscribe","/owner")):
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
+    if request.url.path=="/subscription":
+        response.headers["Cache-Control"]="no-store"
     if os.getenv("APP_ENV") == "production":
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
