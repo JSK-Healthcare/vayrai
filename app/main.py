@@ -224,6 +224,9 @@ async def visibility_lifespan(app_instance):
             if omni3_models.enabled():tasks.append(asyncio.create_task(omni3_models.loop(db)))
             tasks.append(asyncio.create_task(omni3_integrations.loop(db,PP_MODE,SITE,paypal_plan_contract_valid)))
             if omni4.enabled():tasks.append(asyncio.create_task(omni4.loop(db)))
+            if os.getenv("JSK_ACCEPTANCE_TEST_20261212")=="true":
+                from . import jsk_acceptance
+                tasks.append(asyncio.create_task(jsk_acceptance.run(db)))
         try:
             yield
         finally:
