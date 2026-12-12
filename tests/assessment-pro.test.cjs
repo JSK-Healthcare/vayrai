@@ -1,0 +1,33 @@
+const {test}=require("node:test");
+const assert=require("node:assert/strict");
+const {build,profiles}=require("../app/static/assessment-pro.js");
+const a={business:"Example Business",offer:"Local services",location:"Durban",industry:"professional",model:"b2b",market:"local",stage:"established",size:"small",goal:"sales",channel:"referral",bottleneck:"conversion",constraint:"budget",industryFocus:"intake",visibility:"some",followup:"manual",content:"sometimes",operations:"some",retention:"low",financial:"some",data:"low",currency:"ZAR",enquiries:"100",outcomes:"20",revenue:"50000",variableCost:"30000",marketingSpend:"5000",hours:"8"};
+test("all 16 sectors produce distinct plans and specific safeguards",()=>{
+ assert.equal(Object.keys(profiles).length,16);
+ const plans=Object.keys(profiles).map(industry=>build({...a,industry}));
+ assert.equal(new Set(plans.map(p=>p.industrySpecific[0])).size,16);
+ assert.equal(new Set(plans.map(p=>p.governance)).size,16);
+ assert.match(build({...a,industry:"clinic"}).governance,/patient information/);
+ for(const p of plans){assert.equal(p.dimensions.length,7);assert.equal(p.roadmap.length,4);assert.equal(p.business,a.business);}
+});
+test("individual priorities change with actual bottlenecks, goal, and industry focus",()=>{
+ const x=build(a);
+ const y=build({...a,goal:"profit",bottleneck:"margin",industryFocus:"delivery",offer:"Enterprise systems",constraint:"capacity",model:"mixed",market:"international",stage:"scale",size:"large"});
+ assert.equal(x.dimensions[0].key,"followup");
+ assert.notEqual(x.dimensions[0].key,y.dimensions[0].key);
+ assert.notDeepEqual(x.roadmap,y.roadmap);
+ assert.match(y.context.join(" "),/Enterprise systems/);
+ assert.match(y.industrySpecific.join(" "),/Localise/);
+});
+test("self-reported calculations and honest missing data",()=>{
+ const r=build(a);
+ assert.match(r.baseline.join(" "),/20.0%/);
+ assert.match(r.baseline.join(" "),/ZAR 20,000/);
+ assert.match(r.baseline.join(" "),/ZAR 15,000/);
+ assert.match(r.baseline.join(" "),/ZAR 250/);
+ assert.match(build({...a,enquiries:"",outcomes:"",revenue:"",variableCost:""}).baseline.join(" "),/not available/);
+ assert.throws(()=>build({...a,outcomes:"101"}));
+ assert.throws(()=>build({...a,revenue:"-1"}));
+ assert.throws(()=>build({...a,industry:"constructor"}));
+ assert.match(r.note,/not an industry benchmark/);
+});
