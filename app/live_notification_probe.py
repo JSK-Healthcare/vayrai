@@ -78,6 +78,25 @@ async def run(db,plan_valid,site):
             phase="signed_event_reconciliation"
             # Retrieve only this event type, bounded time window and page count.
             for _ in range(12):
+                # Provider list views can lag delivery. Use the actual signed
+                # ledger IDs to query provider event details directly.
+                with db() as c:
+                    recorded_ids=[r[0] for r in c.execute("SELECT id FROM webhook_events ORDER BY id LIMIT 20").fetchall()]
+                for eid in recorded_ids:
+                    if not isinstance(eid,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,120}",eid):
+                        continue
+                    details=await client.get(API+"/v1/notifications/webhooks-events/"+eid,headers=h)
+                    if details.status_code!=200:
+                        print("VAYRAI_LIVE_NOTIFICATION direct_event_http="+str(details.status_code),flush=True)
+                        continue
+                    e=details.json()
+                    if e.get("id")==eid and e.get("event_type")=="BILLING.SUBSCRIPTION.CREATED" and e.get("resource",{}).get("id")==ident:
+                        with db() as c:
+                            tenants=c.execute("SELECT count(*) FROM tenants").fetchone()[0]
+                            receipts=c.execute("SELECT count(*) FROM payment_receipts").fetchone()[0]
+                        if tenants or receipts:raise RuntimeError("Unexpected real account or receipt")
+                        print("VAYRAI_LIVE_NOTIFICATION PASSED signed_created_event=true provider_record_matched=true customer_accounts=0 payment_receipts=0 real_charges=0",flush=True)
+                        return
                 found=None
                 for page in range(1,4):
                     response=await client.get(API+"/v1/notifications/webhooks-events",headers=h,params={"start_time":state["started"],"event_type":"BILLING.SUBSCRIPTION.CREATED","page_size":20,"page":page})
