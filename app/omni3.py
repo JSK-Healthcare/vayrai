@@ -8,7 +8,7 @@ import asyncio
 import json
 import os
 from datetime import datetime, timezone
-from . import autonomy, commercial_growth, growth_director, workforce
+from . import autonomy, commercial_growth, growth_director, workforce, growth_scorecard, model_router, nextgen, social
 
 # Role name | primary evidence signal | reviewable action
 GROUPS = (
@@ -140,6 +140,18 @@ def departments():
 def enabled():
     return os.getenv("OMNI3_ENABLED","true")=="true"
 def utcnow():return datetime.now(timezone.utc)
+def self_check():
+    roles=catalog()
+    expected=(8,15,12,10,10,10,8,12,8,7)
+    assert tuple(len(group[1]) for group in GROUPS)==expected
+    assert len(roles)==len({r["id"] for r in roles})==100
+    assert len({r["name"] for r in roles})==100
+    assert len(assignments({"active":0}))==100
+    assert decide({"availability_gap":1})=="Investigate confirmed public access failures"
+    assert decide({"delivery_gap":1})=="Review paid customer access delivery"
+    assert decide({"pending":1})=="Review unresolved checkout evidence"
+    assert sum(r["status"]=="evidence_available" for r in assignments({}))==0
+    return {"roles":100,"departments":10,"executives":8,"policy_checks":"passed"}
 def decide(e):
     if e.get("availability_gap",0)>0:return "Investigate confirmed public access failures"
     if e.get("delivery_gap",0)>0:return "Review paid customer access delivery"
@@ -189,6 +201,9 @@ def cycle(db,visibility):
             prior=old.get("evidence",{}) if old else {}
             delta={k:v-prior[k] for k,v in e.items() if type(v) in (int,float) and type(prior.get(k)) in (int,float)}
             e["history"]=int(old.get("observations",0))+1 if old else 1
+            e["provider_count"]=len({x["provider"] for x in model_router.catalog() if x["available"]})
+            e["languages"]=len(nextgen.COPY) if nextgen.enabled() else 0
+            e["integrations"]=len(social.configured_profiles())
             tasks=assignments(e)
             report={"version":3,"hour":hour,"observed_at":now.isoformat(),"evidence":e,"delta":delta,"priority":priority,
                     "observations":e["history"],"assignments":tasks,"external_actions":0,"new_paid_model_calls":0,
@@ -203,6 +218,11 @@ def cycle(db,visibility):
         except Exception:
             c.execute("ROLLBACK");raise
 async def loop(db,visibility_snapshot):
+    try:
+        print("VAYRAI_OMNI3_SELF_CHECK "+json.dumps(self_check(),sort_keys=True),flush=True)
+    except Exception as exc:
+        print("VAYRAI_OMNI3_SELF_CHECK failed="+type(exc).__name__,flush=True)
+        return
     await asyncio.sleep(30)
     while True:
         try:
@@ -220,4 +240,14 @@ def tenant_status(c,tenant_id):
     scope=workforce.scope_for(tenant_id)
     if not workforce.eligible(c,scope):raise ValueError("Paid workforce access required")
     missions=workforce.listing(c,scope)
-    return {"mission_count":len(missions),"missions":[{"id":m["id"],"state":m["mission"]["state"],"updated_at":m["updated_at"]} for m in missions]}
+    evidence={"queued":sum(m["mission"]["state"]=="queued" for m in missions)}
+    if growth_scorecard.ready():
+        score=growth_scorecard.snapshot(c,scope)
+        activity=growth_scorecard.activity(c,tenant_id)
+        evidence.update({"history":len(score["records"]),"assessments":None,
+                         "articles":int(activity["content_records"]),"priority":"Prioritise "+score["next_objective"]})
+    selected=assignments(evidence)
+    return {"mission_count":len(missions),"missions":[{"id":m["id"],"state":m["mission"]["state"],"updated_at":m["updated_at"]} for m in missions],
+            "priority":evidence.get("priority","Record a private growth baseline to personalise priorities"),
+            "assignments":[{"name":a["name"],"department":a["department"],"action":a["action"]} for a in selected if a["status"]=="evidence_available"],
+            "evidence_available":sum(a["status"]=="evidence_available" for a in selected)}
