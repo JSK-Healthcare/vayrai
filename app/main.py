@@ -475,7 +475,7 @@ async def public_subscription_page(request: Request):
         and os.getenv("PAYPAL_MODE") == "live"
         and os.getenv("BILLING_CHECKOUT_ENABLED", "false").lower() == "true"
         and os.getenv("NEXUS_PUBLIC_DEMO_ONLY", "false").lower() != "true"
-        and all(os.getenv(k, "false").lower() == "true" for k in needed)
+        and all(os.getenv(k, "false").lower() == "true" or (k=="PAYPAL_BILLING_RECONCILED" and first_live_payment_release()) for k in needed)
         and payment_ready()
     )
     return page("subscription.html", request, paypal_live_button_ready=live_button_ready)
@@ -607,6 +607,13 @@ async def audit(request: Request, email: str = Form(...), business: str = Form(.
     return page("message.html", request, title="Request received", message="Thank you. Your review request is recorded. A preliminary checklist can be emailed after automated delivery is activated. No website inspection or guaranteed result is claimed.")
 
 
+def first_live_payment_release():
+    """Allow one authorized first checkout without falsely claiming live settlement."""
+    return (database_backend()=="postgres_commercial"
+            and os.getenv("FIRST_LIVE_PAYMENT_RELEASE_APPROVED")=="true"
+            and os.getenv("LIVE_NOTIFICATION_CREATED_VERIFIED")=="true"
+            and os.getenv("PAYPAL_BILLING_RECONCILED","false")!="true")
+
 def payment_ready():
     mode=database_backend()
     if mode in ("postgres_stage","postgres_pilot"):
@@ -632,7 +639,9 @@ def payment_ready():
     live_approvals = ("LEGAL_APPROVED","PRIVACY_TERMS_APPROVED","PAYPAL_WEBHOOK_TESTED",
                       "PAYPAL_BILLING_RECONCILED","PORTAL_SECURITY_REVIEWED",
                       "CANCELLATION_REFUND_TESTED","DATABASE_BACKUP_VERIFIED","HOSTING_SECURITY_TESTED")
-    legal_gate = PP_MODE != "live" or (os.getenv('APP_ENV')=='production' and all(os.getenv(g,'false').lower()=='true' for g in live_approvals))
+    legal_gate = PP_MODE != "live" or (os.getenv('APP_ENV')=='production' and all(
+        os.getenv(g,'false').lower()=='true' or (g=="PAYPAL_BILLING_RECONCILED" and first_live_payment_release())
+        for g in live_approvals))
     configured_plan = os.getenv("PAYPAL_PLAN_PRO", "")
     plan_matches_environment = bool(re.fullmatch(r"P-[A-Za-z0-9]+", configured_plan)) and (
         (PP_MODE == "live" and configured_plan == PRO_PLAN_ID)
@@ -731,7 +740,20 @@ async def subscribe(request: Request, email: str = Form(...), business: str = Fo
     with db() as c:
         if commercial:
             agreement=json.dumps({"version":"2026-12-12.1","accepted_at":iso(),"terms":True,"privacy_notice_acknowledged":True,"data_processing_terms":True,"recurring_consent":True,"business_authority":True,"currency":"USD","initial_amount":"300.00","renewal_amount":"300.00","frequency":"monthly","trial":False,"setup_fee":"0.00","billing_state":billing_state[:80],"nonresident_export_declaration":export_confirmation=="yes","tax_administration":"owner_managed" if global_tax else "reviewed_zero_tax"},sort_keys=True)
-            c.execute("INSERT INTO tenants(id,email,business,plan,status,created_at,public_id,country_code,checkout_consent) VALUES(?,?,?,?,'pending',?,?,?,?)",(tenant_id,email,business,plan,iso(),secrets.token_urlsafe(12),country_code,agreement))
+            if first_live_payment_release():
+                # Serialize the first checkout, including pending provider approvals.
+                # Failed/abandoned attempts require operator review before reopening.
+                c.execute("BEGIN IMMEDIATE")
+                try:
+                    if c.execute("SELECT COUNT(*) FROM tenants").fetchone()[0]:
+                        raise HTTPException(409,"Initial subscription is awaiting payment reconciliation. Please contact support.")
+                    c.execute("INSERT INTO tenants(id,email,business,plan,status,created_at,public_id,country_code,checkout_consent) VALUES(?,?,?,?,'pending',?,?,?,?)",(tenant_id,email,business,plan,iso(),secrets.token_urlsafe(12),country_code,agreement))
+                    c.execute("COMMIT")
+                except Exception:
+                    c.execute("ROLLBACK")
+                    raise
+            else:
+                c.execute("INSERT INTO tenants(id,email,business,plan,status,created_at,public_id,country_code,checkout_consent) VALUES(?,?,?,?,'pending',?,?,?,?)",(tenant_id,email,business,plan,iso(),secrets.token_urlsafe(12),country_code,agreement))
         else:
             c.execute("INSERT INTO tenants(id,email,business,plan,status,created_at,public_id,country_code) VALUES(?,?,?,?,'pending',?,?,?)", (tenant_id, email, business, plan, iso(), secrets.token_urlsafe(12),country_code))
     plan_id = os.getenv("PAYPAL_PLAN_PRO")
