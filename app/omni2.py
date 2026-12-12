@@ -70,3 +70,14 @@ def paid_context(c,tenant):
     if not c.execute("SELECT 1 FROM payment_receipts WHERE tenant_id=?",(tenant["id"],)).fetchone():raise ValueError("Verified payment required.")
     scope=workforce.scope_for(tenant["id"])
     return {"memory":nexus_intelligence.knowledge_ready(),"projects":omni.ready(),"scorecard":growth_scorecard.ready(),"operations":business_ops.eligible(c,tenant["id"]),"workforce":workforce.eligible(c,scope)}
+
+
+def intake_key(tenant):
+    import hashlib
+    return 'omni2:intake:'+hashlib.sha256(tenant.encode()).hexdigest()
+def intake_enabled(c,tenant):
+    row=c.execute('SELECT count FROM counters WHERE key=?',(intake_key(tenant),)).fetchone()
+    return enabled() and os.getenv('OMNI2_CRM_INTAKE_ENABLED')=='true' and bool(row and row[0]==1) and workforce.eligible(c,workforce.scope_for(tenant)) and bool(c.execute('SELECT 1 FROM payment_receipts WHERE tenant_id=?',(tenant,)).fetchone())
+def set_intake(c,tenant,on):
+    if not enabled() or os.getenv('OMNI2_CRM_INTAKE_ENABLED')!='true':raise ValueError('Intake unavailable.')
+    c.execute('INSERT INTO counters(key,count) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET count=excluded.count',(intake_key(tenant),int(on)))
