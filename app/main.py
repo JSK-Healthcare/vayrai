@@ -520,7 +520,7 @@ def service_enabled(t):
 
 def page(name, request, **context):
     return templates.TemplateResponse(request, name, {
-        "request":request, "site":SITE, "canonical_origin":public_marketing_origin(), "canonical_eligible":global_visibility.eligible(request.url.path), "market_options":markets.country_options(), "owner_managed_global":os.getenv("PAID_MARKET_MODE")=="owner_managed_global" and os.getenv("OWNER_MANAGED_TAX")=="true",
+        "request":request, "site":SITE, "google_verification":os.getenv("GOOGLE_SITE_VERIFICATION","") if re.fullmatch(r"[A-Za-z0-9_-]{10,200}",os.getenv("GOOGLE_SITE_VERIFICATION","")) else "", "bing_verification":os.getenv("BING_SITE_VERIFICATION","") if re.fullmatch(r"[A-Za-z0-9_-]{10,200}",os.getenv("BING_SITE_VERIFICATION","")) else "", "canonical_origin":public_marketing_origin(), "canonical_eligible":global_visibility.eligible(request.url.path), "market_options":markets.country_options(), "owner_managed_global":os.getenv("PAID_MARKET_MODE")=="owner_managed_global" and os.getenv("OWNER_MANAGED_TAX")=="true",
         "analytics_enabled":request.cookies.get('va_analytics_consent')=='yes',
         "posthog_tracking_ready":(posthog_analytics.configured() and request.cookies.get("va_analytics_consent")=="yes"),
         "show_analytics_prompt":request.cookies.get('va_analytics_preference') not in ('yes','no'),
