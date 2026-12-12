@@ -111,6 +111,11 @@ def advance(p,model=None):
     t=next_task(p)
     if not t:raise ValueError("Mission not runnable")
     t["artifact"]=output(p,t["id"]);t["model"]=model;t["state"]="complete"
+    if p.get("private_context"):
+        relevant={"coordinate":("brand","objective"),"research":("competitor","product"),"strategy":("objective","product","brand"),"creative":("brand","product","policy"),"sales":("product","faq"),"operations":("objective","policy","faq"),"review":("policy","reputation")}[t["id"]]
+        t["artifact"]["items"].extend("Owner-entered context (verify before use): "+r["title"]+" — "+r["body"] for r in p["private_context"] if r["kind"] in relevant)
+    if t["id"] in ("coordinate","strategy","review") and p.get("private_metrics"):
+        t["artifact"]["items"].extend("Subscriber-reported change: "+r["label"]+" "+str(r["delta"])+" "+r["unit"]+" ("+r["direction"]+"). Review comparable periods." for r in p["private_metrics"])
     event(p,"task_completed",t["id"])
     if all(x["state"]=="complete" for x in p["tasks"]):
         p["state"]="awaiting_review";event(p,"review_required")
@@ -148,13 +153,22 @@ def _decode(row):
         if d["scope"]!=row["scope"] or d["id"]!=row["id"] or d["version"]!=row["version"] or d["mission"]["state"]!=row["state"]:raise ValueError()
         return {"id":row["id"],"version":row["version"],"mission":d["mission"],"updated_at":row["updated_at"]}
     except (InvalidToken,KeyError,ValueError,TypeError):raise ValueError("Mission integrity check failed") from None
-def create(c,scope,industry,objective,channel,use_models=False,weekly_key=None):
+def create(c,scope,industry,objective,channel,use_models=False,weekly_key=None,include_context=False):
     if weekly_key is not None and scope!="brand" and (not scope.startswith("tenant:") or not growth_scorecard.ready()):raise ValueError("Recurring schedule unavailable")
     if not ready() or not eligible(c,scope):raise ValueError("Workforce is not enabled for this account")
     p=mission(industry,objective,channel,scope=="brand",use_models)
     if scope.startswith("tenant:"):
         # Use generic project labels instead of sending or duplicating business records.
         p["business"]="Your business"
+        if os.getenv("OMNI2_ENABLED")=="true" and (include_context or weekly_key is not None):
+            tenant=scope[7:]
+            row=c.execute("SELECT business FROM tenants WHERE id=?",(tenant,)).fetchone()
+            p["business"]=str(row[0])[:180] if row else "Your business"
+            records=nexus_intelligence.records(c,tenant)
+            # Owner-entered facts stay inside encrypted mission storage. Never in model_task().
+            p["private_context"]=[{"kind":r["kind"],"title":r["title"],"body":r["body"][:450]} for r in records if r["kind"] in ("brand","product","objective","competitor","reputation","policy","faq")][:6]
+            evidence=growth_scorecard.snapshot(c,scope)
+            p["private_metrics"]=[{"label":x["label"],"direction":x["direction"],"delta":x["delta"],"unit":x["unit"]} for x in evidence["rows"] if x["direction"]!="unmeasured"][:8]
     ident=uuid.uuid4().hex;now=stamp();event(p,"queued")
     blob=_encode(p,scope,ident,1)
     c.execute("BEGIN IMMEDIATE")
