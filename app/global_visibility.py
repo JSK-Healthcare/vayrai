@@ -3,6 +3,8 @@ import asyncio
 import hashlib
 import json
 import os
+import socket
+import ssl
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -66,6 +68,16 @@ def save_state(path,value):
     temp.write_text(json.dumps(value))
     temp.replace(path)
 
+def failure_kind(exc):
+    seen=set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        if isinstance(exc,socket.gaierror):return "DNS resolution"
+        if isinstance(exc,ssl.SSLError):return "TLS certificate or handshake"
+        if isinstance(exc,httpx.TimeoutException):return "HTTP timeout"
+        exc=exc.__cause__ or exc.__context__
+    return "Connection or response validation failure"
+
 async def cycle(base,state_path):
     global STATE
     base=origin(base)
@@ -82,16 +94,25 @@ async def cycle(base,state_path):
                     urls=sitemap_urls(r.content,base)
                     ok=bool(urls) and base+"/" in urls
                 if path=="/health" and ok:ok=r.json().get("status")=="ok"
-                checks.append({"path":path,"http":r.status_code,"ok":ok,"ms":round((time.monotonic()-started)*1000)})
-            except Exception:
-                checks.append({"path":path,"http":None,"ok":False,"ms":None})
+                checks.append({"path":path,"host":urlsplit(base).netloc,"final_host":r.url.host,"http":r.status_code,"ok":ok,"ms":round((time.monotonic()-started)*1000),"error":None})
+            except Exception as exc:
+                checks.append({"path":path,"host":urlsplit(base).netloc,"http":None,"ok":False,"ms":round((time.monotonic()-started)*1000),"error":failure_kind(exc)})
+        canonical_checks=list(checks)
+        alternate="https://"+next(host for host in HOSTS if host!=urlsplit(base).netloc)
+        for path in ("/","/robots.txt","/sitemap.xml"):
+            started=time.monotonic()
+            try:
+                r=await get_owned(c,alternate+path)
+                checks.append({"path":path,"host":urlsplit(alternate).netloc,"final_host":r.url.host,"http":r.status_code,"ok":r.status_code==200,"ms":round((time.monotonic()-started)*1000),"error":None})
+            except Exception as exc:
+                checks.append({"path":path,"host":urlsplit(alternate).netloc,"http":None,"ok":False,"ms":round((time.monotonic()-started)*1000),"error":failure_kind(exc)})
         prior=read_state(state_path)
         notified=prior.get("notified",{})
-        outcome="not yet submitted"
+        outcome="blocked until canonical homepage, robots and sitemap are reachable"
         # Notify on new URLs or changed stable HTML metadata/content; ignore consented variants
         # by using no cookies and strip scripts, form tokens, and transient UI from the fingerprint.
         changed={}
-        if urls and all(x["ok"] for x in checks if x["path"] in ("/","/robots.txt","/sitemap.xml")):
+        if urls and all(x["ok"] for x in canonical_checks if x["path"] in ("/","/robots.txt","/sitemap.xml")):
             import re
             for url in urls[:40]:
                 try:
@@ -111,7 +132,7 @@ async def cycle(base,state_path):
                 try:
                     key_url=base+"/"+KEY+".txt"
                     proof=await get_owned(c,key_url)
-                    if proof.status_code!=200 or proof.text.strip()!=KEY:
+                    if proof.status_code!=200 or proof.url.host!=urlsplit(base).netloc or proof.text.strip()!=KEY:
                         outcome="ownership key not reachable"
                     elif time.time()-float(prior.get("attempt_at",0))<86400:
                         outcome="daily notification limit"
