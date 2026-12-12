@@ -619,6 +619,10 @@ def payment_ready():
         return False
     if mode=="postgres_commercial" and (not markets.checkout_country_enabled("US") or not workforce.ready() or not autonomy.enabled()):
         return False
+    if mode=="postgres_commercial":
+        from .tax_market import approved_states
+        if not approved_states():
+            return False
     keys = ("PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET", "PAYPAL_WEBHOOK_ID", "PAYPAL_PLAN_PRO")
     explicitly_enabled = os.getenv("BILLING_CHECKOUT_ENABLED", "false").lower() == "true"
     live_approvals = ("LEGAL_APPROVED","PRIVACY_TERMS_APPROVED","PAYPAL_WEBHOOK_TESTED",
@@ -696,7 +700,7 @@ async def paypal_token():
         return r.json()["access_token"]
 
 @app.post("/subscribe")
-async def subscribe(request: Request, email: str = Form(...), business: str = Form(...), plan: str = Form("professional"), consent: str = Form(""), website_field: str = Form(""), country_code: str = Form("US"), recurring_consent: str = Form(""), business_authority: str = Form(""), terms_version: str = Form("")):
+async def subscribe(request: Request, email: str = Form(...), business: str = Form(...), plan: str = Form("professional"), consent: str = Form(""), website_field: str = Form(""), country_code: str = Form("US"), recurring_consent: str = Form(""), business_authority: str = Form(""), terms_version: str = Form(""), billing_state: str = Form(""), export_confirmation: str = Form("")):
     throttle(request, "subscribe", 6)
     if website_field or consent != "yes" or plan not in PLAN_PRICES:
         raise HTTPException(400, "Invalid signup")
@@ -714,10 +718,14 @@ async def subscribe(request: Request, email: str = Form(...), business: str = Fo
     commercial = database_backend()=="postgres_commercial"
     if commercial and (recurring_consent!="yes" or business_authority!="yes" or terms_version!="2026-12-12.1"):
         raise HTTPException(400,"Separate recurring-payment consent, business authority and current terms required")
+    if commercial:
+        from . import tax_market
+        if not tax_market.eligibility(country_code,billing_state,export_confirmation):
+            raise HTTPException(422,"Business tax jurisdiction or export eligibility not approved. No payment created.")
     tenant_id = uuid.uuid4().hex
     with db() as c:
         if commercial:
-            agreement=json.dumps({"version":"2026-12-12.1","accepted_at":iso(),"terms":True,"privacy_notice_acknowledged":True,"data_processing_terms":True,"recurring_consent":True,"business_authority":True,"currency":"USD","initial_amount":"300.00","renewal_amount":"300.00","frequency":"monthly","trial":False,"setup_fee":"0.00"},sort_keys=True)
+            agreement=json.dumps({"version":"2026-12-12.1","accepted_at":iso(),"terms":True,"privacy_notice_acknowledged":True,"data_processing_terms":True,"recurring_consent":True,"business_authority":True,"currency":"USD","initial_amount":"300.00","renewal_amount":"300.00","frequency":"monthly","trial":False,"setup_fee":"0.00","billing_state":billing_state,"nonresident_export_declaration":True},sort_keys=True)
             c.execute("INSERT INTO tenants(id,email,business,plan,status,created_at,public_id,country_code,checkout_consent) VALUES(?,?,?,?,'pending',?,?,?,?)",(tenant_id,email,business,plan,iso(),secrets.token_urlsafe(12),country_code,agreement))
         else:
             c.execute("INSERT INTO tenants(id,email,business,plan,status,created_at,public_id,country_code) VALUES(?,?,?,?,'pending',?,?,?)", (tenant_id, email, business, plan, iso(), secrets.token_urlsafe(12),country_code))

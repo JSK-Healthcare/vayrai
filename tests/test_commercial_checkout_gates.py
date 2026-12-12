@@ -9,7 +9,7 @@ def configured(monkeypatch):
         "PAYPAL_MODE":"live","VAYRAI_RUNTIME_ROLE_REQUIRED":"true",
         "NEXUS_PUBLIC_DEMO_ONLY":"false","RUNTIME_ROLE_BOOTSTRAP_ENABLED":"false",
         "BILLING_CHECKOUT_ENABLED":"true","AUTONOMY_ENABLED":"true",
-        "AUTONOMY_KILL_SWITCH":"false","ENABLED_PAID_MARKETS":"US",
+        "AUTONOMY_KILL_SWITCH":"false","ENABLED_PAID_MARKETS":"US","APPROVED_US_ZERO_TAX_STATES":"OR",
         "NEXUS_KNOWLEDGE_ENABLED":"true","NEXUS_DURABLE_STORAGE_VERIFIED":"true",
         "WORKFORCE_ENABLED":"true","PORTAL_ACCESS_REQUESTS_ENABLED":"true",
         "PAYPAL_LIVE_BUTTON_ENABLED":"true","COMMERCIAL_RELEASE_APPROVED":"true",
@@ -88,3 +88,27 @@ def test_public_processor_terms(configured):
     response=TestClient(main.app).get("/data-processing")
     assert response.status_code==200
     assert "Supabase" in response.text and "independent payment controller" in response.text
+
+@pytest.mark.parametrize("states",["","ALL","OR,INVALID"])
+def test_empty_or_invalid_tax_allowlist_keeps_checkout_closed(configured,states):
+    configured.setenv("APPROVED_US_ZERO_TAX_STATES",states)
+    assert not main.payment_ready()
+
+@pytest.mark.parametrize("changes",[{"billing_state":"CA"},{"billing_state":""},{"export_confirmation":""}])
+def test_unapproved_jurisdiction_or_missing_export_declaration_rejected(configured,changes):
+    configured.setattr(main,"throttle",lambda *args:None)
+    def denied():
+        raise AssertionError("No account write or provider request permitted")
+    configured.setattr(main,"db",denied)
+    form={"email":"synthetic@example.invalid","business":"Fixture LLC","country_code":"US",
+          "consent":"yes","recurring_consent":"yes","business_authority":"yes","terms_version":"2026-12-12.1",
+          "billing_state":"OR","export_confirmation":"yes"}
+    form.update(changes)
+    assert TestClient(main.app).post("/subscribe",data=form).status_code==422
+
+def test_tax_eligibility_fixture_only(configured):
+    from app.tax_market import eligibility
+    assert eligibility("US","OR","yes")
+    assert not eligibility("ZA","OR","yes")
+    assert not eligibility("US","CA","yes")
+    assert not eligibility("US","OR","")
