@@ -5,7 +5,7 @@ The only automatic action is writing internal evidence artifacts.
 import asyncio,json,os,time,uuid
 from datetime import datetime,timezone,timedelta
 import httpx
-from . import omni3,autonomy,growth_director,workforce,model_router,free_generation
+from . import omni3,autonomy,growth_director,workforce,model_router,free_generation,commercial_growth,growth_scorecard
 
 PREFIX="os_agent3_"
 VOTES={"proceed","collect_evidence","escalate"}
@@ -35,6 +35,7 @@ def reconcile(votes,local):
     if len(distinct)<2:return {"status":"insufficient_independent_votes","decision":local}
     choices={v["decision"] for v in votes}
     if len(choices)!=1:return {"status":"disagreement","decision":"escalate"}
+    if len({v.get("model",v["provider"]) for v in votes})<2:return {"status":"model_identity_not_distinct","decision":local}
     choice=next(iter(choices))
     if choice!=local:return {"status":"policy_conflict","decision":"escalate"}
     return {"status":"agreement","decision":choice}
@@ -104,7 +105,7 @@ async def consensus(db,role,result):
                 votes.append({"provider":m.provider,"model":label,"decision":choice,"rationale":vote["specialist_tasks"],"evidence_gaps":vote["evidence_gaps"]})
             except Exception:
                 with db() as c:model_router.outcome(c,m,False,day)
-    return {**reconcile(votes,result["decision"]),"votes":votes,"attempted_providers":len(attempted)}
+    return {**reconcile(votes,result["decision"]),"votes":votes,"attempted_providers":len(attempted),"scope":"internal analysis only"}
 def finish(db,job,result,consensus_result,duration):
     with db() as c:
         c.execute("BEGIN IMMEDIATE")
@@ -122,11 +123,34 @@ def finish(db,job,result,consensus_result,duration):
             c.execute("UPDATE growth_director_drafts SET state=?,body=? WHERE id=?",(state,json.dumps(data),job["id"]))
             c.execute("COMMIT");return True
         except Exception:c.execute("ROLLBACK");raise
+def execute_adapter(db,role,job):
+    """Read actual current first-party evidence and produce an auditable result."""
+    e=dict(job["evidence"]);signal=role["signal"];source="private executive observation"
+    with db() as c:
+        if not gate(c):raise ValueError("Execution paused")
+        if signal in ("active","mrr","receipts","pending","delivery_gap","acquisition_gap","articles"):
+            m=commercial_growth.snapshot(c,include_referrals=False)
+            e[signal]={"active":m["verified_active_accounts"],"mrr":m["estimated_mrr_usd"],
+                "receipts":m["gross_receipts_usd"],"pending":m["account_status"].get("pending",0),
+                "delivery_gap":max(0,m["verified_active_accounts"]-m["paid_portal_tokens_issued"]),
+                "acquisition_gap":int(m["verified_active_accounts"]==0),"articles":m["published_articles"]}[signal]
+            source="current verified receipt and operational database queries"
+        elif signal=="assessments":
+            e[signal]=growth_director.facts(c)["recorded_audit_requests"];source="current assessment count"
+        elif signal=="queued":
+            e[signal]=int(c.execute("SELECT COUNT(*) FROM workforce_missions WHERE state='queued'").fetchone()[0]);source="current persistent workforce queue"
+        elif signal=="provider_count":
+            e[signal]=len({x["provider"] for x in model_router.catalog() if x["available"]});source="configured and attested providers, not live success"
+    result=local_result(role,e,now().isoformat() if source!="private executive observation" else job["observation"])
+    result["evidence_source"]=source if result["measurement"]["input_available"] else "not available"
+    result["adapter"]="first_party_read_and_record"
+    return result
+
 async def run_job(db):
     job=await asyncio.to_thread(claim,db)
     if not job:return False
     started=time.monotonic();role=rolemap()[job["role_id"]]
-    result=local_result(role,job["evidence"],job["observation"])
+    result=await asyncio.to_thread(execute_adapter,db,role,job)
     votes=await consensus(db,role,result) if job["consensus_requested"] else None
     return await asyncio.to_thread(finish,db,job,result,votes,round((time.monotonic()-started)*1000))
 def summary(c,private=False):
