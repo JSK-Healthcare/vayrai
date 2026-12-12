@@ -122,8 +122,8 @@ def schedule(c):
     week=week_start().isoformat()
     # One new tenant mission per tick; select only eligible and not-yet-scheduled scopes.
     rows=c.execute("""SELECT s.* FROM growth_schedule s JOIN tenants t ON s.scope='tenant:'||t.id
-       WHERE s.enabled=1 AND t.plan='professional' AND t.status IN ('active','cancelled') AND t.paused=0
-       AND t.paid_until>? AND NOT EXISTS(SELECT 1 FROM workforce_tenant_runs r WHERE r.scope=s.scope AND r.week=?)
+       WHERE s.enabled=1 AND t.plan='professional' AND t.paused=0
+       AND ((t.status IN ('active','cancelled') AND t.paid_until>?) OR t.status='complimentary') AND NOT EXISTS(SELECT 1 FROM workforce_tenant_runs r WHERE r.scope=s.scope AND r.week=?)
        ORDER BY s.scope LIMIT 20""",(utc().isoformat(),week)).fetchall()
     for r in rows:
         if not workforce.eligible(c,r["scope"]):continue
