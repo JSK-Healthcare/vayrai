@@ -63,7 +63,14 @@ def configured(m):
 def available():return any(configured(m) for m in MODELS.values())
 def catalog():
     return [{"provider":m.provider,"model":m.label,"available":configured(m)} for m in MODELS.values()]
-def reserve(c,m):
+def strict_brand_free():
+    # Existing independently authorised brand-only OpenRouter route.
+    # Never use it to process private customer context or paid inference.
+    return (flag("COMMERCIAL_BRAND_FREE_AI_ENABLED") and flag("MODEL_OPENROUTER_FREE_VERIFIED")
+            and flag("MODEL_OPENROUTER_TERMS_REVIEWED") and flag("PRIVACY_TERMS_APPROVED")
+            and flag("NEXUS_DURABLE_STORAGE_VERIFIED") and not flag("NEXUS_PUBLIC_DEMO_ONLY")
+            and bool(os.getenv("OPENROUTER_API_KEY")))
+def reserve(c,m,brand_rollout=False):
     # Total attempts, including failures, are counted atomically; all models
     # sharing a provider share one cap. Two failures open that day's circuit.
     d=day()
@@ -71,7 +78,8 @@ def reserve(c,m):
     try:
         total=c.execute("SELECT COALESCE(SUM(attempts),0) FROM model_attempts WHERE day=?",(d,)).fetchone()[0]
         row=c.execute("SELECT attempts,failures FROM model_attempts WHERE day=? AND provider=?",(d,m.provider)).fetchone()
-        if total>=15 or (row and (row[0]>=m.cap or row[1]>=2)):
+        cap=12 if brand_rollout and m.provider=="openrouter" and strict_brand_free() else m.cap
+        if total>=15 or (row and (row[0]>=cap or row[1]>=2)):
             c.execute("ROLLBACK");return False
         c.execute("INSERT INTO model_attempts(day,provider,attempts) VALUES(?,?,1) ON CONFLICT(day,provider) DO UPDATE SET attempts=attempts+1",(d,m.provider))
         c.execute("COMMIT");return True
