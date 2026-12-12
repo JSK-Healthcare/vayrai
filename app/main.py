@@ -206,7 +206,7 @@ async def security_headers(request: Request, call_next):
         # Signed webhooks stay available if new checkout is paused.
         allowed_posts={"/subscribe","/checkout/resume","/paypal/webhook","/portal/access",
                        "/portal/workforce/action","/internal/workforce/tick",
-                       "/portal/pause","/preferences/analytics","/owner/access"}
+                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm"}
         if request.method not in ("GET","HEAD") and not (request.method=="POST" and request.url.path in allowed_posts):
             return JSONResponse({"detail":"This operation is not enabled for the initial commercial release"},status_code=403)
         if request.url.path=="/subscribe" and not payment_ready():
@@ -235,7 +235,7 @@ async def security_headers(request: Request, call_next):
         response.headers["Cache-Control"]="no-store"
     if request.url.path=="/nexus/studio":
         response.headers["Content-Security-Policy"] += "; img-src 'self' blob:"
-    if request.url.path.startswith(("/portal","/paypal","/optin","/internal","/customer-assistant","/intelligence/live","/intelligence/try","/checkout","/subscribe","/owner")):
+    if request.url.path.startswith(("/portal","/paypal","/optin","/internal","/customer-assistant","/intelligence/live","/intelligence/try","/checkout","/subscribe","/owner","/newsletter/confirm")):
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
     if request.url.path=="/subscription":
@@ -1210,7 +1210,7 @@ async def sitemap():
     # Publish only useful public destination pages, not tenant/ops/private routes,
     # unreviewed repetitive AI drafts, or incomplete legal policy templates.
     paths=("/","/assessment","/subscription","/workforce",
-           "/growth-director","/growth-director/insights","/guides/business-automation","/partners")
+           "/growth-director","/growth-director/insights","/guides/business-automation","/partners","/newsletter")
     with db() as c:
         paths+=tuple(a["link"] for a in growth_director.site_articles(c))
     body='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
@@ -1379,11 +1379,22 @@ async def emergency_shutdown(request: Request):
 
 @app.get('/optin/confirm',response_class=HTMLResponse)
 async def confirm_marketing(request: Request, token: str=''):
+    if commercial_growth.newsletter_ready():
+        return page('newsletter_confirm.html',request,token=token)
     with db() as c:
         confirmed=nurture.confirm(c,token)
     return page('message.html',request,title='Email updates confirmed' if confirmed else 'Link invalid or expired',
                 message='Thank you. You have opted in to a limited sequence of educational VAYRAI emails. Every marketing message includes an unsubscribe link.' if confirmed else 'This confirmation cannot be used. No marketing subscription was activated.')
 
+
+@app.post("/newsletter/confirm",response_class=HTMLResponse)
+async def newsletter_confirm(request:Request,token:str=Form(...)):
+    if not commercial_growth.newsletter_ready():raise HTTPException(503,"Newsletter unavailable")
+    if request.headers.get("origin") not in {SITE,"https://www.vayrai.com","https://vayrai.com"}:raise HTTPException(403,"Same-site request required")
+    throttle(request,"newsletter-confirm",10)
+    with db() as c:
+        confirmed=nurture.confirm(c,token)
+    return page("message.html",request,title="Email updates confirmed" if confirmed else "Invalid or expired link",message="You opted in to a limited educational series. Every message includes an unsubscribe link." if confirmed else "No subscription was activated.")
 
 @app.get('/optin/unsubscribe',response_class=HTMLResponse)
 async def unsubscribe_marketing(request: Request, token: str=''):
@@ -1932,6 +1943,35 @@ async def public_growth_director_status():
             "agents":len(growth_director.ROLES),"drafts":len(result["drafts"]),
             "verified_metrics_available":bool(result["metrics"])}
 
+
+@app.get("/newsletter",response_class=HTMLResponse)
+async def newsletter_page(request:Request):
+    return page("newsletter.html",request,ready=commercial_growth.newsletter_ready())
+
+@app.post("/newsletter",response_class=HTMLResponse)
+async def newsletter_signup(request:Request,email:str=Form(...),consent:str=Form(""),website_field:str=Form("")):
+    if not commercial_growth.newsletter_ready():raise HTTPException(503,"Newsletter unavailable")
+    if request.headers.get("origin") not in {SITE,"https://www.vayrai.com","https://vayrai.com"}:raise HTTPException(403,"Same-site request required")
+    if consent!="yes" or website_field:raise HTTPException(400,"Explicit opt-in required")
+    throttle(request,"newsletter-signup",3)
+    email=valid_email(email)
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            token=nurture.register(c,email)
+            c.execute("COMMIT")
+        except Exception:
+            c.execute("ROLLBACK")
+            raise
+    if token:
+        def deliver():
+            with db() as c:
+                return nurture.send_confirmation(c,email,token,SITE,send_mail)
+        try:
+            await asyncio.to_thread(deliver)
+        except (ValueError,RuntimeError):
+            print("VAYRAI_NEWSLETTER confirmation_delivery_uncertain",flush=True)
+    return page("message.html",request,title="Check your inbox",message="If eligible, you will receive an email asking you to confirm your subscription. No educational marketing emails will be sent unless you confirm.")
 
 @app.get("/partners",response_class=HTMLResponse)
 async def commercial_partners(request:Request):
