@@ -30,8 +30,12 @@
      <label>Business name<input name="business" maxlength="180" autocomplete="organization" required></label>
      <label>Business email<input name="email" type="email" autocomplete="email" required></label>
      <label>Business country<select name="country_code" required>{% for market in market_options %}<option value="{{ market.code }}">{{ market.name }}</option>{% endfor %}</select></label>
+     {% if owner_managed_global %}
+     <label>Business state / province / region (if applicable)<input name="billing_state" maxlength="80" autocomplete="address-level1"></label>
+     {% else %}
      <label>US business billing state (two-letter abbreviation)<input name="billing_state" maxlength="2" pattern="[A-Z]{2}" autocomplete="address-level1" required></label>
      <label class="checkbox"><input type="checkbox" name="export_confirmation" value="yes" required><span>I confirm that the contracting business is not resident in South Africa, and the service is supplied to and used by the business outside South Africa. I will notify VAYRAI if these facts change.</span></label>
+     {% endif %}
      <label class="checkbox"><input type="checkbox" name="consent" value="yes" required><span>I accept the <a href="/terms">terms</a> and <a href="/data-processing">data processing terms</a> and acknowledge the <a href="/privacy">privacy notice</a>.</span></label>
      <input type="hidden" name="terms_version" value="2026-12-12.1">
      <label class="checkbox"><input type="checkbox" name="business_authority" value="yes" required><span>I am authorised to bind this business.</span></label>
@@ -54,7 +58,7 @@
  <div class="sub-policy">
   <h2>Billing and cancellation</h2>
   <p>When the PayPal subscription checkout is enabled, you authorise an immediate $300 USD payment and automatic $300 USD payments each month until cancellation. You can cancel future renewals at any time in your PayPal account or by contacting our support team. Cancellation stops future billing; access continues until the end of the already paid period unless otherwise required by law or specified in an agreed refund.</p>
-  <p>Prices are in USD. Any applicable tax and the full subscription terms will be shown before you authorise payment. For data processing details, see our <a href="/privacy">Privacy Notice</a> and <a href="/terms">Terms</a>.</p>
+  <p>Prices are in USD. {% if owner_managed_global %}The advertised PayPal charge is USD 300. The supplier administers applicable tax and VAT obligations; no tax exemption is represented. Availability depends on the buyer’s jurisdiction and PayPal approval.{% else %}Any applicable tax and the full subscription terms will be shown before you authorise payment.{% endif %} For data processing details, see our <a href="/privacy">Privacy Notice</a> and <a href="/terms">Terms</a>.</p>
  </div>
 </section>
 {% endblock %}
