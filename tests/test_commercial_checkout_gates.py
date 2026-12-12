@@ -71,3 +71,20 @@ def test_paused_checkout_preserves_webhook_verification(configured):
 def test_non_us_market_disallowed(configured):
     configured.setenv("ENABLED_PAID_MARKETS","ZA")
     assert not main.payment_ready()
+
+@pytest.mark.parametrize("changes",[{"recurring_consent":""},{"business_authority":""},{"terms_version":"old"},{"consent":""}])
+def test_commercial_signup_rejects_missing_separate_consent(configured,changes):
+    configured.setattr(main,"throttle",lambda *args:None)
+    def denied():
+        raise AssertionError("No account write or provider request permitted")
+    configured.setattr(main,"db",denied)
+    form={"email":"synthetic@example.invalid","business":"Fixture LLC","country_code":"US",
+          "consent":"yes","recurring_consent":"yes","business_authority":"yes","terms_version":"2026-12-12.1"}
+    form.update(changes)
+    assert TestClient(main.app).post("/subscribe",data=form).status_code==400
+
+def test_public_processor_terms(configured):
+    configured.setenv("BILLING_CHECKOUT_ENABLED","false")
+    response=TestClient(main.app).get("/data-processing")
+    assert response.status_code==200
+    assert "Supabase" in response.text and "independent payment controller" in response.text
