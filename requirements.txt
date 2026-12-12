@@ -7,3 +7,5 @@ email-validator>=2.2,<3
 pytest>=8,<10
 cryptography>=44,<48
 psycopg[binary]==3.3.4
+Pillow==13.0.0
+imageio-ffmpeg==0.8.2
