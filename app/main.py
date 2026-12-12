@@ -222,7 +222,8 @@ async def security_headers(request: Request, call_next):
                        "/portal/workforce/action","/internal/workforce/tick",
                        "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit"}
         if omni2.enabled():
-            allowed_posts.update({"/portal/nexus/knowledge","/portal/omni/action","/portal/growth","/portal/operations","/portal/studio/draft","/portal/studio/review","/portal/nexus/action"})
+            allowed_posts.update({"/portal/nexus/knowledge","/portal/omni/action","/portal/growth","/portal/operations","/portal/studio/draft","/portal/studio/review","/portal/nexus/action","/portal/omni2/intake"})
+            if os.getenv("OMNI2_CRM_INTAKE_ENABLED")=="true" and re.fullmatch(r"/lead/[a-f0-9]{12,64}",request.url.path):allowed_posts.add(request.url.path)
         if request.method not in ("GET","HEAD") and not (request.method=="POST" and request.url.path in allowed_posts):
             return JSONResponse({"detail":"This operation is not enabled for the initial commercial release"},status_code=403)
         if request.url.path=="/subscribe" and not payment_ready():
@@ -253,7 +254,7 @@ async def security_headers(request: Request, call_next):
         response.headers["Content-Security-Policy"] += "; img-src 'self' blob: data:"
         if request.url.path in ("/omni2","/portal/omni2"):
             response.headers["Content-Security-Policy"] += "; media-src 'self' blob:"
-    if request.url.path.startswith(("/portal","/paypal","/optin","/internal","/customer-assistant","/intelligence/live","/intelligence/try","/checkout","/subscribe","/owner","/newsletter/confirm","/website-audit")):
+    if request.url.path.startswith(("/portal","/paypal","/optin","/internal","/customer-assistant","/intelligence/live","/intelligence/try","/checkout","/subscribe","/owner","/newsletter/confirm","/website-audit","/lead/")):
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
     if request.url.path=="/subscription":
@@ -1180,9 +1181,10 @@ async def customer_feedback(request: Request, token: str = Form(...), rating: in
 async def lead_form(public_id: str, request: Request):
     with db() as c:
         t = c.execute("SELECT * FROM tenants WHERE public_id=?", (public_id,)).fetchone()
+        if database_backend()=="postgres_commercial" and (not t or not omni2.intake_enabled(c,t["id"])):raise HTTPException(404,"Lead form unavailable")
     if not t or not service_enabled(t):
         raise HTTPException(404, "Lead form unavailable")
-    return page("lead.html", request, tenant=dict(t))
+    return page("lead.html", request, tenant=dict(t),local_intake=database_backend()=="postgres_commercial")
 
 async def classify_lead(tenant_id, question, faq):
     if os.getenv("AI_ENABLED", "false").lower() != "true" or not os.getenv("OPENAI_API_KEY") or not reserve_ai(tenant_id):
@@ -1213,6 +1215,7 @@ async def submit_lead(public_id: str, request: Request, name: str = Form(...), e
         if not t or not service_enabled(t):
             raise HTTPException(404, "Lead form unavailable")
         t = dict(t)
+        if database_backend()=="postgres_commercial" and not omni2.intake_enabled(c,t["id"]):raise HTTPException(404,"Lead form unavailable")
         # Limit tenant lead processing to 250 submissions/month by atomic counter.
         k = f"leads:{t['id']}:{now().strftime('%Y%m')}"
         c.execute("BEGIN IMMEDIATE")
@@ -1224,10 +1227,11 @@ async def submit_lead(public_id: str, request: Request, name: str = Form(...), e
         lead_id = uuid.uuid4().hex
         c.execute("INSERT INTO leads(id,tenant_id,name,email,question,created_at) VALUES(?,?,?,?,?,?)", (lead_id, t["id"], name, email, question, iso()))
         growth.add_event(c, "client_lead_received", lead_id)
-        c.execute("INSERT INTO lead_notifications(lead_id) VALUES(?)",(lead_id,))
-        autonomy.enqueue(c,'deliver_client_lead',{'lead_id':lead_id},f'client-lead:{lead_id}')
+        if database_backend()!="postgres_commercial":
+            c.execute("INSERT INTO lead_notifications(lead_id) VALUES(?)",(lead_id,))
+            autonomy.enqueue(c,'deliver_client_lead',{'lead_id':lead_id},f'client-lead:{lead_id}')
         c.execute("COMMIT")
-    return page("message.html", request, title="Enquiry submitted", message="Thanks. Your enquiry has been recorded. The business will be notified when its verified notification service is active.")
+    return page("message.html", request, title="Enquiry submitted", message="Thanks. Your enquiry has been recorded in the business inbox for manual review." if database_backend()=="postgres_commercial" else "Thanks. Your enquiry has been recorded. The business will be notified when its verified notification service is active.")
 
 @app.post("/portal/pause")
 async def pause(request: Request, token: str = Form(...), paused: str = Form("1")):
@@ -2098,7 +2102,19 @@ async def omni2_private(request:Request,token:str=""):
     try:
         with db() as c:capabilities=omni2.paid_context(c,t)
     except ValueError:raise HTTPException(403,"Verified payment required")
-    return page("omni2.html",request,private=True,token=token,capabilities=capabilities)
+    with db() as c: intake=omni2.intake_enabled(c,t["id"])
+    return page("omni2.html",request,private=True,token=token,capabilities=capabilities,intake=intake,public_id=t["public_id"],intake_configured=os.getenv("OMNI2_CRM_INTAKE_ENABLED")=="true")
+
+@app.post("/portal/omni2/intake")
+async def omni2_intake(request:Request,token:str=Form(...),enable:str=Form(...)):
+    t=nexus_tenant(token)
+    if enable not in ("yes","no"):raise HTTPException(422,"Invalid selection")
+    with db() as c:
+        try:
+            omni2.paid_context(c,t)
+            omni2.set_intake(c,t["id"],enable=="yes")
+        except ValueError:raise HTTPException(409,"Intake unavailable") from None
+    return RedirectResponse("/portal/omni2?token="+quote(token),status_code=303)
 
 @app.get("/partners",response_class=HTMLResponse)
 async def commercial_partners(request:Request):
