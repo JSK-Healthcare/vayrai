@@ -225,6 +225,7 @@ async def visibility_lifespan(app_instance):
             tasks.append(asyncio.create_task(omni3_integrations.loop(db,PP_MODE,SITE,paypal_plan_contract_valid)))
             if omni4.enabled():tasks.append(asyncio.create_task(omni4.loop(db)))
             if jsk_pilot.enabled():tasks.append(asyncio.create_task(jsk_pilot.loop(db)))
+            if pilot_access.enabled():print("VAYRAI_JSK_CLIENT_READY "+json.dumps(pilot_access.self_check()),flush=True)
             if os.getenv("JSK_ACCEPTANCE_TEST_20261212")=="true":
                 from . import jsk_acceptance
                 tasks.append(asyncio.create_task(jsk_acceptance.run(db)))
@@ -2246,7 +2247,7 @@ async def omni2_private(request:Request,token:str=""):
         with db() as c:capabilities=omni2.paid_context(c,t)
     except ValueError:raise HTTPException(403,"Verified payment required")
     with db() as c: intake=omni2.intake_enabled(c,t["id"])
-    return page("omni2.html",request,private=True,token=token,capabilities=capabilities,intake=intake,public_id=t["public_id"],intake_configured=os.getenv("OMNI2_CRM_INTAKE_ENABLED")=="true")
+    return page("omni2.html",request,private=True,token=token,capabilities=capabilities,intake=intake,public_id=t["public_id"],intake_configured=os.getenv("OMNI2_CRM_INTAKE_ENABLED")=="true" and not pilot_access.is_pilot(t))
 
 @app.post("/portal/omni2/intake")
 async def omni2_intake(request:Request,token:str=Form(...),enable:str=Form(...)):
