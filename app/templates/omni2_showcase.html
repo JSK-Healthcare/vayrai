@@ -1,0 +1,26 @@
+{% macro showcase() %}
+<section class="welcome-section" id="omni2-services">
+<div class="welcome-kicker">VAYRAI OMNI 2.0 · BUSINESS GROWTH INTELLIGENCE</div>
+<h2>Your entire growth department, in one intelligent platform.</h2>
+<p class="welcome-intro">Discover, create, coordinate and measure. Start with a free individualised diagnostic, then put a personalised digital workforce to work on your business priorities.</p>
+<div class="welcome-grid">
+{% for title,description,href,action,status in [
+('Website & SEO Intelligence','Request mobile technical diagnostics for your public website: performance, accessibility, SEO checks and best practices.','/website-audit','Audit a website','Provider availability and daily quota apply'),
+('Competitor Intelligence','Compare one competitor’s website and record dated public pricing, offers and positioning evidence.','/website-audit','Compare websites','Technical comparison; market evidence entered by you'),
+('Autonomous Marketing Manager','Coordinate recurring weekly growth missions and reviewed campaign work products using approved business context.','/omni2','Explore OMNI 2.0','Private, opt-in scheduled draft missions'),
+('Intelligent CRM & Sales','Enable a public enquiry form, capture leads in a private pipeline and manage qualification and sales stages.','/omni2','Explore CRM','Verified paid account and opt-in required'),
+('Website Builder','Generate a customised, downloadable branded landing page with your offer and call to action.','/omni2#omni2-form','Build a website draft','Local HTML export; hosting is separate'),
+('Creative Studio','Produce branded campaign graphics, short videos, social copy and editorial plans.','/omni2#omni2-form','Create campaign assets','Local template-based media and review-first drafts'),
+('Voice Receptionist & Booking','Try a receptionist voice sample, prepare scripts and explore appointment workflows.','/solutions#desk','Try the customer desk','Demonstration; live calls and calendar sync not connected'),
+('Reputation & Retention','Prepare review responses, customer service workflows and consent-aware retention plans.','/omni2#omni2-form','Explore reputation tools','Drafts; automatic review monitoring not connected'),
+('Business Strategy & Consulting','Turn your industry, objectives and challenges into a prioritised 90-day business growth plan.','/assessment','Get a free strategy','Individualised rules-based diagnostic'),
+('Private Business Memory','Save approved brand, product, policy, competitor and objective facts for personalised missions.','/omni2','Explore private intelligence','Encrypted paid workspace'),
+('Financial & Growth Intelligence','Track comparable business outcomes, commercial costs and contribution; review budget recommendations.','/growth-scorecard','Explore growth measurement','Reported evidence, not audited profit or guaranteed ROI'),
+('Agency & Branded Exports','Create agency-branded reports, websites and campaign files for review and reuse.','/omni2#omni2-form','Explore branded exports','Local exports; full reseller platform not yet available')
+] %}
+<article class="service-tile"><div class="welcome-kicker">{{'%02d'|format(loop.index)}} · OMNI 2.0</div><h3>{{title}}</h3><p>{{description}}</p><p class="service-detail">{{status}}</p><a href="{{href}}">{{action}} →</a></article>
+{% endfor %}
+</div>
+<div class="welcome-actions"><a class="welcome-button primary" href="/omni2">Explore the complete toolkit →</a><a class="welcome-button secondary" href="/subscription">Professional · $300/month →</a></div>
+</section>
+{% endmacro %}
