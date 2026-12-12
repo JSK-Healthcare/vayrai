@@ -95,9 +95,15 @@ def output(p,key):
          "Actions: prepare report; flag exceptions; assign approved internal follow-up.",
          "Outputs: review-ready report and action list. No external API mutations.",
          "Owner confirms permissions, limits and escalation before connecting a live workflow."]}
+    if key=="finance":
+        return {"title":"Financial intelligence and budget review","items":["Compare comparable reported revenue, contribution and acquisition costs. Do not assume revenue is profit.","Identify missing fees, refunds, labour, operating costs and tax reserves.","Recommend only reversible, zero-spend tests until verified economics and approved budget exist."]}
+    if key=="retention":
+        return {"title":"Customer success and retention plan","items":["Record first-value milestone, unresolved service issues and repeat outcomes.","Prioritise timely service support for customers who have requested or purchased the service.","Review renewal risks using observed evidence; separate service notices from promotional consent."]}
+    if key=="reputation":
+        return {"title":"Reputation and customer trust review","items":["Use owner-approved review themes; verify public source and date before stating findings.","Draft a factual, courteous response and escalate sensitive matters privately.","Never fabricate reviews, expose customer details or post externally without permission."]}
     if key=="review":
         return {"title":"Quality review and launch checklist","items":[
-         "Confirm all six preceding artifacts exist; review each draft for accuracy.",
+         "Confirm all preceding artifacts exist; review each draft for accuracy.",
          "Separate verified evidence from assumptions; do not present the research brief as completed research.",
          "Verify brand rights, consent, pricing and claims before marketing.",
          "Review provider output before use; no model can authorize a payment or publish a post.",
@@ -112,9 +118,9 @@ def advance(p,model=None):
     if not t:raise ValueError("Mission not runnable")
     t["artifact"]=output(p,t["id"]);t["model"]=model;t["state"]="complete"
     if p.get("private_context"):
-        relevant={"coordinate":("brand","objective"),"research":("competitor","product"),"strategy":("objective","product","brand"),"creative":("brand","product","policy"),"sales":("product","faq"),"operations":("objective","policy","faq"),"review":("policy","reputation")}[t["id"]]
+        relevant={"coordinate":("brand","objective"),"research":("competitor","product"),"strategy":("objective","product","brand"),"creative":("brand","product","policy"),"sales":("product","faq"),"operations":("objective","policy","faq"),"review":("policy","reputation"),"finance":("objective","product"),"retention":("objective","faq","policy"),"reputation":("reputation","policy")}[t["id"]]
         t["artifact"]["items"].extend("Owner-entered context (verify before use): "+r["title"]+" — "+r["body"] for r in p["private_context"] if r["kind"] in relevant)
-    if t["id"] in ("coordinate","strategy","review") and p.get("private_metrics"):
+    if t["id"] in ("coordinate","strategy","review","finance","retention") and p.get("private_metrics"):
         t["artifact"]["items"].extend("Subscriber-reported change: "+r["label"]+" "+str(r["delta"])+" "+r["unit"]+" ("+r["direction"]+"). Review comparable periods." for r in p["private_metrics"])
     event(p,"task_completed",t["id"])
     if all(x["state"]=="complete" for x in p["tasks"]):
@@ -169,6 +175,11 @@ def create(c,scope,industry,objective,channel,use_models=False,weekly_key=None,i
             p["private_context"]=[{"kind":r["kind"],"title":r["title"],"body":r["body"][:450]} for r in records if r["kind"] in ("brand","product","objective","competitor","reputation","policy","faq")][:6]
             evidence=growth_scorecard.snapshot(c,scope)
             p["private_metrics"]=[{"label":x["label"],"direction":x["direction"],"delta":x["delta"],"unit":x["unit"]} for x in evidence["rows"] if x["direction"]!="unmeasured"][:8]
+            review=p["tasks"].pop()
+            for key,agent,depends in (("finance","Financial intelligence specialist",["strategy"]),("retention","Customer success specialist",["sales","operations"]),("reputation","Reputation specialist",["research","sales"])):
+                p["tasks"].append({"id":key,"agent":agent,"depends":depends,"state":"pending","artifact":None,"model":None})
+                review["depends"].append(key)
+            p["tasks"].append(review)
     ident=uuid.uuid4().hex;now=stamp();event(p,"queued")
     blob=_encode(p,scope,ident,1)
     c.execute("BEGIN IMMEDIATE")
