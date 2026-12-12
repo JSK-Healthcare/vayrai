@@ -17,7 +17,7 @@ from decimal import Decimal, InvalidOperation
 from email.message import EmailMessage
 from pathlib import Path
 from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment, model_router, workforce, service_suite, launch_readiness, provider_preflight, generation_preflight, generation_suite, ai_lab, public_ai, growth_scorecard
-from . import growth_scorecard, business_ops, research_live, production_probe, growth_director, posthog_analytics, supabase_probe, paypal_preflight, commercial_growth, owner_console, growth_os, nextgen, brand_media
+from . import growth_scorecard, business_ops, research_live, production_probe, growth_director, posthog_analytics, supabase_probe, paypal_preflight, commercial_growth, owner_console, growth_os, nextgen, brand_media, customer_success
 from urllib.parse import quote, urlsplit
 
 import httpx
@@ -135,6 +135,9 @@ async def lifespan(_app):
                 try:
                     outcome=await commercial_growth.daily(db,send_mail,SITE)
                     print("VAYRAI_COMMERCIAL_GROWTH "+json.dumps(outcome,sort_keys=True),flush=True)
+                    if customer_success.enabled():
+                        success=await customer_success.daily(db,send_mail,SITE,commercial_growth.reserve_once)
+                        print("VAYRAI_CUSTOMER_SUCCESS "+json.dumps(success,sort_keys=True),flush=True)
                     if growth_os.enabled():
                         expansion=await growth_os.cycle(db,commercial_growth.snapshot,commercial_growth.reserve_once)
                         print("VAYRAI_GROWTH_OS "+json.dumps(expansion,sort_keys=True),flush=True)
@@ -217,7 +220,7 @@ async def security_headers(request: Request, call_next):
         # Signed webhooks stay available if new checkout is paused.
         allowed_posts={"/subscribe","/checkout/resume","/paypal/webhook","/portal/access",
                        "/portal/workforce/action","/internal/workforce/tick",
-                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm"}
+                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step"}
         if request.method not in ("GET","HEAD") and not (request.method=="POST" and request.url.path in allowed_posts):
             return JSONResponse({"detail":"This operation is not enabled for the initial commercial release"},status_code=403)
         if request.url.path=="/subscribe" and not payment_ready():
@@ -503,8 +506,26 @@ def page(name, request, **context):
         "agent_roles":agents.roles(), "social_profiles":social.configured_profiles(),
         "social_platforms":social.directory(), "social_brand_icons":{k:v[0] for k,v in social.BRANDS.items()}, "social_share_links":social.sharing_links(os.getenv('PUBLIC_SITE_URL',SITE)), **context})
 
+@app.post("/assessment/completed",status_code=204)
+async def assessment_completed(request:Request):
+    from fastapi.responses import Response
+    response=Response(status_code=204)
+    if not customer_success.enabled() or request.cookies.get("va_analytics_consent")!="yes":return response
+    if request.headers.get("origin") not in {SITE,"https://www.vayrai.com","https://vayrai.com"}:raise HTTPException(403,"Same-site request required")
+    throttle(request,"assessment-completed",10)
+    visitor=request.cookies.get("va_assessment_visitor","")
+    if not growth.visitor_ok(visitor):visitor=growth.new_visitor()
+    with db() as c:customer_success.record(c,"assessment_completed",visitor)
+    response.set_cookie("va_assessment_visitor",visitor,httponly=True,secure=os.getenv("APP_ENV")=="production",samesite="lax",max_age=30*86400)
+    return response
+
 @app.get("/subscription", response_class=HTMLResponse)
 async def public_subscription_page(request: Request):
+    if customer_success.enabled() and request.query_params.get("ref")=="assessment" and request.cookies.get("va_analytics_consent")=="yes":
+        try:
+            with db() as c:customer_success.record(c,"assessment_checkout_view",request.cookies.get("va_assessment_visitor",""))
+        except Exception:
+            print("VAYRAI_ASSESSMENT measurement_unavailable",flush=True)
     if nextgen.experiment_enabled() and request.query_params.get("ref")=="campaign" and request.cookies.get("va_analytics_consent")=="yes":
         try:
             with db() as c:
@@ -528,7 +549,7 @@ async def public_subscription_page(request: Request):
         and all(os.getenv(k, "false").lower() == "true" or (k=="PAYPAL_BILLING_RECONCILED" and first_live_payment_release()) for k in needed)
         and payment_ready()
     )
-    return page("subscription.html", request, paypal_live_button_ready=live_button_ready, referral_source=commercial_growth.referral_source(request.query_params.get("ref")))
+    return page("subscription.html", request, paypal_live_button_ready=live_button_ready, referral_source=commercial_growth.referral_source(request.query_params.get("ref")), assessment_goal=customer_success.GOALS.get(customer_success.goal(request.query_params.get("goal"))))
 
 @app.get("/plans", response_class=HTMLResponse)
 async def legacy_plans(request: Request):
@@ -594,6 +615,7 @@ async def set_analytics_preference(request: Request, choice: str = Form(...)):
         response.delete_cookie('va_home_variant')
         response.delete_cookie('va_campaign_visitor')
         response.delete_cookie('va_campaign_variant')
+        response.delete_cookie('va_assessment_visitor')
     return response
 
 @app.get('/markets',response_class=HTMLResponse)
@@ -1035,7 +1057,17 @@ async def portal_access_send(request: Request, email: str = Form(...)):
 @app.get("/portal", response_class=HTMLResponse)
 async def portal(request: Request, token: str = ""):
     t = portal_tenant(token)
-    return page("portal.html", request, tenant=t, token=token, active=service_enabled(t))
+    with db() as c: first_step=customer_success.started(c,t["id"]) if customer_success.enabled() else False
+    return page("portal.html", request, tenant=t, token=token, active=service_enabled(t),success_enabled=customer_success.enabled(),first_step=first_step)
+
+@app.post("/portal/first-step",response_class=HTMLResponse)
+async def portal_first_step(request:Request,token:str=Form(...)):
+    t=nexus_tenant(token)
+    if not customer_success.enabled():raise HTTPException(404,"Not available")
+    with db() as c:
+        if not c.execute("SELECT 1 FROM payment_receipts WHERE tenant_id=?",(t["id"],)).fetchone():raise HTTPException(403,"Verified payment required")
+        customer_success.mark_started(c,t["id"])
+    return page("message.html",request,title="First step recorded",message="Your first-step milestone is recorded. Continue in your private workspace or request a fresh access link at /portal/access.")
 
 @app.get("/content-studio", response_class=HTMLResponse)
 async def content_studio_showcase(request: Request):
@@ -2074,8 +2106,9 @@ async def commercial_dashboard(request:Request):
         require_autonomy_access(request)
     with db() as c:
         result=commercial_growth.snapshot(c,include_referrals=database_backend()=="postgres_commercial")
+        success_metrics=customer_success.snapshot(c) if customer_success.enabled() else None
         drafts=[dict(x) for x in c.execute("SELECT run_day,headline,body FROM growth_director_drafts WHERE channel='ai_review' OR channel LIKE 'os_%' ORDER BY run_day DESC,channel LIMIT 30")]
-    return JSONResponse({"metrics":result,"ai_campaign_drafts":drafts,"media_day":nextgen.day() if (brand_media.root()/nextgen.day()/"campaign.mp4").is_file() else None,"billing_ready":payment_ready(),"worker_enabled":workforce.ready(),"note":"Gross receipts are not net revenue. MRR is an estimate. No personal details or provider identifiers."},headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow"})
+    return JSONResponse({"metrics":result,"customer_success":success_metrics,"ai_campaign_drafts":drafts,"media_day":nextgen.day() if (brand_media.root()/nextgen.day()/"campaign.mp4").is_file() else None,"billing_ready":payment_ready(),"worker_enabled":workforce.ready(),"note":"Gross receipts are not net revenue. MRR is an estimate. No personal details or provider identifiers."},headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow"})
 
 @app.get("/growth-scorecard",response_class=HTMLResponse)
 async def growth_scorecard_public(request:Request):
