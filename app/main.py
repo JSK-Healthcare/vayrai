@@ -17,7 +17,7 @@ from decimal import Decimal, InvalidOperation
 from email.message import EmailMessage
 from pathlib import Path
 from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment, model_router, workforce, service_suite, launch_readiness, provider_preflight, generation_preflight, generation_suite, ai_lab, public_ai, growth_scorecard
-from . import growth_scorecard, business_ops, research_live, production_probe, growth_director, posthog_analytics, supabase_probe, paypal_preflight, commercial_growth
+from . import growth_scorecard, business_ops, research_live, production_probe, growth_director, posthog_analytics, supabase_probe, paypal_preflight, commercial_growth, owner_console
 from urllib.parse import quote, urlsplit
 
 import httpx
@@ -206,7 +206,7 @@ async def security_headers(request: Request, call_next):
         # Signed webhooks stay available if new checkout is paused.
         allowed_posts={"/subscribe","/checkout/resume","/paypal/webhook","/portal/access",
                        "/portal/workforce/action","/internal/workforce/tick",
-                       "/portal/pause","/preferences/analytics"}
+                       "/portal/pause","/preferences/analytics","/owner/access"}
         if request.method not in ("GET","HEAD") and not (request.method=="POST" and request.url.path in allowed_posts):
             return JSONResponse({"detail":"This operation is not enabled for the initial commercial release"},status_code=403)
         if request.url.path=="/subscribe" and not payment_ready():
@@ -235,7 +235,7 @@ async def security_headers(request: Request, call_next):
         response.headers["Cache-Control"]="no-store"
     if request.url.path=="/nexus/studio":
         response.headers["Content-Security-Policy"] += "; img-src 'self' blob:"
-    if request.url.path.startswith(("/portal","/paypal","/optin","/internal","/customer-assistant","/intelligence/live","/intelligence/try","/checkout","/subscribe","/subscription")):
+    if request.url.path.startswith(("/portal","/paypal","/optin","/internal","/customer-assistant","/intelligence/live","/intelligence/try","/checkout","/subscribe","/owner")):
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
     if os.getenv("APP_ENV") == "production":
@@ -509,7 +509,7 @@ async def public_subscription_page(request: Request):
         and all(os.getenv(k, "false").lower() == "true" or (k=="PAYPAL_BILLING_RECONCILED" and first_live_payment_release()) for k in needed)
         and payment_ready()
     )
-    return page("subscription.html", request, paypal_live_button_ready=live_button_ready, referral_source="community" if request.query_params.get("ref")=="community" else "")
+    return page("subscription.html", request, paypal_live_button_ready=live_button_ready, referral_source=commercial_growth.referral_source(request.query_params.get("ref")))
 
 @app.get("/plans", response_class=HTMLResponse)
 async def legacy_plans(request: Request):
@@ -770,7 +770,7 @@ async def subscribe(request: Request, email: str = Form(...), business: str = Fo
     tenant_id = uuid.uuid4().hex
     with db() as c:
         if commercial:
-            agreement=json.dumps({"version":"2026-12-12.1","accepted_at":iso(),"terms":True,"privacy_notice_acknowledged":True,"data_processing_terms":True,"recurring_consent":True,"business_authority":True,"currency":"USD","initial_amount":"300.00","renewal_amount":"300.00","frequency":"monthly","trial":False,"setup_fee":"0.00","billing_state":billing_state[:80],"nonresident_export_declaration":export_confirmation=="yes","tax_administration":"owner_managed" if global_tax else "reviewed_zero_tax","referral_source":"community" if referral_source=="community" else None},sort_keys=True)
+            agreement=json.dumps({"version":"2026-12-12.1","accepted_at":iso(),"terms":True,"privacy_notice_acknowledged":True,"data_processing_terms":True,"recurring_consent":True,"business_authority":True,"currency":"USD","initial_amount":"300.00","renewal_amount":"300.00","frequency":"monthly","trial":False,"setup_fee":"0.00","billing_state":billing_state[:80],"nonresident_export_declaration":export_confirmation=="yes","tax_administration":"owner_managed" if global_tax else "reviewed_zero_tax","referral_source":commercial_growth.referral_source(referral_source) or None},sort_keys=True)
             # Serialize only the short reservation transaction. An unfinished
             # checkout for one email never blocks an unrelated customer.
             c.execute("BEGIN IMMEDIATE")
@@ -1197,7 +1197,7 @@ def public_marketing_origin():
 async def robots():
     from fastapi.responses import PlainTextResponse
     base=public_marketing_origin()
-    return PlainTextResponse("User-agent: *\\nDisallow: /portal\\nDisallow: /lead/\\nDisallow: /internal/\\nDisallow: /paypal/\\nDisallow: /optin/\\nSitemap: "+base+"/sitemap.xml\\n")
+    return PlainTextResponse("User-agent: *\\nDisallow: /portal\\nDisallow: /lead/\\nDisallow: /internal/\\nDisallow: /owner\\nDisallow: /paypal/\\nDisallow: /optin/\\nSitemap: "+base+"/sitemap.xml\\n")
 
 
 @app.get("/sitemap.xml")
@@ -1954,9 +1954,31 @@ async def commercial_rss():
             SubElement(item,k).text=v
     return Response(tostring(root,encoding="utf-8",xml_declaration=True),media_type="application/rss+xml")
 
+@app.get("/owner",response_class=HTMLResponse)
+async def owner_console_page(request:Request):
+    if not owner_console.enabled():raise HTTPException(404,"Not available")
+    return page("owner_console.html",request)
+
+@app.post("/owner/access",response_class=HTMLResponse)
+async def owner_console_access(request:Request,email:str=Form(...)):
+    if not owner_console.enabled():raise HTTPException(404,"Not available")
+    if request.headers.get("origin") not in {SITE,"https://www.vayrai.com","https://vayrai.com"}:
+        raise HTTPException(403,"Same-site request required")
+    throttle(request,"owner-console-access",5)
+    if len(email)<=180 and secrets.compare_digest(email.strip().lower().encode(),owner_console.owner_email().encode()):
+        with db() as c:
+            allowed=commercial_growth.reserve_once(c,"commercial:owner-login:"+str(int(time.time())//600))
+        if allowed:
+            token=owner_console.issue()
+            accepted=await asyncio.to_thread(send_mail,owner_console.owner_email(),"Your private VAYRAI owner dashboard link",
+                "Open your read-only dashboard within 20 minutes: "+SITE+"/owner#access="+token+"\n\nIf you did not request this, ignore this email. Do not forward the link.")
+            print("VAYRAI_OWNER_ACCESS email_accepted="+str(bool(accepted)).lower(),flush=True)
+    return page("message.html",request,title="Check your inbox",message="If your email is the configured owner address, a private dashboard link will be sent. Links expire after 20 minutes.")
+
 @app.get("/internal/commercial/dashboard")
 async def commercial_dashboard(request:Request):
-    require_autonomy_access(request)
+    if not owner_console.valid(request.headers.get("x-vayrai-dashboard-token","")):
+        require_autonomy_access(request)
     with db() as c:
         result=commercial_growth.snapshot(c,include_referrals=database_backend()=="postgres_commercial")
         drafts=[dict(x) for x in c.execute("SELECT run_day,headline,body FROM growth_director_drafts WHERE channel='ai_review' ORDER BY run_day DESC LIMIT 7")]
