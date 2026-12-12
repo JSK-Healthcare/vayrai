@@ -76,12 +76,37 @@ def retention(c):
 def budget(c):
     # Gross receipts cannot establish profit. No cash allocation without complete costs.
     receipts=c.execute("SELECT COALESCE(SUM(amount_cents),0) FROM payment_receipts WHERE received_at>=?",((datetime.now(timezone.utc)-timedelta(days=30)).isoformat(),)).fetchone()[0]
-    return {"gross_receipts_30d_usd":int(receipts)/100,"verified_profit_usd":None,"authorised_ad_spend_usd":0,"recommendation":"Maintain zero paid acquisition spend until reconciled refunds, fees, operating costs, tax reserves and an owner-approved budget are available."}
+    result={"gross_receipts_30d_usd":int(receipts)/100,"verified_profit_usd":None,"recommended_reinvestment_usd":0,"authorised_ad_spend_usd":0,
+        "recommendation":"Maintain zero paid acquisition spend until reconciled refunds, fees, operating costs, tax reserves and an owner-approved budget are available."}
+    # Explicit owner-supplied rolling-period reconciliation only; never infer costs
+    # or assume that gross receipts equal net profit. Recommendations do not spend.
+    try:
+        from decimal import Decimal
+        if os.getenv("NEXTGEN_FINANCE_RECONCILED_DAY")!=day():return result
+        deductions=[Decimal(os.environ[key]) for key in ("NEXTGEN_FEES_30D_USD","NEXTGEN_REFUNDS_30D_USD","NEXTGEN_OPERATING_COSTS_30D_USD","NEXTGEN_TAX_RESERVE_30D_USD")]
+        cap=Decimal(os.environ["NEXTGEN_REINVESTMENT_CAP_USD"])
+        if any(not x.is_finite() or x<0 or x>10000000 for x in deductions+[cap]):return result
+        surplus=Decimal(int(receipts))/100-sum(deductions)
+        recommendation=min(cap,max(Decimal(0),surplus)*Decimal("0.20"))
+        result.update({"owner_reconciled_surplus_usd":float(surplus.quantize(Decimal("0.01"))),"recommended_reinvestment_usd":float(recommendation.quantize(Decimal("0.01"))),"recommendation":"Planning only: maximum 20% of positive owner-reconciled rolling surplus, limited by the owner cap. No funds will be spent automatically."})
+    except (ArithmeticError,KeyError,ValueError):pass
+    return result
 def platform_plan():
     platforms=("linkedin","facebook","instagram","x","threads","tiktok","youtube","pinterest","bluesky")
     profiles={x["name"].lower() for x in social.configured_profiles()}
+    prompts={
+        "linkedin":"Which business handoff creates the most repeated work? Start with one measurable improvement.",
+        "facebook":"A practical checklist: capture enquiries, assign responsibility, follow through. What would you add?",
+        "instagram":"Save this workflow idea: choose one process, define success, test it and review.",
+        "x":"One workflow. One measurable improvement. Review before scaling.",
+        "threads":"What's the first business task you would simplify with AI?",
+        "tiktok":"Video idea: show a fictional enquiry workflow in three simple steps.",
+        "youtube":"Video outline: explain one repetitive task, demonstrate a planning workflow and discuss limitations.",
+        "pinterest":"Save a practical business automation checklist for your next planning session.",
+        "bluesky":"Start small: map one workflow and test one improvement."
+    }
     return [{"platform":p,"profile_configured":p in profiles,"publishing_target_configured":bool(publishing.target(p)),
-        "state":"review_required" if publishing.target(p) else "draft_only","caption":"VAYRAI: Start with one practical business workflow. Explore the free assessment at https://www.vayrai.com/assessment. No results guaranteed."} for p in platforms]
+        "state":"review_required" if publishing.target(p) else "draft_only","caption":prompts[p]+" Explore VAYRAI's free assessment: https://www.vayrai.com/assessment"} for p in platforms]
 async def evidence():
     country=list(research_live.COUNTRIES)[datetime.now(timezone.utc).date().toordinal()%len(research_live.COUNTRIES)]
     company=list(research_live.COMPANIES)[datetime.now(timezone.utc).date().toordinal()%len(research_live.COMPANIES)]
