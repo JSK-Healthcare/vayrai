@@ -210,20 +210,21 @@ class AccessLogPrivacyFilter(logging.Filter):
 
 logging.getLogger("uvicorn.access").addFilter(AccessLogPrivacyFilter())
 
-from . import global_visibility
+from . import global_visibility, omni3
 
 @asynccontextmanager
 async def visibility_lifespan(app_instance):
     async with lifespan(app_instance):
-        task=None
+        tasks=[]
         if os.getenv("APP_ENV")=="production" and os.getenv("GLOBAL_VISIBILITY_ENABLED","true")=="true":
-            task=asyncio.create_task(global_visibility.loop(public_marketing_origin(),str(Path(DATABASE).parent / "visibility-state.json")))
+            tasks.append(asyncio.create_task(global_visibility.loop(public_marketing_origin(),str(Path(DATABASE).parent / "visibility-state.json"))))
+        if os.getenv("APP_ENV")=="production" and database_backend()=="postgres_commercial" and omni3.enabled() and os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()!="true":
+            tasks.append(asyncio.create_task(omni3.loop(db,global_visibility.snapshot)))
         try:
             yield
         finally:
-            if task:
-                task.cancel()
-                await asyncio.gather(task,return_exceptions=True)
+            for task in tasks:task.cancel()
+            if tasks:await asyncio.gather(*tasks,return_exceptions=True)
 
 app = FastAPI(title="VAYRAI — Self-Service Growth Automation", docs_url=None, redoc_url=None, lifespan=visibility_lifespan)
 app.mount('/static',StaticFiles(directory=str(BASE/'static')),name='static')
@@ -252,7 +253,7 @@ async def security_headers(request: Request, call_next):
             return JSONResponse({"detail":"Controlled PostgreSQL pilot: customer actions disabled"},status_code=403)
     if database_backend() == "postgres_stage" and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/health","/subscription","/privacy","/terms","/data-processing","/growth-director","/growth-director/insights","/api/growth-director","/api/growth-director/distribution") and not request.url.path.startswith("/static/")):
         return JSONResponse({"detail":"Read-only PostgreSQL staging rehearsal"},status_code=403)
-    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/internal/production/probe" and production_probe.authorized(request.headers.get("x-vayrai-autonomy-key",""))) or (request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/subscription","/omni2","/website-audit","/growth-scorecard","/growth-director","/growth-director/insights","/api/growth-director","/api/growth-director/distribution","/sitemap.xml","/guides/business-automation","/value","/social","/operations","/research","/test-centre","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/data-processing","/markets","/subscription","/robots.txt") and not request.url.path.startswith(("/static/","/growth-director/insights/"))):
+    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/internal/production/probe" and production_probe.authorized(request.headers.get("x-vayrai-autonomy-key",""))) or (request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/subscription","/omni2","/omni3","/website-audit","/growth-scorecard","/growth-director","/growth-director/insights","/api/growth-director","/api/growth-director/distribution","/sitemap.xml","/guides/business-automation","/value","/social","/operations","/research","/test-centre","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/data-processing","/markets","/subscription","/robots.txt") and not request.url.path.startswith(("/static/","/growth-director/insights/"))):
         return JSONResponse({"detail":"Isolated demo: no account, data collection, billing or external actions."},status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -525,7 +526,7 @@ def page(name, request, **context):
         "posthog_tracking_ready":(posthog_analytics.configured() and request.cookies.get("va_analytics_consent")=="yes"),
         "show_analytics_prompt":request.cookies.get('va_analytics_preference') not in ('yes','no'),
         "demo_only":os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true",
-        "omni2_enabled":omni2.enabled(), "omni2_audit_ready":omni2.audit_ready(), "agent_roles":agents.roles(), "social_profiles":social.configured_profiles(),
+        "omni2_enabled":omni2.enabled(), "omni3_enabled":omni3.enabled(), "omni2_audit_ready":omni2.audit_ready(), "agent_roles":agents.roles(), "social_profiles":social.configured_profiles(),
         "social_platforms":social.directory(), "social_brand_icons":{k:v[0] for k,v in social.BRANDS.items()}, "social_share_links":social.sharing_links(os.getenv('PUBLIC_SITE_URL',SITE)), **context})
 
 @app.post("/assessment/completed",status_code=204)
@@ -1296,6 +1297,7 @@ async def sitemap():
         paths+=tuple(a["link"] for a in growth_director.site_articles(c))
     if nextgen.enabled():paths+=tuple("/campaign/"+lang for lang in nextgen.COPY)
     if omni2.enabled():paths+=("/omni2",)
+    if omni3.enabled():paths+=("/omni3",)
     body='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
     body+="".join("<url><loc>"+xml_escape(base+path)+"</loc></url>" for path in paths)
     body+="</urlset>"
@@ -2089,6 +2091,28 @@ async def commercial_asset(request:Request,day:str,kind:str):
     if not path.is_file():raise HTTPException(404,"Asset not available")
     from fastapi.responses import FileResponse
     return FileResponse(path,media_type="image/png" if kind=="png" else "video/mp4",filename="vayrai-"+day+"."+kind,headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex"})
+
+@app.get("/omni3",response_class=HTMLResponse)
+async def omni3_public(request:Request):
+    if not omni3.enabled():raise HTTPException(404,"Not available")
+    with db() as c:status=omni3.public_status(c)
+    return page("omni3.html",request,private=False,departments=omni3.departments(),levels=omni3.LEVELS,status=status)
+
+@app.get("/portal/omni3",response_class=HTMLResponse)
+async def omni3_private(request:Request,token:str=""):
+    if not omni3.enabled():raise HTTPException(404,"Not available")
+    t=nexus_tenant(token)
+    try:
+        with db() as c:status=omni3.tenant_status(c,t["id"])
+    except ValueError:raise HTTPException(403,"Paid workforce access required")
+    return page("omni3.html",request,private=True,token=token,departments=omni3.departments(),levels=omni3.LEVELS,status=status)
+
+@app.get("/internal/omni3/status")
+async def omni3_operator(request:Request):
+    if not owner_console.valid(request.headers.get("x-vayrai-dashboard-token","")):
+        require_autonomy_access(request)
+    with db() as c:report=omni3.previous(c)
+    return JSONResponse({"enabled":omni3.enabled(),"report":report},headers={"Cache-Control":"no-store"})
 
 @app.get("/omni2",response_class=HTMLResponse)
 async def omni2_public(request:Request):
