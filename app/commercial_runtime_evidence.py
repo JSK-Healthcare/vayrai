@@ -60,3 +60,9 @@ async def run(site,plan_valid,db):
     await paypal_preflight.run("live",site,plan_valid)
     if os.getenv("OWNER_DELIVERY_PROBE_ENABLED","false")=="true":
         await asyncio.to_thread(email_probe)
+    if os.getenv("OWNER_RECOVERY_COPY_ENABLED","false")=="true":
+        from scripts import deliver_recovery_copy
+        try:
+            await asyncio.to_thread(deliver_recovery_copy.run)
+        except Exception as exc:
+            print("VAYRAI_OFFSITE_COPY failed="+type(exc).__name__,flush=True)
