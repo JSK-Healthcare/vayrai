@@ -21,7 +21,7 @@ def snapshot(c, include_referrals=True):
     onboarding=c.execute("SELECT COUNT(*) FROM tenants t WHERE status='active' AND portal_token_hash IS NOT NULL AND EXISTS (SELECT 1 FROM payment_receipts p WHERE p.tenant_id=t.id)").fetchone()[0]
     sources={key:{"checkouts":0,"paid_accounts":0} for key in REFERRAL_SOURCES+("direct_or_unknown",)}
     if include_referrals:
-        for r in c.execute("SELECT checkout_consent, CASE WHEN EXISTS (SELECT 1 FROM payment_receipts p WHERE p.tenant_id=t.id) THEN 1 ELSE 0 END FROM tenants t WHERE checkout_consent IS NOT NULL"):
+        for r in c.execute("SELECT checkout_consent, CASE WHEN EXISTS (SELECT 1 FROM payment_receipts p WHERE p.tenant_id=t.id) THEN 1 ELSE 0 END FROM tenants t WHERE checkout_consent IS NOT NULL AND status<>'complimentary'"):
             try:
                 key=referral_source(json.loads(r[0]).get("referral_source")) or "direct_or_unknown"
             except (ValueError,TypeError,AttributeError):
