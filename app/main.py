@@ -223,7 +223,7 @@ async def security_headers(request: Request, call_next):
                        "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit"}
         if omni2.enabled():
             allowed_posts.update({"/portal/nexus/knowledge","/portal/omni/action","/portal/growth","/portal/operations","/portal/studio/draft","/portal/studio/review","/portal/nexus/action","/portal/omni2/intake"})
-            if os.getenv("OMNI2_CRM_INTAKE_ENABLED")=="true" and re.fullmatch(r"/lead/[a-f0-9]{12,64}",request.url.path):allowed_posts.add(request.url.path)
+            if os.getenv("OMNI2_CRM_INTAKE_ENABLED")=="true" and re.fullmatch(r"/lead/[A-Za-z0-9_-]{12,64}",request.url.path):allowed_posts.add(request.url.path)
         if request.method not in ("GET","HEAD") and not (request.method=="POST" and request.url.path in allowed_posts):
             return JSONResponse({"detail":"This operation is not enabled for the initial commercial release"},status_code=403)
         if request.url.path=="/subscribe" and not payment_ready():
