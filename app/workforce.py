@@ -136,6 +136,7 @@ def eligible(c,scope):
     if not scope.startswith("tenant:"):return False
     t=c.execute("SELECT status,paused,paid_until,plan FROM tenants WHERE id=?",(scope[7:],)).fetchone()
     if not t or t["status"] not in ("active","cancelled") or t["paused"] or t["plan"]!="professional":return False
+    if os.getenv("VAYRAI_DATABASE_BACKEND")=="postgres_commercial" and not c.execute("SELECT 1 FROM payment_receipts WHERE tenant_id=?",(scope[7:],)).fetchone():return False
     try:return datetime.fromisoformat(t["paid_until"])>datetime.now(timezone.utc)
     except (TypeError,ValueError):return False
 def _encode(p,scope,ident,version):
