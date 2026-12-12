@@ -8,21 +8,29 @@ from . import growth_director, model_router
 def flag(key):
     return os.getenv(key,"false").lower()=="true"
 
+REFERRAL_SOURCES=("community","assessment","insights","guide")
+def referral_source(value):
+    return value if value in REFERRAL_SOURCES else ""
+
 def snapshot(c, include_referrals=True):
     counts={r[0]:int(r[1]) for r in c.execute("SELECT status,COUNT(*) FROM tenants GROUP BY status")}
     receipts=c.execute("SELECT COUNT(*),COALESCE(SUM(amount_cents),0) FROM payment_receipts").fetchone()
     active=c.execute("SELECT COUNT(*) FROM tenants t WHERE status='active' AND paused=0 AND paid_until>? AND EXISTS (SELECT 1 FROM payment_receipts p WHERE p.tenant_id=t.id)",(datetime.now(timezone.utc).isoformat(),)).fetchone()[0]
     onboarding=c.execute("SELECT COUNT(*) FROM tenants t WHERE status='active' AND portal_token_hash IS NOT NULL AND EXISTS (SELECT 1 FROM payment_receipts p WHERE p.tenant_id=t.id)").fetchone()[0]
-    referrals=0
+    sources={key:{"checkouts":0,"paid_accounts":0} for key in REFERRAL_SOURCES+("direct_or_unknown",)}
     if include_referrals:
-        for r in c.execute("SELECT checkout_consent FROM tenants WHERE checkout_consent IS NOT NULL"):
+        for r in c.execute("SELECT checkout_consent, CASE WHEN EXISTS (SELECT 1 FROM payment_receipts p WHERE p.tenant_id=t.id) THEN 1 ELSE 0 END FROM tenants t WHERE checkout_consent IS NOT NULL"):
             try:
-                if json.loads(r[0]).get("referral_source")=="community": referrals+=1
-            except (ValueError,TypeError,AttributeError): pass
+                key=referral_source(json.loads(r[0]).get("referral_source")) or "direct_or_unknown"
+            except (ValueError,TypeError,AttributeError):
+                key="direct_or_unknown"
+            sources[key]["checkouts"]+=1
+            sources[key]["paid_accounts"]+=int(r[1])
     return {"account_status":counts,"verified_active_accounts":int(active),
         "estimated_mrr_usd":int(active)*300,"gross_receipts_usd":int(receipts[1])/100,
         "receipt_count":int(receipts[0]),"paid_portal_tokens_issued":int(onboarding),
-        "referral_checkouts":referrals,
+        "referral_checkouts":sources["community"]["checkouts"],"source_breakdown":sources,
+        "verified_notifications":int(c.execute("SELECT COUNT(*) FROM webhook_events").fetchone()[0]),
         "draft_count":int(c.execute("SELECT COUNT(*) FROM growth_director_drafts").fetchone()[0]),
         "published_articles":len(growth_director.site_articles(c)),
         "service_reminders_attempted":int(c.execute("SELECT COUNT(*) FROM counters WHERE key LIKE 'commercial:renewal:%'").fetchone()[0])}
@@ -49,6 +57,7 @@ async def daily(db,send_mail,site):
         result=growth_director.cycle(c)
         ai_attempt=flag("COMMERCIAL_AI_DRAFTS_ENABLED") and model_router.available() and reserve_once(c,"commercial:ai:"+day)
     generated=False
+    model_status="not_requested" if not flag("COMMERCIAL_AI_DRAFTS_ENABLED") else ("attempted" if ai_attempt else ("daily_attempt_reserved" if model_router.available() else "no_approved_provider_available"))
     if ai_attempt:
         try:
             # Only fixed public brand context, no customer data or paid model fallback.
@@ -57,8 +66,9 @@ async def daily(db,send_mail,site):
                 c.execute("INSERT INTO growth_director_drafts(id,run_day,channel,headline,body,state) VALUES(?,?,?,?,?,?)",
                     (day+":ai_review",day,"ai_review","AI campaign concept — review required",json.dumps(out,ensure_ascii=False),"awaiting_review"))
             generated=True
+            model_status="generated"
         except (ValueError,RuntimeError,TypeError,KeyError):
-            pass
+            model_status="provider_or_quota_unavailable"
     reminders=0
     if flag("COMMERCIAL_SERVICE_REMINDERS_ENABLED"):
         # Contractual service notice only, never a prospect or marketing list.
@@ -74,4 +84,4 @@ async def daily(db,send_mail,site):
             accepted=await asyncio.to_thread(send_mail,row["email"],"VAYRAI subscription service reminder",
                 "Your current paid access period is approaching its end. Your subscription is USD 300 monthly until cancelled. Review or cancel upcoming automatic payments in your PayPal account: https://www.paypal.com/myaccount/autopay/ . For account assistance visit "+site+"/portal/access or contact support@vayrai.com. This is an account service notice, not a promotional message.")
             reminders+=int(bool(accepted))
-    return {"enabled":True,"daily_draft_created":result.get("generated",False),"ai_draft_created":generated,"service_reminders_accepted":reminders}
+    return {"enabled":True,"daily_draft_created":result.get("generated",False),"ai_draft_created":generated,"ai_draft_status":model_status,"service_reminders_accepted":reminders}
