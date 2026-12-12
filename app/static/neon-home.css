@@ -107,3 +107,6 @@ body:has(.neon-home) .neon-footer-grid{display:grid;grid-template-columns:1.65fr
 @media(prefers-reduced-motion:reduce){
   .neon-hero-visual .neon-dashboard,.neon-hero-visual .aurora-orbit{animation:none!important}
 }
+
+/* Contain the decorative full-page waves within the homepage width. */
+.neon-home{overflow-x:clip}
