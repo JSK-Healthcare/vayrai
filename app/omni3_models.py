@@ -1,0 +1,148 @@
+"""Independent inference rollout for each of the 100 registered brand specialists.
+Durable bounded jobs; no private evidence is transmitted to providers.
+Only fixed, permission-scoped read-only external actions are executable.
+"""
+import asyncio,json,os,uuid,time
+from datetime import datetime,timezone,timedelta
+import httpx
+from . import omni3,omni3_execution as execution,model_router,free_generation,global_visibility
+
+PREFIX="os_model3_"
+DAILY_CAP=4
+OWNED_PROBES={"Technical SEO analyst":"/robots.txt","SEO strategist":"/sitemap.xml",
+              "Infrastructure analyst":"/health","Reliability specialist":"/",
+              "AI search discovery specialist":"/sitemap.xml"}
+def now():return datetime.now(timezone.utc)
+def enabled():return execution.enabled() and os.getenv("OMNI3_INDEPENDENT_MODELS_ENABLED","true")=="true"
+def gate(c):return enabled() and execution.gate(c)
+def eligible_models():
+    if not model_router.gate():return []
+    return [m for m in model_router.MODELS.values() if model_router.configured(m)]
+def initialise(db):
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            if not gate(c):c.execute("COMMIT");return 0
+            report=omni3.previous(c);today=now().date().isoformat()
+            if not report or str(report.get("hour",""))[:10]!=today:c.execute("COMMIT");return 0
+            latest=c.execute("SELECT MAX(run_day) FROM growth_director_drafts WHERE channel LIKE 'os_model3_%'").fetchone()[0]
+            if latest:
+                left=c.execute("SELECT COUNT(*) FROM growth_director_drafts WHERE run_day=? AND channel LIKE 'os_model3_%' AND state IN ('queued','running')",(latest,)).fetchone()[0]
+                if left or (now().date()-datetime.fromisoformat(str(latest)).date()).days<30:c.execute("COMMIT");return 0
+            for r in omni3.catalog():
+                body={"role_id":r["id"],"created_at":now().isoformat(),"attempts":0,"lease":None,"lease_until":None,"last_attempt_day":None}
+                c.execute("INSERT INTO growth_director_drafts(id,run_day,channel,headline,body,state) VALUES(?,?,?,?,?,?)",
+                          (today+":"+PREFIX+r["id"],today,PREFIX+r["id"],r["name"],json.dumps(body),"queued"))
+            c.execute("COMMIT");return 100
+        except Exception:c.execute("ROLLBACK");raise
+def claim(db):
+    if not eligible_models():return None
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            if not gate(c):c.execute("COMMIT");return None
+            day=now().date().isoformat();key="omni3:independent:"+day
+            slot=c.execute("SELECT count FROM counters WHERE key=?",(key,)).fetchone()
+            if slot and int(slot[0])>=DAILY_CAP:c.execute("COMMIT");return None
+            rows=c.execute("SELECT id,body,state FROM growth_director_drafts WHERE channel LIKE 'os_model3_%' AND state IN ('queued','running') ORDER BY run_day,channel LIMIT 100").fetchall()
+            for row in rows:
+                d=json.loads(row["body"])
+                if row["state"]=="running" and str(d.get("lease_until") or "")>now().isoformat():continue
+                if d.get("last_attempt_day")==day:continue
+                d["attempts"]=int(d.get("attempts",0))+1;d["last_attempt_day"]=day
+                d["lease"]=uuid.uuid4().hex;d["lease_until"]=(now()+timedelta(minutes=5)).isoformat()
+                c.execute("INSERT INTO counters(key,count) VALUES(?,1) ON CONFLICT(key) DO UPDATE SET count=count+1",(key,))
+                c.execute("UPDATE growth_director_drafts SET state='running',body=? WHERE id=?",(json.dumps(d),row["id"]))
+                c.execute("COMMIT");return {"id":row["id"],**d}
+            c.execute("COMMIT");return None
+        except Exception:c.execute("ROLLBACK");raise
+async def infer(db,role,job):
+    with db() as c:
+        if not gate(c):return None,"paused"
+        report=omni3.previous(c) or {}
+        evidence=report.get("evidence",{}).get(role["signal"]) is not None
+    facts=model_router.facts_for("omni3_agent",{"role":role["id"],"role_name":role["name"],"department":role["department"],"assignment":role["action"],"evidence":"available" if evidence else "missing","risk":execution.risk(role)})
+    models=eligible_models()
+    # Rotate starting provider per specialist; use one shared-quota call per job attempt.
+    if models:
+        offset=sum(ord(x) for x in role["id"])+job["attempts"]-1
+        offset%=len(models);models=models[offset:]+models[:offset]
+    async with httpx.AsyncClient(timeout=httpx.Timeout(25,connect=5),follow_redirects=False,trust_env=False) as client:
+        for m in models:
+            with db() as c:
+                if not gate(c):return None,"paused"
+                if not model_router.reserve(c,m):continue
+            day=model_router.day()
+            try:
+                if m.provider=="openrouter":
+                    out=await free_generation.generate(client,"omni3_agent",facts)
+                    if out.get("result")!="passed_zero_cost_structured_output":raise ValueError("Unverified free output")
+                    result=out["draft"];label=out.get("model") or "free router"
+                else:
+                    result=await model_router.request(m,"omni3_agent",facts,client);label=m.label
+            except Exception as exc:
+                with db() as c:model_router.outcome(c,m,False,day)
+                return None,free_generation.safe_error(exc)
+            with db() as c:model_router.outcome(c,m,True,day)
+            return {"provider":m.provider,"model":label,"output":result,"observed_at":now().isoformat()},"validated"
+    return None,"provider_quota_or_permission_unavailable"
+async def scoped_action(db,role):
+    # Tool arguments derive from the registered role, NEVER from model text.
+    path=OWNED_PROBES.get(role["name"])
+    if not path:return {"status":"no_external_adapter","external_requests":0}
+    with db() as c:
+        if not gate(c):return {"status":"paused","external_requests":0}
+    if os.getenv("OMNI3_OWNED_PROBES_ENABLED","true")!="true":return {"status":"disabled","external_requests":0}
+    url="https://www.vayrai.com"+path
+    started=time.monotonic()
+    try:
+        async with httpx.AsyncClient(timeout=12,follow_redirects=False,trust_env=False) as client:
+            r=await global_visibility.get_owned(client,url)
+        return {"status":"observed","external_requests":1,"action":"owned_https_read","path":path,
+                "http":r.status_code,"success":r.status_code==200,"duration_ms":round((time.monotonic()-started)*1000),"observed_at":now().isoformat()}
+    except Exception as exc:
+        return {"status":"observation_failed","external_requests":1,"action":"owned_https_read","path":path,"error":type(exc).__name__,"observed_at":now().isoformat()}
+def finish(db,job,result,reason,action):
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            row=c.execute("SELECT body,state FROM growth_director_drafts WHERE id=?",(job["id"],)).fetchone()
+            if not row or row["state"]!="running":c.execute("COMMIT");return False
+            d=json.loads(row["body"])
+            if d.get("lease")!=job["lease"]:c.execute("COMMIT");return False
+            if not gate(c):c.execute("COMMIT");return False
+            d.update({"lease":None,"lease_until":None,"model_result":result,"last_status":reason,"action":action,"updated_at":now().isoformat()})
+            # Failed or quota-limited calls remain queued across days. A verified inference is required for completion.
+            state="completed" if result else "queued"
+            c.execute("UPDATE growth_director_drafts SET state=?,body=? WHERE id=?",(state,json.dumps(d),job["id"]))
+            c.execute("COMMIT");return True
+        except Exception:c.execute("ROLLBACK");raise
+def summary(c,private=False):
+    latest=c.execute("SELECT MAX(run_day) FROM growth_director_drafts WHERE channel LIKE 'os_model3_%'").fetchone()[0]
+    rows=c.execute("SELECT headline,body,state FROM growth_director_drafts WHERE run_day=? AND channel LIKE 'os_model3_%' ORDER BY channel",(latest,)).fetchall() if latest else []
+    validated=0;attempts=0;external=0;passed=0;providers=set();states={};details=[]
+    for row in rows:
+        d=json.loads(row["body"]);r=d.get("model_result");a=d.get("action") or {}
+        states[row["state"]]=states.get(row["state"],0)+1;attempts+=int(d.get("attempts",0))
+        if r:validated+=1;providers.add(r["provider"])
+        external+=int(a.get("external_requests",0));passed+=int(a.get("success") is True)
+        if private:details.append({"role":row["headline"],"state":row["state"],"model_result":r,"last_status":d.get("last_status"),"action":a})
+    out={"round_started":str(latest) if latest else None,"jobs":len(rows),"model_powered_roles":validated,"attempts":attempts,"providers":sorted(providers),"states":states,"external_read_attempts":external,"external_read_passes":passed,"external_write_actions":0,"daily_attempt_cap":DAILY_CAP}
+    if private:out["details"]=details
+    return out
+async def loop(db):
+    await asyncio.sleep(45)
+    while True:
+        try:
+            added=await asyncio.to_thread(initialise,db)
+            job=await asyncio.to_thread(claim,db)
+            if job:
+                role=execution.rolemap()[job["role_id"]]
+                result,reason=await infer(db,role,job)
+                action=await scoped_action(db,role) if result else None
+                await asyncio.to_thread(finish,db,job,result,reason,action)
+            if added or job:
+                with db() as c:out=summary(c)
+                print("VAYRAI_MODEL3 "+json.dumps(out,sort_keys=True),flush=True)
+        except Exception as exc:print("VAYRAI_MODEL3 error="+type(exc).__name__,flush=True)
+        await asyncio.sleep(60)
