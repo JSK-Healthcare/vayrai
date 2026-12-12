@@ -142,7 +142,7 @@ async def lifespan(_app):
                         result=await nextgen.cycle(db,commercial_growth.reserve_once)
                         print("VAYRAI_NEXTGEN "+json.dumps(result,sort_keys=True),flush=True)
                         with db() as c:
-                            media_allowed=not autonomy.emergency_stopped(c) and commercial_growth.reserve_once(c,"nextgen:media:"+nextgen.day())
+                            media_allowed=nextgen.flag("NEXTGEN_MEDIA_ENABLED") and not autonomy.emergency_stopped(c) and commercial_growth.reserve_once(c,"nextgen:media:"+nextgen.day())
                         if media_allowed and nextgen.flag("NEXTGEN_MEDIA_ENABLED"):
                             await asyncio.to_thread(brand_media.daily,nextgen.day())
                             print("VAYRAI_BRAND_MEDIA png=true mp4=true",flush=True)
