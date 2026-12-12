@@ -172,7 +172,7 @@ def snapshot(conn):
     if not latest:
         return {"enabled":enabled(),"run_day":None,"metrics":None,"agents":[],
                 "drafts":[],"outbound_actions":0,"mode":"draft_only"}
-    drafts = conn.execute("SELECT channel,headline,body,state FROM growth_director_drafts WHERE run_day=? AND channel<>'ai_review' ORDER BY channel",(latest["run_day"],)).fetchall()
+    drafts = conn.execute("SELECT channel,headline,body,state FROM growth_director_drafts WHERE run_day=? AND channel<>'ai_review' AND channel NOT LIKE 'os_%' ORDER BY channel",(latest["run_day"],)).fetchall()
     return {"enabled":enabled(),"run_day":latest["run_day"],"generated_at":latest["created_at"],
             "audience":latest["audience"],"topic":latest["topic"],"metrics":json.loads(latest["metrics_json"]),
             "agents":json.loads(latest["recommendations_json"]),
