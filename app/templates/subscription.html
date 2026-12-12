@@ -30,7 +30,10 @@
      <label>Business name<input name="business" maxlength="180" autocomplete="organization" required></label>
      <label>Business email<input name="email" type="email" autocomplete="email" required></label>
      <label>Business country<select name="country_code" required>{% for market in market_options %}<option value="{{ market.code }}">{{ market.name }}</option>{% endfor %}</select></label>
-     <label class="checkbox"><input type="checkbox" name="consent" value="yes" required><span>I agree to the <a href="/terms">terms</a> and <a href="/privacy">privacy notice</a> and authorise recurring billing as described above.</span></label>
+     <label class="checkbox"><input type="checkbox" name="consent" value="yes" required><span>I accept the <a href="/terms">terms</a> and <a href="/data-processing">data processing terms</a> and acknowledge the <a href="/privacy">privacy notice</a>.</span></label>
+     <input type="hidden" name="terms_version" value="2026-12-12.1">
+     <label class="checkbox"><input type="checkbox" name="business_authority" value="yes" required><span>I am authorised to bind this business.</span></label>
+     <label class="checkbox"><input type="checkbox" name="recurring_consent" value="yes" required><span>I expressly authorise USD 300 immediately and USD 300 each month until I cancel. No trial or setup fee. Cancel future renewals in <a href="https://www.paypal.com/myaccount/autopay/">PayPal automatic payments</a>.</span></label>
      <label class="hidden">Leave blank<input name="website_field" autocomplete="off" tabindex="-1"></label>
      <button type="submit">Subscribe securely with PayPal</button>
    </form>
