@@ -619,6 +619,10 @@ def payment_ready():
         return False
     if mode=="postgres_commercial" and (not markets.checkout_country_enabled("US") or not workforce.ready() or not autonomy.enabled()):
         return False
+    if mode=="postgres_commercial":
+        from .tax_market import approved_states
+        if not approved_states():
+            return False
     keys = ("PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET", "PAYPAL_WEBHOOK_ID", "PAYPAL_PLAN_PRO")
     explicitly_enabled = os.getenv("BILLING_CHECKOUT_ENABLED", "false").lower() == "true"
     live_approvals = ("LEGAL_APPROVED","PRIVACY_TERMS_APPROVED","PAYPAL_WEBHOOK_TESTED",
