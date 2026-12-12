@@ -210,7 +210,22 @@ class AccessLogPrivacyFilter(logging.Filter):
 
 logging.getLogger("uvicorn.access").addFilter(AccessLogPrivacyFilter())
 
-app = FastAPI(title="VAYRAI — Self-Service Growth Automation", docs_url=None, redoc_url=None, lifespan=lifespan)
+from . import global_visibility
+
+@asynccontextmanager
+async def visibility_lifespan(app_instance):
+    async with lifespan(app_instance):
+        task=None
+        if os.getenv("APP_ENV")=="production" and os.getenv("GLOBAL_VISIBILITY_ENABLED","true")=="true":
+            task=asyncio.create_task(global_visibility.loop(public_marketing_origin(),str(Path(DATABASE).parent / "visibility-state.json")))
+        try:
+            yield
+        finally:
+            if task:
+                task.cancel()
+                await asyncio.gather(task,return_exceptions=True)
+
+app = FastAPI(title="VAYRAI — Self-Service Growth Automation", docs_url=None, redoc_url=None, lifespan=visibility_lifespan)
 app.mount('/static',StaticFiles(directory=str(BASE/'static')),name='static')
 
 @app.middleware("http")
@@ -505,7 +520,7 @@ def service_enabled(t):
 
 def page(name, request, **context):
     return templates.TemplateResponse(request, name, {
-        "request":request, "site":SITE, "market_options":markets.country_options(), "owner_managed_global":os.getenv("PAID_MARKET_MODE")=="owner_managed_global" and os.getenv("OWNER_MANAGED_TAX")=="true",
+        "request":request, "site":SITE, "canonical_origin":public_marketing_origin(), "canonical_eligible":global_visibility.eligible(request.url.path), "market_options":markets.country_options(), "owner_managed_global":os.getenv("PAID_MARKET_MODE")=="owner_managed_global" and os.getenv("OWNER_MANAGED_TAX")=="true",
         "analytics_enabled":request.cookies.get('va_analytics_consent')=='yes',
         "posthog_tracking_ready":(posthog_analytics.configured() and request.cookies.get("va_analytics_consent")=="yes"),
         "show_analytics_prompt":request.cookies.get('va_analytics_preference') not in ('yes','no'),
@@ -1249,12 +1264,17 @@ def public_marketing_origin():
     candidate=os.getenv("PUBLIC_SITE_URL","").strip()
     try:
         parsed=urlsplit(candidate)
-        if parsed.scheme=="https" and parsed.hostname in {"vayrai.com","www.vayrai.com","vayrai-preview.onrender.com"} and not parsed.username and not parsed.password and parsed.port in (None,443) and not parsed.path.strip("/") and not parsed.query and not parsed.fragment:
+        if parsed.scheme=="https" and parsed.hostname in {"vayrai.com","www.vayrai.com"} and not parsed.username and not parsed.password and parsed.port in (None,443) and not parsed.path.strip("/") and not parsed.query and not parsed.fragment:
             return candidate.rstrip("/")
     except ValueError:
         pass
-    return "https://vayrai-preview.onrender.com"
+    return global_visibility.origin(SITE)
 
+
+@app.get("/"+global_visibility.KEY+".txt")
+async def visibility_indexnow_key():
+    from fastapi.responses import PlainTextResponse
+    return PlainTextResponse(global_visibility.KEY)
 
 @app.get("/robots.txt")
 async def robots():
@@ -1275,7 +1295,7 @@ async def sitemap():
     with db() as c:
         paths+=tuple(a["link"] for a in growth_director.site_articles(c))
     if nextgen.enabled():paths+=tuple("/campaign/"+lang for lang in nextgen.COPY)
-    if omni2.enabled():paths+=("/omni2","/website-audit")
+    if omni2.enabled():paths+=("/omni2",)
     body='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
     body+="".join("<url><loc>"+xml_escape(base+path)+"</loc></url>" for path in paths)
     body+="</urlset>"
@@ -1962,7 +1982,7 @@ async def public_growth_director(request:Request):
     with db() as conn:
         result=growth_director.snapshot(conn)
         distribution=growth_director.distribution_status(conn)
-    return page("growth_director.html",request,director=result,roles=growth_director.ROLES,distribution=distribution)
+    return page("growth_director.html",request,director=result,roles=growth_director.ROLES,distribution=distribution,visibility=global_visibility.snapshot())
 
 
 @app.get("/growth-director/insights", response_class=HTMLResponse)
