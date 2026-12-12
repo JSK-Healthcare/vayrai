@@ -27,3 +27,24 @@ jobs:
           PAYPAL_MODE: sandbox
           POSTHOG_ENABLED: 'false'
           CONTENT_AUTOPUBLISH_ENABLED: 'false'
+
+      - name: Verify responsive homepage layout in Chromium
+        if: github.head_ref == 'homepage-visual-spacing-20261212'
+        shell: bash
+        env:
+          NEXUS_PUBLIC_DEMO_ONLY: 'true'
+          BILLING_CHECKOUT_ENABLED: 'false'
+          PUBLIC_RESEARCH_PREWARM: 'false'
+          PUBLIC_AI_PREWARM_ENABLED: 'false'
+          DATABASE_PATH: /tmp/vayrai-layout-test.db
+        run: |
+          python -m pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium
+          python -m uvicorn app.main:app --host 127.0.0.1 --port 8765 > /tmp/vayrai-layout.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8765/health >/dev/null; then break; fi
+            sleep 1
+          done
+          python tests/check_homepage_visual_spacing.py
