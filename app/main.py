@@ -322,8 +322,10 @@ def database_backend():
             "POSTHOG_ENABLED","SOCIAL_PUBLISH_ENABLED","CONTENT_AUTOPUBLISH_ENABLED",
             "AUDIT_EMAIL_ENABLED","NURTURE_EMAIL_ENABLED","CLIENT_LEAD_DELIVERY_ENABLED",
             "OPTIN_CONFIRMATION_ENABLED","GROWTH_AUTO_OPTIMIZE","WORKFORCE_BRAND_AUTOSCHEDULE",
-            "GROWTH_RECURRING_DRAFTS_ENABLED","PRODUCTION_BILLING_REHEARSAL_ENABLED",
+            "PRODUCTION_BILLING_REHEARSAL_ENABLED",
             "PRODUCTION_PG_SNAPSHOT_ENABLED"))):
+        if os.getenv("GROWTH_RECURRING_DRAFTS_ENABLED","false")=="true" and not omni2.enabled():
+            raise RuntimeError("Recurring commercial drafts require OMNI 2.0")
         return mode
     raise RuntimeError("Unsupported or unsafe database backend configuration")
 
@@ -508,7 +510,7 @@ def page(name, request, **context):
         "posthog_tracking_ready":(posthog_analytics.configured() and request.cookies.get("va_analytics_consent")=="yes"),
         "show_analytics_prompt":request.cookies.get('va_analytics_preference') not in ('yes','no'),
         "demo_only":os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true",
-        "agent_roles":agents.roles(), "social_profiles":social.configured_profiles(),
+        "omni2_enabled":omni2.enabled(), "omni2_audit_ready":omni2.audit_ready(), "agent_roles":agents.roles(), "social_profiles":social.configured_profiles(),
         "social_platforms":social.directory(), "social_brand_icons":{k:v[0] for k,v in social.BRANDS.items()}, "social_share_links":social.sharing_links(os.getenv('PUBLIC_SITE_URL',SITE)), **context})
 
 @app.post("/assessment/completed",status_code=204)
@@ -1840,15 +1842,15 @@ async def workforce_portal(request:Request,token:str=""):
         except ValueError:raise HTTPException(409,"Mission integrity check failed")
         active=workforce.worker_ready(c)
     return page("workforce_portal.html",request,token=token,missions=missions,ready=workforce.ready(),worker_enabled=active,
-        industries=workforce.INDUSTRIES,objectives=workforce.OBJECTIVES,channels=workforce.CHANNELS,ai_ready=model_router.available())
+        industries=workforce.INDUSTRIES,objectives=workforce.OBJECTIVES,channels=workforce.CHANNELS,ai_ready=model_router.available(),context_enabled=omni2.enabled())
 
 @app.post("/portal/workforce/action")
-async def workforce_portal_action(request:Request,token:str=Form(...),action:str=Form(...),industry:str=Form("services"),objective:str=Form("growth"),channel:str=Form("website"),consent:str=Form(""),ident:str=Form(""),version:int=Form(0)):
+async def workforce_portal_action(request:Request,token:str=Form(...),action:str=Form(...),industry:str=Form("services"),objective:str=Form("growth"),channel:str=Form("website"),consent:str=Form(""),ident:str=Form(""),version:int=Form(0),include_context:str=Form("")):
     throttle(request,"workforce",15)
     t=nexus_tenant(token);scope=workforce.scope_for(t["id"])
     try:
         with db() as c:
-            if action=="create":workforce.create(c,scope,industry,objective,channel,consent=="yes")
+            if action=="create":workforce.create(c,scope,industry,objective,channel,consent=="yes",include_context=include_context=="yes")
             elif action in ("approve","cancel"):workforce.review(c,scope,ident,version,action)
             else:raise ValueError("Unsupported action")
     except ValueError as e:raise HTTPException(409,str(e))
@@ -2079,7 +2081,7 @@ async def website_audit_page(request:Request):
     return page("website_audit.html",request,ready=omni2.audit_ready(),reports=[])
 
 @app.post("/website-audit",response_class=HTMLResponse)
-async def website_audit_run(request:Request,website:str=Form(...),competitor:str=Form(""),consent:str=Form("")):
+async def website_audit_run(request:Request,website:str=Form(...),competitor:str=Form(""),consent:str=Form(""),format:str=Form("")):
     if not omni2.audit_ready():raise HTTPException(503,"Live diagnostic unavailable")
     if request.headers.get("origin") not in {SITE,"https://www.vayrai.com","https://vayrai.com"}:raise HTTPException(403,"Same-site request required")
     if consent!="yes":raise HTTPException(422,"Explicit consent required")
@@ -2093,6 +2095,7 @@ async def website_audit_run(request:Request,website:str=Form(...),competitor:str
     with db() as c:
         if not omni2.quota(c,len(urls)):raise HTTPException(429,"Daily diagnostic limit reached. Use the manual audit link.")
     reports=await asyncio.gather(*(omni2.inspect(url) for url in urls))
+    if format=="json":return JSONResponse({"reports":reports},headers={"Cache-Control":"no-store"})
     return page("website_audit.html",request,ready=True,reports=reports)
 
 @app.get("/portal/omni2",response_class=HTMLResponse)
