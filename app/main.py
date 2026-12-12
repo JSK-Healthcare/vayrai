@@ -108,9 +108,17 @@ async def lifespan(_app):
             await asyncio.gather(*tasks,return_exceptions=True)
         return
     if database_backend()=="postgres_commercial":
-        # Existing checkout gate stays closed if any required approval is absent.
-        # Do not run unrestricted AI/provider startup tasks in this initial release.
-        yield
+        # Read-only evidence and explicitly enabled internal delivery test.
+        tasks=[]
+        if os.getenv("COMMERCIAL_RUNTIME_EVIDENCE_ENABLED","false")=="true":
+            from . import commercial_runtime_evidence
+            tasks.append(asyncio.create_task(commercial_runtime_evidence.run(SITE,paypal_plan_contract_valid,db)))
+        try:
+            yield
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks,return_exceptions=True)
         return
     if growth_director.enabled():
         with db() as conn:
