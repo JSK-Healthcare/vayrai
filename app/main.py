@@ -210,7 +210,7 @@ class AccessLogPrivacyFilter(logging.Filter):
 
 logging.getLogger("uvicorn.access").addFilter(AccessLogPrivacyFilter())
 
-from . import global_visibility, omni3, omni3_execution, omni3_models, omni3_integrations, omni4, jsk_pilot
+from . import global_visibility, omni3, omni3_execution, omni3_models, omni3_integrations, omni4, jsk_pilot, pilot_access
 
 @asynccontextmanager
 async def visibility_lifespan(app_instance):
@@ -244,7 +244,7 @@ async def security_headers(request: Request, call_next):
         # Signed webhooks stay available if new checkout is paused.
         allowed_posts={"/subscribe","/checkout/resume","/paypal/webhook","/portal/access",
                        "/portal/workforce/action","/internal/workforce/tick",
-                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline"}
+                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup"}
         if omni2.enabled():
             allowed_posts.update({"/portal/nexus/knowledge","/portal/omni/action","/portal/growth","/portal/operations","/portal/studio/draft","/portal/studio/review","/portal/nexus/action","/portal/omni2/intake"})
             if os.getenv("OMNI2_CRM_INTAKE_ENABLED")=="true" and re.fullmatch(r"/lead/[A-Za-z0-9_-]{12,64}",request.url.path):allowed_posts.add(request.url.path)
@@ -490,7 +490,9 @@ def issue_portal_link(tenant_id):
             return False
         c.execute("UPDATE tenants SET portal_token_hash=?,portal_token_expires_at=? WHERE id=?", (digest_token(token), (now()+timedelta(hours=24)).isoformat(), tenant_id))
         email = t["email"]
-    sent = send_mail(email, "Your VAYRAI onboarding link", f"Open your private setup page:\n{SITE}/portal?token={quote(token)}\n\nDo not forward this link. You can request another link if needed.\n\nProfessional: USD 300 monthly until cancelled, no trial or setup fee. Manage or cancel future renewals at https://www.paypal.com/myaccount/autopay/ or contact support@vayrai.com. Terms: {SITE}/terms. Privacy: {SITE}/privacy. Data processing: {SITE}/data-processing.")
+    if pilot_access.is_pilot(t):
+        sent=send_mail(email,"Your JSK Healthcare VAYRAI pilot access",f"Open your private customer workspace:\n{SITE}/portal?token={quote(token)}\n\nComplimentary 30-day enterprise pilot. USD 0. No PayPal subscription, automatic renewal or charge. Keep this link confidential. Request another link at {SITE}/pilot/jsk/signup.")
+    else:sent = send_mail(email, "Your VAYRAI onboarding link", f"Open your private setup page:\n{SITE}/portal?token={quote(token)}\n\nDo not forward this link. You can request another link if needed.\n\nProfessional: USD 300 monthly until cancelled, no trial or setup fee. Manage or cancel future renewals at https://www.paypal.com/myaccount/autopay/ or contact support@vayrai.com. Terms: {SITE}/terms. Privacy: {SITE}/privacy. Data processing: {SITE}/data-processing.")
     if not sent:
         # Clear only the undelivered token, never a newer concurrently issued token.
         with db() as c:
@@ -519,6 +521,7 @@ def portal_tenant(token):
 
 
 def service_enabled(t):
+    if pilot_access.is_pilot(t):return pilot_access.entitled(t)
     if t["status"] not in ("active", "cancelled") or t["paused"]:
         return False
     try:
@@ -581,6 +584,33 @@ async def public_subscription_page(request: Request):
         and payment_ready()
     )
     return page("subscription.html", request, paypal_live_button_ready=live_button_ready, referral_source=commercial_growth.referral_source(request.query_params.get("ref")), assessment_goal=customer_success.GOALS.get(customer_success.goal(request.query_params.get("goal"))))
+
+@app.get("/pilot/jsk/signup",response_class=HTMLResponse)
+async def jsk_complimentary_page(request:Request):
+    if not pilot_access.enabled():raise HTTPException(404,"Pilot unavailable")
+    response=page("jsk_signup.html",request)
+    response.headers["Cache-Control"]="no-store"
+    response.headers["X-Robots-Tag"]="noindex, nofollow"
+    return response
+
+@app.post("/pilot/jsk/signup",response_class=HTMLResponse)
+async def jsk_complimentary_signup(request:Request,email:str=Form(...),consent:str=Form(""),authority:str=Form("")):
+    if not pilot_access.enabled():raise HTTPException(404,"Pilot unavailable")
+    if request.headers.get("origin") not in {"https://www.vayrai.com","https://vayrai.com"}:raise HTTPException(403,"Same-site request required")
+    throttle(request,"jsk-complimentary-signup",5)
+    email=valid_email(email)
+    if consent!="yes" or authority!="yes":raise HTTPException(422,"Terms and business authority required")
+    if pilot_access.matches(email) and smtp_configured():
+        with db() as c:
+            allowed=commercial_growth.reserve_once(c,"jsk:client:login:"+str(int(time.time())//600))
+        if allowed:
+            try:
+                with db() as c:ok=pilot_access.signup(c,email)
+                accepted=await asyncio.to_thread(issue_portal_link,pilot_access.ID) if ok else False
+                print("VAYRAI_JSK_CLIENT entitlement="+str(bool(ok)).lower()+" email_accepted="+str(bool(accepted)).lower()+" billing_writes=0",flush=True)
+            except (ValueError,sqlite3.Error,OSError) as exc:
+                print("VAYRAI_JSK_CLIENT error="+type(exc).__name__,flush=True)
+    return page("message.html",request,title="Check your inbox",message="If your email is the authorised JSK pilot address and the pilot is available, a private customer setup link will be sent. No payment or recurring subscription is created.")
 
 @app.get("/plans", response_class=HTMLResponse)
 async def legacy_plans(request: Request):
@@ -1089,14 +1119,14 @@ async def portal_access_send(request: Request, email: str = Form(...)):
 async def portal(request: Request, token: str = ""):
     t = portal_tenant(token)
     with db() as c: first_step=customer_success.started(c,t["id"]) if customer_success.enabled() else False
-    return page("portal.html", request, tenant=t, token=token, active=service_enabled(t),success_enabled=customer_success.enabled(),first_step=first_step)
+    return page("portal.html", request, tenant=t, token=token, active=service_enabled(t),complimentary=pilot_access.is_pilot(t),success_enabled=customer_success.enabled(),first_step=first_step)
 
 @app.post("/portal/first-step",response_class=HTMLResponse)
 async def portal_first_step(request:Request,token:str=Form(...)):
     t=nexus_tenant(token)
     if not customer_success.enabled():raise HTTPException(404,"Not available")
     with db() as c:
-        if not c.execute("SELECT 1 FROM payment_receipts WHERE tenant_id=?",(t["id"],)).fetchone():raise HTTPException(403,"Verified payment required")
+        if not (pilot_access.eligible(c,t["id"]) or c.execute("SELECT 1 FROM payment_receipts WHERE tenant_id=?",(t["id"],)).fetchone()):raise HTTPException(403,"Verified payment or approved pilot required")
         customer_success.mark_started(c,t["id"])
     return RedirectResponse("/portal?token="+quote(token),status_code=303)
 
@@ -1539,7 +1569,7 @@ def nexus_tenant(token):
         raise HTTPException(403,"Subscription inactive")
     if database_backend()=="postgres_commercial":
         with db() as c:
-            if not c.execute("SELECT 1 FROM payment_receipts WHERE tenant_id=?",(t["id"],)).fetchone():raise HTTPException(403,"Verified payment required")
+            if not (pilot_access.eligible(c,t["id"]) or c.execute("SELECT 1 FROM payment_receipts WHERE tenant_id=?",(t["id"],)).fetchone()):raise HTTPException(403,"Verified payment or approved pilot required")
     return t
 
 @app.get("/portal/nexus",response_class=HTMLResponse)
