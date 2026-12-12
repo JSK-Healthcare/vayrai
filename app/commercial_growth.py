@@ -8,16 +8,17 @@ from . import growth_director, model_router
 def flag(key):
     return os.getenv(key,"false").lower()=="true"
 
-def snapshot(c):
+def snapshot(c, include_referrals=True):
     counts={r[0]:int(r[1]) for r in c.execute("SELECT status,COUNT(*) FROM tenants GROUP BY status")}
     receipts=c.execute("SELECT COUNT(*),COALESCE(SUM(amount_cents),0) FROM payment_receipts").fetchone()
     active=c.execute("SELECT COUNT(*) FROM tenants t WHERE status='active' AND paused=0 AND paid_until>? AND EXISTS (SELECT 1 FROM payment_receipts p WHERE p.tenant_id=t.id)",(datetime.now(timezone.utc).isoformat(),)).fetchone()[0]
     onboarding=c.execute("SELECT COUNT(*) FROM tenants t WHERE status='active' AND portal_token_hash IS NOT NULL AND EXISTS (SELECT 1 FROM payment_receipts p WHERE p.tenant_id=t.id)").fetchone()[0]
     referrals=0
-    for r in c.execute("SELECT checkout_consent FROM tenants WHERE checkout_consent IS NOT NULL"):
-        try:
-            if json.loads(r[0]).get("referral_source")=="community": referrals+=1
-        except (ValueError,TypeError,AttributeError): pass
+    if include_referrals:
+        for r in c.execute("SELECT checkout_consent FROM tenants WHERE checkout_consent IS NOT NULL"):
+            try:
+                if json.loads(r[0]).get("referral_source")=="community": referrals+=1
+            except (ValueError,TypeError,AttributeError): pass
     return {"account_status":counts,"verified_active_accounts":int(active),
         "estimated_mrr_usd":int(active)*300,"gross_receipts_usd":int(receipts[1])/100,
         "receipt_count":int(receipts[0]),"paid_portal_tokens_issued":int(onboarding),
