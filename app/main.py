@@ -210,7 +210,7 @@ class AccessLogPrivacyFilter(logging.Filter):
 
 logging.getLogger("uvicorn.access").addFilter(AccessLogPrivacyFilter())
 
-from . import global_visibility, omni3
+from . import global_visibility, omni3, omni3_execution
 
 @asynccontextmanager
 async def visibility_lifespan(app_instance):
@@ -220,6 +220,7 @@ async def visibility_lifespan(app_instance):
             tasks.append(asyncio.create_task(global_visibility.loop(public_marketing_origin(),str(Path(DATABASE).parent / "visibility-state.json"))))
         if os.getenv("APP_ENV")=="production" and database_backend()=="postgres_commercial" and omni3.enabled() and os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()!="true":
             tasks.append(asyncio.create_task(omni3.loop(db,global_visibility.snapshot)))
+            if omni3_execution.enabled():tasks.append(asyncio.create_task(omni3_execution.loop(db)))
         try:
             yield
         finally:
@@ -2095,7 +2096,9 @@ async def commercial_asset(request:Request,day:str,kind:str):
 @app.get("/omni3",response_class=HTMLResponse)
 async def omni3_public(request:Request):
     if not omni3.enabled():raise HTTPException(404,"Not available")
-    with db() as c:status=omni3.public_status(c)
+    with db() as c:
+        status=omni3.public_status(c)
+        status["execution"]=omni3_execution.summary(c)
     return page("omni3.html",request,private=False,departments=omni3.departments(),levels=omni3.LEVELS,status=status)
 
 @app.get("/portal/omni3",response_class=HTMLResponse)
@@ -2111,8 +2114,10 @@ async def omni3_private(request:Request,token:str=""):
 async def omni3_operator(request:Request):
     if not owner_console.valid(request.headers.get("x-vayrai-dashboard-token","")):
         require_autonomy_access(request)
-    with db() as c:report=omni3.previous(c)
-    return JSONResponse({"enabled":omni3.enabled(),"report":report},headers={"Cache-Control":"no-store"})
+    with db() as c:
+        report=omni3.previous(c)
+        execution=omni3_execution.summary(c,private=True)
+    return JSONResponse({"enabled":omni3.enabled(),"report":report,"execution":execution},headers={"Cache-Control":"no-store"})
 
 @app.get("/omni2",response_class=HTMLResponse)
 async def omni2_public(request:Request):
@@ -2214,8 +2219,9 @@ async def commercial_dashboard(request:Request):
     with db() as c:
         result=commercial_growth.snapshot(c,include_referrals=database_backend()=="postgres_commercial")
         success_metrics=customer_success.snapshot(c) if customer_success.enabled() else None
-        drafts=[dict(x) for x in c.execute("SELECT run_day,headline,body FROM growth_director_drafts WHERE channel='ai_review' OR channel LIKE 'os_%' ORDER BY run_day DESC,channel LIMIT 30")]
-    return JSONResponse({"metrics":result,"customer_success":success_metrics,"ai_campaign_drafts":drafts,"media_day":nextgen.day() if (brand_media.root()/nextgen.day()/"campaign.mp4").is_file() else None,"billing_ready":payment_ready(),"worker_enabled":workforce.ready(),"note":"Gross receipts are not net revenue. MRR is an estimate. No personal details or provider identifiers."},headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow"})
+        agent_execution=omni3_execution.summary(c)
+        drafts=[dict(x) for x in c.execute("SELECT run_day,headline,body FROM growth_director_drafts WHERE (channel='ai_review' OR channel LIKE 'os_%') AND channel NOT LIKE 'os_agent3_%' ORDER BY run_day DESC,channel LIMIT 30")]
+    return JSONResponse({"metrics":result,"customer_success":success_metrics,"agent_execution":agent_execution,"ai_campaign_drafts":drafts,"media_day":nextgen.day() if (brand_media.root()/nextgen.day()/"campaign.mp4").is_file() else None,"billing_ready":payment_ready(),"worker_enabled":workforce.ready(),"note":"Gross receipts are not net revenue. MRR is an estimate. No personal details or provider identifiers."},headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow"})
 
 @app.get("/growth-scorecard",response_class=HTMLResponse)
 async def growth_scorecard_public(request:Request):
