@@ -127,3 +127,38 @@ def test_owner_managed_global_policy(configured):
     configured.setenv("OWNER_MANAGED_TAX","true")
     configured.setenv("PAYPAL_DOCUMENTED_BUYER_MARKETS","*")
     assert not main.payment_ready()
+
+def test_first_payment_release_does_not_fake_reconciliation(configured):
+    configured.setenv("PAYPAL_BILLING_RECONCILED","false")
+    configured.setenv("FIRST_LIVE_PAYMENT_RELEASE_APPROVED","true")
+    configured.setenv("LIVE_NOTIFICATION_CREATED_VERIFIED","true")
+    assert main.payment_ready()
+    assert main.first_live_payment_release()
+    configured.setenv("LIVE_NOTIFICATION_CREATED_VERIFIED","false")
+    assert not main.payment_ready()
+    configured.setenv("LIVE_NOTIFICATION_CREATED_VERIFIED","true")
+    configured.setenv("PRIVACY_TERMS_APPROVED","false")
+    assert not main.payment_ready()
+
+def test_initial_payment_release_serializes_one_attempt(configured):
+    from contextlib import contextmanager
+    configured.setenv("PAYPAL_BILLING_RECONCILED","false")
+    configured.setenv("FIRST_LIVE_PAYMENT_RELEASE_APPROVED","true")
+    configured.setenv("LIVE_NOTIFICATION_CREATED_VERIFIED","true")
+    configured.setattr(main,"throttle",lambda *args:None)
+    calls=[]
+    class ExistingCheckout:
+        def execute(self,sql,*args):
+            calls.append(sql)
+            assert not sql.startswith("INSERT")
+            return self
+        def fetchone(self):return (1,)
+    @contextmanager
+    def db():
+        yield ExistingCheckout()
+    configured.setattr(main,"db",db)
+    form={"email":"synthetic@example.invalid","business":"Fixture LLC","country_code":"US",
+          "consent":"yes","recurring_consent":"yes","business_authority":"yes","terms_version":"2026-12-12.1",
+          "billing_state":"OR","export_confirmation":"yes"}
+    assert TestClient(main.app).post("/subscribe",data=form).status_code==409
+    assert calls==["BEGIN IMMEDIATE","SELECT COUNT(*) FROM tenants","ROLLBACK"]
