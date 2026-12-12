@@ -629,7 +629,7 @@ async def audit(request: Request, email: str = Form(...), business: str = Form(.
 
 
 def first_live_payment_release():
-    """Allow one authorized first checkout without falsely claiming live settlement."""
+    """Allow authorized live checkout before any real payment has settled."""
     return (database_backend()=="postgres_commercial"
             and os.getenv("FIRST_LIVE_PAYMENT_RELEASE_APPROVED")=="true"
             and os.getenv("LIVE_NOTIFICATION_CREATED_VERIFIED")=="true"
@@ -761,20 +761,22 @@ async def subscribe(request: Request, email: str = Form(...), business: str = Fo
     with db() as c:
         if commercial:
             agreement=json.dumps({"version":"2026-12-12.1","accepted_at":iso(),"terms":True,"privacy_notice_acknowledged":True,"data_processing_terms":True,"recurring_consent":True,"business_authority":True,"currency":"USD","initial_amount":"300.00","renewal_amount":"300.00","frequency":"monthly","trial":False,"setup_fee":"0.00","billing_state":billing_state[:80],"nonresident_export_declaration":export_confirmation=="yes","tax_administration":"owner_managed" if global_tax else "reviewed_zero_tax"},sort_keys=True)
-            if first_live_payment_release():
-                # Serialize the first checkout, including pending provider approvals.
-                # Failed/abandoned attempts require operator review before reopening.
-                c.execute("BEGIN IMMEDIATE")
-                try:
-                    if c.execute("SELECT COUNT(*) FROM tenants").fetchone()[0]:
-                        raise HTTPException(409,"Initial subscription is awaiting payment reconciliation. Please contact support.")
-                    c.execute("INSERT INTO tenants(id,email,business,plan,status,created_at,public_id,country_code,checkout_consent) VALUES(?,?,?,?,'pending',?,?,?,?)",(tenant_id,email,business,plan,iso(),secrets.token_urlsafe(12),country_code,agreement))
+            # Serialize only the short reservation transaction. An unfinished
+            # checkout for one email never blocks an unrelated customer.
+            c.execute("BEGIN IMMEDIATE")
+            try:
+                existing=c.execute(
+                    "SELECT id FROM tenants WHERE email=? AND (status IN ('pending','active','past_due','suspended','error') OR (status='cancelled' AND paid_until>?)) LIMIT 1",
+                    (email,iso())).fetchone()
+                if existing:
                     c.execute("COMMIT")
-                except Exception:
-                    c.execute("ROLLBACK")
-                    raise
-            else:
+                    return page("message.html",request,title="Check your subscription",
+                        message="If you already started checkout, use the secure resume option on the subscription page. Existing subscribers can request a private portal link. Contact support for assistance; do not approve a duplicate payment.")
                 c.execute("INSERT INTO tenants(id,email,business,plan,status,created_at,public_id,country_code,checkout_consent) VALUES(?,?,?,?,'pending',?,?,?,?)",(tenant_id,email,business,plan,iso(),secrets.token_urlsafe(12),country_code,agreement))
+                c.execute("COMMIT")
+            except Exception:
+                c.execute("ROLLBACK")
+                raise
         else:
             c.execute("INSERT INTO tenants(id,email,business,plan,status,created_at,public_id,country_code) VALUES(?,?,?,?,'pending',?,?,?)", (tenant_id, email, business, plan, iso(), secrets.token_urlsafe(12),country_code))
     plan_id = os.getenv("PAYPAL_PLAN_PRO")
