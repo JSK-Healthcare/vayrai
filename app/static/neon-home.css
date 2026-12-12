@@ -68,3 +68,45 @@ body:has(.neon-home) .neon-footer-grid{display:grid;grid-template-columns:1.65fr
 .neon-footer-grid>div{min-width:0}.neon-footer-grid strong{display:block;font-size:.83rem;color:#f0fbff;margin-bottom:5px}.neon-footer-grid>div>a:not(.brand){display:block;font-size:.73rem;text-decoration:none;color:#b6cbd9;margin:3px 0}.neon-footer-grid>div>a:hover{color:#56ffff}.neon-footer-grid p{font-size:.78rem}.neon-footer-icons{display:flex;align-items:center;justify-content:space-around;gap:8px}.neon-footer-icons .social-small-mark{width:18px;height:18px;margin:0}.neon-footer-icons a{padding:7px}.neon-footer-grid .brand{font-size:1.15rem;white-space:nowrap}
 @media(max-width:900px){body:has(.neon-home) .neon-footer-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.neon-footer-grid>div:first-child{grid-column:1/-1}.neon-footer-icons{justify-content:flex-start}}
 @media(max-width:500px){body:has(.neon-home) .neon-nav{gap:9px;font-size:.75rem;margin-left:0}body:has(.neon-home) .neon-nav .nav-cta{padding:10px 12px}body:has(.neon-home) .neon-footer-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+
+/* Keep both hero visuals in separate, in-flow grid cells. The wave has its
+   own clipped band so decorative motion never crosses either visual. */
+.neon-hero{grid-template-columns:minmax(0,.76fr) minmax(0,1.24fr);gap:clamp(20px,2.5vw,38px)}
+.neon-hero-visual{
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.38fr);
+  grid-template-areas:"dashboard portrait" "wave wave";
+  align-items:center;gap:22px;min-height:0;padding:12px 8px;
+}
+.neon-hero-visual .neon-dashboard{
+  grid-area:dashboard;position:relative;inset:auto;width:100%;min-width:0;
+  box-sizing:border-box;transform:none;animation:neon-dashboard-separated-float 7s ease-in-out infinite alternate;
+}
+@keyframes neon-dashboard-separated-float{to{transform:translateY(-5px)}}
+.neon-hero-visual .neon-face{
+  grid-area:portrait;position:relative;inset:auto;display:block;
+  width:100%;height:auto;max-width:100%;max-height:340px;object-fit:contain;
+  border-radius:14px;mask-image:none;opacity:1;justify-self:center;
+}
+.neon-hero-visual .aurora-orbit{
+  grid-area:wave;position:relative;inset:auto;display:block;width:100%;
+  max-width:100%;height:clamp(38px,5vw,68px);object-fit:contain;
+  opacity:.75;animation:neon-wave-separated-float 9s ease-in-out infinite alternate;
+}
+@keyframes neon-wave-separated-float{to{transform:translateY(4px)}}
+@media(max-width:1100px){
+  .neon-hero{grid-template-columns:minmax(0,1fr);gap:14px;padding-bottom:20px}
+  .neon-hero-visual{width:100%;max-width:860px;justify-self:center}
+}
+@media(max-width:640px){
+  .neon-hero-visual{grid-template-columns:minmax(0,1fr);
+    grid-template-areas:"dashboard" "portrait" "wave";gap:18px;padding:10px 5px}
+  .neon-hero-visual .neon-face{width:min(65%,230px);max-height:285px}
+  .neon-hero-visual .neon-dashboard{grid-template-columns:24px minmax(0,1fr)}
+}
+@media(prefers-reduced-motion:reduce){
+  .neon-hero-visual .neon-dashboard,.neon-hero-visual .aurora-orbit{animation:none!important}
+}
+
+/* Contain the decorative full-page waves within the homepage width. */
+.neon-home{overflow-x:clip}
