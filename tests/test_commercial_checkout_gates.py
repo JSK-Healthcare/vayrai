@@ -140,25 +140,83 @@ def test_first_payment_release_does_not_fake_reconciliation(configured):
     configured.setenv("PRIVACY_TERMS_APPROVED","false")
     assert not main.payment_ready()
 
-def test_initial_payment_release_serializes_one_attempt(configured):
+def test_independent_checkouts_and_same_email_duplicate_protection(configured):
     from contextlib import contextmanager
     configured.setenv("PAYPAL_BILLING_RECONCILED","false")
     configured.setenv("FIRST_LIVE_PAYMENT_RELEASE_APPROVED","true")
     configured.setenv("LIVE_NOTIFICATION_CREATED_VERIFIED","true")
     configured.setattr(main,"throttle",lambda *args:None)
-    calls=[]
-    class ExistingCheckout:
-        def execute(self,sql,*args):
-            calls.append(sql)
-            assert not sql.startswith("INSERT")
-            return self
-        def fetchone(self):return (1,)
+    configured.setattr(main,"paypal_plan_contract_valid",lambda plan:True)
+    async def token():
+        return "synthetic-fixture"
+    configured.setattr(main,"paypal_token",token)
+    tenants={"existing@example.invalid":{"id":"existing","status":"pending","subscription_id":"I-EXISTING"}}
+    provider_calls=[]
+    class Result:
+        def __init__(self,row=None):
+            self.row=row
+        def fetchone(self):
+            return self.row
+    class Database:
+        def execute(self,sql,params=()):
+            if sql in ("BEGIN IMMEDIATE","COMMIT","ROLLBACK"):
+                return Result()
+            if sql.startswith("SELECT id FROM tenants WHERE email=?"):
+                row=tenants.get(params[0])
+                return Result((row["id"],) if row else None)
+            if sql.startswith("INSERT INTO tenants"):
+                ident,email=params[:2]
+                assert email not in tenants
+                tenants[email]={"id":ident,"status":"pending","subscription_id":None}
+                return Result()
+            if sql.startswith("UPDATE tenants SET subscription_id="):
+                sub,ident=params
+                for row in tenants.values():
+                    if row["id"]==ident:
+                        row["subscription_id"]=sub
+                return Result()
+            raise AssertionError(sql)
     @contextmanager
     def db():
-        yield ExistingCheckout()
+        yield Database()
+    class ProviderResponse:
+        def __init__(self,data):
+            self.data=data
+        def raise_for_status(self):
+            pass
+        def json(self):
+            return self.data
+    class Provider:
+        def __init__(self,**kwargs):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self,*args):
+            pass
+        async def get(self,url,headers):
+            assert "/v1/billing/plans/" in url
+            return ProviderResponse({})
+        async def post(self,url,json,headers):
+            assert "/v1/billing/subscriptions" in url
+            assert headers["PayPal-Request-Id"]==json["custom_id"]
+            provider_calls.append(json["custom_id"])
+            return ProviderResponse({"id":"I-FIXTURE"+str(len(provider_calls)),
+                "links":[{"rel":"approve","href":"https://www.paypal.com/webapps/billing/fixture"}]})
     configured.setattr(main,"db",db)
-    form={"email":"synthetic@example.invalid","business":"Fixture LLC","country_code":"US",
+    configured.setattr(main.httpx,"AsyncClient",Provider)
+    client=TestClient(main.app)
+    def signup(email):
+        form={"email":email,"business":"Fixture LLC","country_code":"US",
           "consent":"yes","recurring_consent":"yes","business_authority":"yes","terms_version":"2026-12-12.1",
           "billing_state":"OR","export_confirmation":"yes"}
-    assert TestClient(main.app).post("/subscribe",data=form).status_code==409
-    assert calls==["BEGIN IMMEDIATE","SELECT COUNT(*) FROM tenants","ROLLBACK"]
+        return client.post("/subscribe",data=form,follow_redirects=False)
+    assert signup("existing@example.invalid").status_code==200
+    assert not provider_calls
+    assert signup("new-one@example.invalid").status_code==303
+    assert signup("new-two@example.invalid").status_code==303
+    assert len(set(provider_calls))==2
+    assert signup("new-one@example.invalid").status_code==200
+    assert len(provider_calls)==2
+    assert len(tenants)==3
+    assert all(row["status"]=="pending" for row in tenants.values())
+    assert tenants["existing@example.invalid"]["subscription_id"]=="I-EXISTING"
