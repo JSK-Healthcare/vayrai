@@ -11,7 +11,7 @@
    <div class="sub-kicker">VAYRAI · One clear subscription</div>
    <h1 id="sub-heading">Make $300 work harder <span class="accent">for your business.</span></h1>
    <p>A single workspace for customer acquisition, sales, creative production, operations and growth measurement. Assess your opportunities, prepare workflows, and track business outcomes to decide whether the subscription creates enough value.</p>
-   <p class="fine">Start with a complimentary business assessment. Paid access, automation availability and onboarding remain subject to account verification and service activation.</p>
+   {% if assessment_goal %}<div class="sub-policy"><h2>Your recommended starting point: {{assessment_goal[0]}}</h2><p>{{assessment_goal[1]}}</p><p>Use your free report as a baseline. Try one supported workflow before expanding.</p></div>{% endif %}<p class="fine">Start with a complimentary business assessment. Paid access, automation availability and onboarding remain subject to account verification and service activation.</p>
    <p><a href="/assessment" class="button alt">Try the free assessment</a> <a href="/value#roi">Calculate your break-even →</a></p>
   </div>
   <aside class="sub-offer" aria-label="Subscription price and terms">
@@ -26,7 +26,7 @@
     <li>Access to all supported platform modules after confirmed payment and onboarding</li>
    </ul>
    {% if paypal_live_button_ready %}
-   <form method="post" action="/subscribe">
+   <form id="professional-checkout" method="post" action="/subscribe">
      <input type="hidden" name="plan" value="professional"><input type="hidden" name="referral_source" value="{{ referral_source|default('') }}">
      <label>Business name<input name="business" maxlength="180" autocomplete="organization" required></label>
      <label>Business email<input name="email" type="email" autocomplete="email" required></label>
@@ -42,7 +42,7 @@
      <label class="checkbox"><input type="checkbox" name="business_authority" value="yes" required><span>I am authorised to bind this business.</span></label>
      <label class="checkbox"><input type="checkbox" name="recurring_consent" value="yes" required><span>I expressly authorise USD 300 immediately and USD 300 each month until I cancel. No trial or setup fee. Cancel future renewals in <a href="https://www.paypal.com/myaccount/autopay/">PayPal automatic payments</a>.</span></label>
      <label class="hidden">Leave blank<input name="website_field" autocomplete="off" tabindex="-1"></label>
-     <button type="submit">Subscribe securely with PayPal</button>
+     <button type="submit">Continue to secure PayPal checkout — $300/month</button>
    </form>
    <p class="sub-foot">You will be redirected to PayPal. Paid workspace access is activated only after verified payment and onboarding.</p>
    <details style="margin-top:18px"><summary>Already started checkout? Resume your subscription</summary>
@@ -63,6 +63,7 @@
   <article class="sub-panel"><h3>Plan customer journeys</h3><p>Explore practical lead-handling workflows, content ideas and process improvements with approval safeguards.</p></article>
   <article class="sub-panel"><h3>Stay in control</h3><p>Review recommendations and use only supported, authorised capabilities. Some advanced integrations remain in preview. Continuous execution depends on verified infrastructure and connected accounts.</p></article>
  </div>
+ <div class="sub-policy"><h2>Your first steps after subscribing</h2><p><strong>1.</strong> Approve the subscription in PayPal. <strong>2.</strong> After verified payment, receive your private setup link by email. <strong>3.</strong> Select a business objective, open the appropriate workspace and measure one result. If the email does not arrive, <a href="/portal/access">request a fresh link</a> or <a href="mailto:support@vayrai.com">contact support</a>.</p><h3>Frequently asked questions</h3><details><summary>Can I try VAYRAI first?</summary><p>Yes. The free assessment and <a href="/test-centre">public demonstrations</a> require no subscription. The paid plan has no trial.</p></details><details><summary>What if checkout was interrupted?</summary><p>Use the secure resume option above with your original business email. Do not approve a second payment.</p></details><details><summary>Can I cancel or get help?</summary><p>Cancel future renewals in PayPal or contact support. You can access billing assistance without purchasing another plan.</p></details></div>
  <div class="sub-policy">
   <h2>Billing and cancellation</h2>
   <p>When the PayPal subscription checkout is enabled, you authorise an immediate $300 USD payment and automatic $300 USD payments each month until cancellation. You can cancel future renewals at any time in your PayPal account or by contacting our support team. Cancellation stops future billing; access continues until the end of the already paid period unless otherwise required by law or specified in an agreed refund.</p>
