@@ -1,0 +1,18 @@
+{% extends 'base.html' %}
+{% block title %}JSK Healthcare | Complimentary Professional pilot{% endblock %}
+{% block content %}
+<section class="hero" style="max-width:680px;margin:30px auto;padding:32px">
+<div class="eyebrow">VAYRAI Professional · Authorised enterprise pilot</div>
+<h1>Start your JSK Healthcare workspace.</h1>
+<p>Experience normal customer email verification, onboarding, private business memory, workforce missions and growth tools.</p>
+<div class="card" style="margin:20px 0"><h2>USD 0.00</h2><p>30 days of complimentary access. No credit card, PayPal approval, payment mandate or automatic renewal. This is an internal pilot, not the public paid plan.</p></div>
+<form method="post" action="/pilot/jsk/signup">
+<label>Business name<input value="JSK Healthcare" readonly></label>
+<label>Authorised business email<input type="email" name="email" required maxlength="180" autocomplete="email"></label>
+<p class="fine">Use the email configured for your VAYRAI owner access. The invitation is restricted to that mailbox.</p>
+<label><input type="checkbox" name="consent" value="yes" required> I accept the <a href="/terms">terms</a>, <a href="/privacy">privacy notice</a> and <a href="/data-processing">data-processing terms</a> for this complimentary pilot.</label>
+<label><input type="checkbox" name="authority" value="yes" required> I am authorised to represent JSK Healthcare. I will not enter patient or clinical data.</label>
+<button type="submit">Activate complimentary subscription</button>
+<p class="fine">Your secure access link is sent to the authorised email. Use this same page to request a fresh link. No payment will be taken.</p>
+</form></section>
+{% endblock %}
