@@ -6,12 +6,13 @@
   const kpis = document.getElementById('owner-kpis');
   const sources = document.getElementById('owner-sources');
   const drafts = document.getElementById('owner-drafts');
+  const media = document.getElementById('owner-media');
   let token = new URLSearchParams(location.hash.slice(1)).get('access') || '';
   history.replaceState(null, '', location.pathname);
   const currency = n => new Intl.NumberFormat('en-US', {style:'currency',currency:'USD'}).format(Number(n || 0));
   const node = (tag, text, cls) => { const x=document.createElement(tag); x.textContent=String(text); if(cls)x.className=cls;return x; };
   const card = (parent,label,value) => {const x=node('article','','card');x.append(node('p',label),node('h2',value));parent.append(x);};
-  function close() {token='';panel.hidden=true;form.hidden=false;kpis.replaceChildren();sources.replaceChildren();drafts.replaceChildren();status.textContent='Private session closed. Request a new access link.';}
+  function close() {token='';panel.hidden=true;form.hidden=false;kpis.replaceChildren();sources.replaceChildren();drafts.replaceChildren();media.replaceChildren();status.textContent='Private session closed. Request a new access link.';}
   async function load() {
     if(!token)return;
     const current = token;
@@ -21,10 +22,11 @@
       if(!r.ok){close();return;}
       const data=await r.json(); if(current!==token)return;
       const m=data.metrics;
-      kpis.replaceChildren();sources.replaceChildren();drafts.replaceChildren();
+      kpis.replaceChildren();sources.replaceChildren();drafts.replaceChildren();media.replaceChildren();
+      if(data.media_day){for(const kind of ['png','mp4']){const b=node('button','Download '+kind.toUpperCase());b.type='button';b.addEventListener('click',async()=>{try{const rr=await fetch('/internal/commercial/assets/'+data.media_day+'/'+kind,{headers:{'x-vayrai-dashboard-token':token},cache:'no-store'});if(!rr.ok)throw Error();const url=URL.createObjectURL(await rr.blob());const a=document.createElement('a');a.href=url;a.download='vayrai-'+data.media_day+'.'+kind;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(_){status.textContent='Media unavailable or session expired.';}});media.append(b);}}else media.append(node('p','No generated media available today.'));
       [['Gross receipts',currency(m.gross_receipts_usd)],['Estimated MRR',currency(m.estimated_mrr_usd)],['Verified active customers',m.verified_active_accounts],['Pending checkouts',m.account_status.pending||0],['Paid portal links issued',m.paid_portal_tokens_issued],['Verified payment notifications',m.verified_notifications],['Campaign drafts',m.draft_count],['Published insights',m.published_articles],['Service reminders attempted',m.service_reminders_attempted]].forEach(([a,b])=>card(kpis,a,b));
       Object.entries(m.source_breakdown||{}).forEach(([name,v])=>card(sources,name.replaceAll('_',' '),v.checkouts+' checkouts / '+v.paid_accounts+' paid'));
-      for(const d of data.ai_campaign_drafts||[]){const x=node('article','','card');x.append(node('h3',d.headline),node('p',d.run_day));try{const obj=JSON.parse(d.body);const fields=obj.draft||obj.result||obj;for(const [key,value] of Object.entries(fields)){if(typeof value==='string')x.append(node('h4',key.replaceAll('_',' ')),node('p',value));}}catch(_){x.append(node('p',d.body));}drafts.append(x);}
+      for(const d of data.ai_campaign_drafts||[]){const x=node('article','','card');x.append(node('h3',d.headline),node('p',d.run_day));try{const obj=JSON.parse(d.body);const fields=obj.draft||obj.result||obj;for(const [key,value] of Object.entries(fields)){x.append(node('h4',key.replaceAll('_',' ')),node('p',typeof value==='string'?value:JSON.stringify(value,null,2)));}}catch(_){x.append(node('p',d.body));}drafts.append(x);}
       if(!drafts.children.length)drafts.append(node('p','No model-generated draft is recorded yet.'));
       status.textContent='Verified live database metrics • checkout '+(data.billing_ready?'enabled':'paused')+' • workforce '+(data.worker_enabled?'configured':'not ready');
       panel.hidden=false;form.hidden=true;

@@ -17,7 +17,7 @@ from decimal import Decimal, InvalidOperation
 from email.message import EmailMessage
 from pathlib import Path
 from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment, model_router, workforce, service_suite, launch_readiness, provider_preflight, generation_preflight, generation_suite, ai_lab, public_ai, growth_scorecard
-from . import growth_scorecard, business_ops, research_live, production_probe, growth_director, posthog_analytics, supabase_probe, paypal_preflight, commercial_growth, owner_console, growth_os
+from . import growth_scorecard, business_ops, research_live, production_probe, growth_director, posthog_analytics, supabase_probe, paypal_preflight, commercial_growth, owner_console, growth_os, nextgen, brand_media
 from urllib.parse import quote, urlsplit
 
 import httpx
@@ -138,6 +138,14 @@ async def lifespan(_app):
                     if growth_os.enabled():
                         expansion=await growth_os.cycle(db,commercial_growth.snapshot,commercial_growth.reserve_once)
                         print("VAYRAI_GROWTH_OS "+json.dumps(expansion,sort_keys=True),flush=True)
+                    if nextgen.enabled():
+                        result=await nextgen.cycle(db,commercial_growth.reserve_once)
+                        print("VAYRAI_NEXTGEN "+json.dumps(result,sort_keys=True),flush=True)
+                        with db() as c:
+                            media_allowed=nextgen.flag("NEXTGEN_MEDIA_ENABLED") and not autonomy.emergency_stopped(c) and commercial_growth.reserve_once(c,"nextgen:media:"+nextgen.day())
+                        if media_allowed and nextgen.flag("NEXTGEN_MEDIA_ENABLED"):
+                            await asyncio.to_thread(brand_media.daily,nextgen.day())
+                            print("VAYRAI_BRAND_MEDIA png=true mp4=true",flush=True)
                 except Exception as exc:
                     print("VAYRAI_COMMERCIAL_GROWTH failed="+type(exc).__name__,flush=True)
                 await asyncio.sleep(3600)
@@ -497,6 +505,12 @@ def page(name, request, **context):
 
 @app.get("/subscription", response_class=HTMLResponse)
 async def public_subscription_page(request: Request):
+    if nextgen.experiment_enabled() and request.query_params.get("ref")=="campaign" and request.cookies.get("va_analytics_consent")=="yes":
+        try:
+            with db() as c:
+                nextgen.record(c,"campaign_checkout_view",request.cookies.get("va_campaign_visitor",""),request.cookies.get("va_campaign_variant",""))
+        except (sqlite3.Error,ValueError,RuntimeError):
+            print("VAYRAI_CAMPAIGN measurement_unavailable",flush=True)
     # Checkout is a PayPal-hosted URL only after a verified and approved setup.
     # No automatic payment activation occurs on this marketing page.
     # This is a live-capable PayPal button, so only render it when readiness
@@ -578,6 +592,8 @@ async def set_analytics_preference(request: Request, choice: str = Form(...)):
         response.delete_cookie('va_analytics_consent')
         response.delete_cookie('va_vid')
         response.delete_cookie('va_home_variant')
+        response.delete_cookie('va_campaign_visitor')
+        response.delete_cookie('va_campaign_variant')
     return response
 
 @app.get('/markets',response_class=HTMLResponse)
@@ -1216,6 +1232,7 @@ async def sitemap():
            "/growth-director","/growth-director/insights","/guides/business-automation","/partners","/newsletter")
     with db() as c:
         paths+=tuple(a["link"] for a in growth_director.site_articles(c))
+    if nextgen.enabled():paths+=tuple("/campaign/"+lang for lang in nextgen.COPY)
     body='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
     body+="".join("<url><loc>"+xml_escape(base+path)+"</loc></url>" for path in paths)
     body+="</urlset>"
@@ -1977,6 +1994,36 @@ async def newsletter_signup(request:Request,email:str=Form(...),consent:str=Form
             print("VAYRAI_NEWSLETTER confirmation_delivery_uncertain",flush=True)
     return page("message.html",request,title="Check your inbox",message="If eligible, you will receive an email asking you to confirm your subscription. No educational marketing emails will be sent unless you confirm.")
 
+@app.get("/campaign/{language}",response_class=HTMLResponse)
+async def international_campaign(request:Request,language:str):
+    if not nextgen.enabled() or language not in nextgen.COPY:raise HTTPException(404,"Campaign unavailable")
+    variant="A"; visitor=None
+    if nextgen.experiment_enabled() and request.cookies.get("va_analytics_consent")=="yes":
+        visitor=request.cookies.get("va_campaign_visitor","")
+        if not growth.visitor_ok(visitor):visitor=growth.new_visitor()
+        try:
+            with db() as c:
+                variant=request.cookies.get("va_campaign_variant","")
+                if variant not in ("A","B"):variant=nextgen.assignment(c,visitor)
+                nextgen.record(c,"landing_view",visitor,variant)
+        except (sqlite3.Error,RuntimeError,ValueError):
+            visitor=None;variant="A"
+    response=page("international_campaign.html",request,language=language,labels=nextgen.COPY[language],languages=nextgen.LANG_NAMES,variant=variant)
+    response.headers["Cache-Control"]="private, no-store"
+    if visitor:
+        for key,value in (("va_campaign_visitor",visitor),("va_campaign_variant",variant)):
+            response.set_cookie(key,value,max_age=30*86400,httponly=True,secure=os.getenv("APP_ENV")=="production",samesite="lax")
+    return response
+
+@app.get("/internal/commercial/assets/{day}/{kind}")
+async def commercial_asset(request:Request,day:str,kind:str):
+    if not owner_console.valid(request.headers.get("x-vayrai-dashboard-token","")):require_autonomy_access(request)
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}",day) or kind not in ("png","mp4"):raise HTTPException(404,"Asset not available")
+    path=brand_media.root()/day/("campaign."+kind)
+    if not path.is_file():raise HTTPException(404,"Asset not available")
+    from fastapi.responses import FileResponse
+    return FileResponse(path,media_type="image/png" if kind=="png" else "video/mp4",filename="vayrai-"+day+"."+kind,headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex"})
+
 @app.get("/partners",response_class=HTMLResponse)
 async def commercial_partners(request:Request):
     return page("commercial_partners.html",request)
@@ -2028,7 +2075,7 @@ async def commercial_dashboard(request:Request):
     with db() as c:
         result=commercial_growth.snapshot(c,include_referrals=database_backend()=="postgres_commercial")
         drafts=[dict(x) for x in c.execute("SELECT run_day,headline,body FROM growth_director_drafts WHERE channel='ai_review' OR channel LIKE 'os_%' ORDER BY run_day DESC,channel LIMIT 30")]
-    return JSONResponse({"metrics":result,"ai_campaign_drafts":drafts,"billing_ready":payment_ready(),"worker_enabled":workforce.ready(),"note":"Gross receipts are not net revenue. MRR is an estimate. No personal details or provider identifiers."},headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow"})
+    return JSONResponse({"metrics":result,"ai_campaign_drafts":drafts,"media_day":nextgen.day() if (brand_media.root()/nextgen.day()/"campaign.mp4").is_file() else None,"billing_ready":payment_ready(),"worker_enabled":workforce.ready(),"note":"Gross receipts are not net revenue. MRR is an estimate. No personal details or provider identifiers."},headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow"})
 
 @app.get("/growth-scorecard",response_class=HTMLResponse)
 async def growth_scorecard_public(request:Request):

@@ -10,7 +10,7 @@ import asyncio
 def flag(key):
     return os.getenv(key,"false").lower()=="true"
 
-REFERRAL_SOURCES=("community","assessment","insights","guide")
+REFERRAL_SOURCES=("community","assessment","insights","guide","campaign")
 def referral_source(value):
     return value if value in REFERRAL_SOURCES else ""
 
