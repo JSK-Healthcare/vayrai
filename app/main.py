@@ -113,6 +113,9 @@ async def lifespan(_app):
         if os.getenv("COMMERCIAL_RUNTIME_EVIDENCE_ENABLED","false")=="true":
             from . import commercial_runtime_evidence
             tasks.append(asyncio.create_task(commercial_runtime_evidence.run(SITE,paypal_plan_contract_valid,db)))
+        if os.getenv("LIVE_NOTIFICATION_PROBE_ENABLED","false")=="true":
+            from . import live_notification_probe
+            tasks.append(asyncio.create_task(live_notification_probe.run(db,paypal_plan_contract_valid,SITE)))
         try:
             yield
         finally:
