@@ -1958,7 +1958,7 @@ async def commercial_rss():
 async def commercial_dashboard(request:Request):
     require_autonomy_access(request)
     with db() as c:
-        result=commercial_growth.snapshot(c)
+        result=commercial_growth.snapshot(c,include_referrals=database_backend()=="postgres_commercial")
         drafts=[dict(x) for x in c.execute("SELECT run_day,headline,body FROM growth_director_drafts WHERE channel='ai_review' ORDER BY run_day DESC LIMIT 7")]
     return JSONResponse({"metrics":result,"ai_campaign_drafts":drafts,"billing_ready":payment_ready(),"worker_enabled":workforce.ready(),"note":"Gross receipts are not net revenue. MRR is an estimate. No personal details or provider identifiers."},headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow"})
 
