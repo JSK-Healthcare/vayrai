@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block title %}Private commercial dashboard{% endblock %}
+{% block content %}
+<section class="hero" style="padding:30px">
+<div class="eyebrow">VAYRAI · Owner console</div><h1>Commercial performance</h1>
+<p class="sub">Verified subscription receipts, customer onboarding and first-party growth activity.</p>
+<form action="/owner/access" method="post" id="owner-access"><label>Owner email<input type="email" name="email" maxlength="180" required autocomplete="email"></label><button type="submit">Email me a private access link</button><p class="fine">Use the owner verification email configured in production. Links expire in 20 minutes. No operational credentials are needed.</p></form>
+<p id="owner-status" role="status"></p>
+<div id="owner-results" hidden>
+<div id="owner-kpis" class="cards" style="margin-top:24px"></div>
+<h2>Checkout sources</h2><div id="owner-sources" class="cards"></div>
+<h2>Review-only AI campaign drafts</h2><div id="owner-drafts"></div>
+<p class="fine">MRR is estimated from active paid accounts. Gross receipts exclude adjustments for fees, refunds and taxes. No customer identities are displayed.</p>
+<button id="owner-refresh" type="button">Refresh metrics</button> <button id="owner-signout" type="button">Close private session</button>
+</div></section>
+<script defer src="/static/owner-console.js"></script>
+{% endblock %}
