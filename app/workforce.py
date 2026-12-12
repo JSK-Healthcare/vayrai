@@ -145,6 +145,8 @@ def scope_for(tenant):return "tenant:"+tenant
 def eligible(c,scope):
     if scope=="brand":return model_router.flag("WORKFORCE_BRAND_ENABLED")
     if not scope.startswith("tenant:"):return False
+    from . import pilot_access
+    if scope[7:]==pilot_access.ID:return pilot_access.eligible(c,scope[7:])
     t=c.execute("SELECT status,paused,paid_until,plan FROM tenants WHERE id=?",(scope[7:],)).fetchone()
     if not t or t["status"] not in ("active","cancelled") or t["paused"] or t["plan"]!="professional":return False
     if os.getenv("VAYRAI_DATABASE_BACKEND")=="postgres_commercial" and not c.execute("SELECT 1 FROM payment_receipts WHERE tenant_id=?",(scope[7:],)).fetchone():return False
@@ -234,7 +236,7 @@ def claim(c):
         if not worker_ready(c):c.execute("COMMIT");return None
         rows=c.execute("""SELECT m.* FROM workforce_missions m LEFT JOIN tenants t ON m.scope='tenant:'||t.id
           WHERE m.state='queued' AND (m.lease IS NULL OR m.lease_until<=?) AND
-          ((m.scope='brand' AND ?=1) OR (t.status IN ('active','cancelled') AND t.paused=0 AND t.paid_until>? AND t.plan='professional'))
+          ((m.scope='brand' AND ?=1) OR (t.status IN ('active','cancelled') AND t.paused=0 AND t.paid_until>? AND t.plan='professional') OR (t.status='complimentary' AND t.paused=0 AND t.plan='professional'))
           ORDER BY m.updated_at,m.created_at LIMIT 100""",(stamp(),int(model_router.flag("WORKFORCE_BRAND_ENABLED")),stamp())).fetchall()
         for row in rows:
             scope=row["scope"]
