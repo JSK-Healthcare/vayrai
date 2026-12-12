@@ -1110,7 +1110,7 @@ async def portal_studio_draft(request: Request, token: str = Form(...), platform
 async def portal_studio_review(request: Request,token: str = Form(...),post_id: str = Form(...),
                                 action: str = Form(...), scheduled_for: str = Form("")):
     throttle(request,"studio-review",25)
-    t=portal_tenant(token)
+    t=nexus_tenant(token)
     if not service_enabled(t): raise HTTPException(403,"Subscription inactive")
     with db() as c:
         c.execute("BEGIN IMMEDIATE")
