@@ -48,7 +48,9 @@ def opportunities(commercial,funnel,retention,visibility):
     pending=commercial["account_status"].get("pending",0)
     if pending:
         add("checkout",90,"pending checkouts",pending,"Review reconciliation and consented checkout friction; never duplicate charge","resolved checkout records")
-    if funnel.get("assessment_completed_30d",0)<30:
+    if not funnel:
+        add("measurement",80,"funnel evidence",None,"Enable or verify consented first-party funnel measurement","measured assessment completions")
+    elif funnel.get("assessment_completed_30d",0)<30:
         add("assessment",80,"consented assessment completions (30d)",funnel.get("assessment_completed_30d",0),"Publish useful assessment guidance through existing approved editorial workflow; measure uptake","consented assessment completions")
     else:
         add("conversion",75,"checkout page view rate",funnel.get("checkout_view_rate"),"Review assessment call-to-action; only promote statistically supported experiments","consented checkout page visits")
@@ -61,7 +63,9 @@ def media_status():
     out={}
     for kind,name in (("image","campaign.png"),("video","campaign.mp4")):
         f=target/name
-        out[kind]={"available":f.is_file() and f.stat().st_size>0,"bytes":f.stat().st_size if f.is_file() else 0}
+        try:size=f.stat().st_size if f.is_file() else 0
+        except OSError:size=0
+        out[kind]={"available":size>0,"bytes":size}
     return out
 def checks():
     try:
@@ -126,12 +130,28 @@ def run(db):
                 c.execute("UPDATE growth_director_drafts SET body=? WHERE id=?",(json.dumps(report,ensure_ascii=False),ident))
             else:c.execute("INSERT INTO growth_director_drafts(id,run_day,channel,headline,body,state) VALUES(?,?,?,?,?,?)",
                  (ident,d,CHANNEL,"OMNI 4.0 autonomous growth enterprise",json.dumps(report,ensure_ascii=False),"awaiting_review"))
+            brief_id=d+":os_omni4_brief"
+            top=report["acquisition"]["draft_brief"]
+            if top and not c.execute("SELECT 1 FROM growth_director_drafts WHERE id=?",(brief_id,)).fetchone():
+                brief={"objective":top["key"],"observed_signal":top["signal"],"observed_value":top["value"],
+                       "proposed_action":top["action"],"measurement":top["kpi"],"review_required":True,
+                       "distribution":"existing approved workflows only","external_spend_usd":0}
+                c.execute("INSERT INTO growth_director_drafts(id,run_day,channel,headline,body,state) VALUES(?,?,?,?,?,?)",
+                    (brief_id,d,"os_omni4_brief","Opportunity Hunter — daily acquisition and delivery brief",json.dumps(brief),"awaiting_review"))
             c.execute("COMMIT")
             return {"status":"recorded","systems":len(SYSTEMS),"advanced_systems":len(ADVANCED),
                "model_roles":report["kpis"]["model_roles"],"market_sources":report["market"]["retrieved"],
                "opportunities":len(report["acquisition"]["opportunities"]),"media_assets":sum(int(v["available"]) for v in report["creative"]["assets"].values()),
                "policy_checks":report["evolution"]["policy_self_checks"],"external_writes":0}
         except Exception:c.execute("ROLLBACK");raise
+def dispatch_swarm(db):
+    # Delegate to the existing opt-in weekly brand scheduler; it owns the
+    # idempotency, entitlement, quota and worker permission checks.
+    with db() as c:
+        if not gate(c) or not workforce.worker_ready(c) or not workforce.eligible(c,"brand") or not model_router.flag("WORKFORCE_BRAND_AUTOSCHEDULE"):
+            return {"status":"not_authorised_or_not_ready"}
+        mission=workforce.schedule_brand(c)
+        return {"status":"mission_queued_or_existing" if mission else "not_due_or_already_scheduled"}
 def public_status(c):
     r=read_draft(c,CHANNEL)
     if not r:return {"observed_at":None,"model_roles":0,"market_sources":0,"media_assets":0,"policy_checks":"awaiting first cycle"}
@@ -150,6 +170,10 @@ async def loop(db):
     except Exception as exc:print("VAYRAI_OMNI4_SELF_CHECK failed="+type(exc).__name__,flush=True);return
     await asyncio.sleep(75)
     while True:
-        try:print("VAYRAI_OMNI4 "+json.dumps(await asyncio.to_thread(run,db),sort_keys=True),flush=True)
+        try:
+            result=await asyncio.to_thread(run,db)
+            if result.get("status")=="recorded":
+                result["swarm"]=await asyncio.to_thread(dispatch_swarm,db)
+            print("VAYRAI_OMNI4 "+json.dumps(result,sort_keys=True),flush=True)
         except Exception as exc:print("VAYRAI_OMNI4 error="+type(exc).__name__,flush=True)
         await asyncio.sleep(3600)
