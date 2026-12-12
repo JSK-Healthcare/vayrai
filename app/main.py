@@ -188,9 +188,9 @@ async def security_headers(request: Request, call_next):
             or (request.url.path=="/intelligence/try" and public_ai.ready())))
         if not permitted:
             return JSONResponse({"detail":"Controlled PostgreSQL pilot: customer actions disabled"},status_code=403)
-    if database_backend() == "postgres_stage" and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/health","/subscription","/privacy","/terms","/growth-director","/growth-director/insights","/api/growth-director","/api/growth-director/distribution") and not request.url.path.startswith("/static/")):
+    if database_backend() == "postgres_stage" and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/health","/subscription","/privacy","/terms","/data-processing","/growth-director","/growth-director/insights","/api/growth-director","/api/growth-director/distribution") and not request.url.path.startswith("/static/")):
         return JSONResponse({"detail":"Read-only PostgreSQL staging rehearsal"},status_code=403)
-    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/internal/production/probe" and production_probe.authorized(request.headers.get("x-vayrai-autonomy-key",""))) or (request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/subscription","/growth-scorecard","/growth-director","/growth-director/insights","/api/growth-director","/api/growth-director/distribution","/sitemap.xml","/guides/business-automation","/value","/social","/operations","/research","/test-centre","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/markets","/subscription","/robots.txt") and not request.url.path.startswith(("/static/","/growth-director/insights/"))):
+    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/internal/production/probe" and production_probe.authorized(request.headers.get("x-vayrai-autonomy-key",""))) or (request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/subscription","/growth-scorecard","/growth-director","/growth-director/insights","/api/growth-director","/api/growth-director/distribution","/sitemap.xml","/guides/business-automation","/value","/social","/operations","/research","/test-centre","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/data-processing","/markets","/subscription","/robots.txt") and not request.url.path.startswith(("/static/","/growth-director/insights/"))):
         return JSONResponse({"detail":"Isolated demo: no account, data collection, billing or external actions."},status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -412,7 +412,7 @@ def issue_portal_link(tenant_id):
             return False
         c.execute("UPDATE tenants SET portal_token_hash=?,portal_token_expires_at=? WHERE id=?", (digest_token(token), (now()+timedelta(hours=24)).isoformat(), tenant_id))
         email = t["email"]
-    sent = send_mail(email, "Your VAYRAI onboarding link", f"Open your private setup page:\n{SITE}/portal?token={quote(token)}\n\nDo not forward this link. You can request another link if needed.")
+    sent = send_mail(email, "Your VAYRAI onboarding link", f"Open your private setup page:\n{SITE}/portal?token={quote(token)}\n\nDo not forward this link. You can request another link if needed.\n\nProfessional: USD 300 monthly until cancelled, no trial or setup fee. Manage or cancel future renewals at https://www.paypal.com/myaccount/autopay/ or contact support@vayrai.com. Terms: {SITE}/terms. Privacy: {SITE}/privacy. Data processing: {SITE}/data-processing.")
     if not sent:
         # Clear only the undelivered token, never a newer concurrently issued token.
         with db() as c:
@@ -556,6 +556,10 @@ async def privacy(request: Request):
 async def terms(request: Request):
     return page("terms.html", request)
 
+@app.get("/data-processing", response_class=HTMLResponse)
+async def data_processing_terms(request: Request):
+    return page("data_processing.html",request)
+
 @app.get("/health")
 async def health():
     return {"status": "ok", "database_backend": database_backend(), "growth_director_enabled": growth_director.enabled(), "paypal_mode": PP_MODE,
@@ -692,7 +696,7 @@ async def paypal_token():
         return r.json()["access_token"]
 
 @app.post("/subscribe")
-async def subscribe(request: Request, email: str = Form(...), business: str = Form(...), plan: str = Form("professional"), consent: str = Form(""), website_field: str = Form(""), country_code: str = Form("US")):
+async def subscribe(request: Request, email: str = Form(...), business: str = Form(...), plan: str = Form("professional"), consent: str = Form(""), website_field: str = Form(""), country_code: str = Form("US"), recurring_consent: str = Form(""), business_authority: str = Form(""), terms_version: str = Form("")):
     throttle(request, "subscribe", 6)
     if website_field or consent != "yes" or plan not in PLAN_PRICES:
         raise HTTPException(400, "Invalid signup")
@@ -707,9 +711,16 @@ async def subscribe(request: Request, email: str = Form(...), business: str = Fo
     if not markets.checkout_country_enabled(country_code):
         return page('message.html',request,title='Regional subscriptions not yet enabled',
                     message='VAYRAI can accept your free audit request in English. Paid subscriptions for your selected country must pass payment and compliance checks before checkout is enabled. No payment was taken.')
+    commercial = database_backend()=="postgres_commercial"
+    if commercial and (recurring_consent!="yes" or business_authority!="yes" or terms_version!="2026-12-12.1"):
+        raise HTTPException(400,"Separate recurring-payment consent, business authority and current terms required")
     tenant_id = uuid.uuid4().hex
     with db() as c:
-        c.execute("INSERT INTO tenants(id,email,business,plan,status,created_at,public_id,country_code) VALUES(?,?,?,?,'pending',?,?,?)", (tenant_id, email, business, plan, iso(), secrets.token_urlsafe(12),country_code))
+        if commercial:
+            agreement=json.dumps({"version":"2026-12-12.1","accepted_at":iso(),"terms":True,"privacy_notice_acknowledged":True,"data_processing_terms":True,"recurring_consent":True,"business_authority":True,"currency":"USD","initial_amount":"300.00","renewal_amount":"300.00","frequency":"monthly","trial":False,"setup_fee":"0.00"},sort_keys=True)
+            c.execute("INSERT INTO tenants(id,email,business,plan,status,created_at,public_id,country_code,checkout_consent) VALUES(?,?,?,?,'pending',?,?,?,?)",(tenant_id,email,business,plan,iso(),secrets.token_urlsafe(12),country_code,agreement))
+        else:
+            c.execute("INSERT INTO tenants(id,email,business,plan,status,created_at,public_id,country_code) VALUES(?,?,?,?,'pending',?,?,?)", (tenant_id, email, business, plan, iso(), secrets.token_urlsafe(12),country_code))
     plan_id = os.getenv("PAYPAL_PLAN_PRO")
     payload = {"plan_id": plan_id, "custom_id": tenant_id,
                "application_context": {"brand_name": "VAYRAI", "user_action": "SUBSCRIBE_NOW", "return_url": f"{SITE}/checkout-return", "cancel_url": f"{SITE}/checkout-cancel"}}
