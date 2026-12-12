@@ -118,3 +118,32 @@ def test_brand_schedule_is_opt_in_and_idempotent(tmp_path,monkeypatch):
         p=w.get(c,"brand",mid)["mission"]
         assert p["brand"] and not p["use_models"] and p["external_actions"]==0
         assert c.execute("SELECT COUNT(*) FROM workforce_brand_runs").fetchone()[0]==1
+
+
+def test_omni2_personalised_weekly_workforce(tmp_path,monkeypatch):
+    from app import nexus_intelligence as ni,growth_scorecard as gs
+    setup(tmp_path,monkeypatch)
+    for key in ("OMNI2_ENABLED","GROWTH_SCORECARD_ENABLED","GROWTH_RECURRING_DRAFTS_ENABLED","PRIVACY_TERMS_APPROVED"):
+        monkeypatch.setenv(key,"true")
+    with main.db() as c:
+        c.execute("UPDATE tenants SET business='Private Alpha' WHERE id='a'")
+        ni.save(c,"a","brand","Approved brand","Private Alpha brand facts")
+        ni.save(c,"a","objective","Goal","Improve qualified enquiries")
+        ni.save(c,"b","brand","Other brand","Never copy this other tenant")
+        gs.set_schedule(c,"tenant:a","services","website",True)
+        mid=gs.schedule(c)
+        assert mid and gs.schedule(c) is None
+        item=w.get(c,"tenant:a",mid)["mission"]
+        assert len(item["tasks"])==10 and not item["use_models"]
+        assert item["business"]=="Private Alpha"
+        assert "Never copy" not in str(item)
+        assert b"Private Alpha" not in c.execute("SELECT ciphertext FROM workforce_missions WHERE id=?",(mid,)).fetchone()[0]
+        for _ in range(10):
+            job=w.claim(c);assert job and w.finish(c,job)
+        p=w.get(c,"tenant:a",mid)["mission"]
+        assert p["state"]=="awaiting_review" and p["external_actions"]==0
+        assert "Private Alpha brand facts" in w.export(p,"report")[0]
+        assert any(t["id"]=="finance" for t in p["tasks"])
+        with pytest.raises(ValueError):w.get(c,"tenant:b",mid)
+        gs.set_schedule(c,"tenant:a","services","website",False)
+        assert gs.schedule(c) is None

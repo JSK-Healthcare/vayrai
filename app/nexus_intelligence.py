@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS nexus_knowledge (
  FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS idx_nexus_knowledge_tenant ON nexus_knowledge(tenant_id,created_at);
 """
-KINDS=("brand","product","policy","faq")
+KINDS=("brand","product","policy","faq","competitor","objective","reputation")
 MODES=("strategy","campaign","operations","research","profit")
 def flag(key):
     return os.getenv(key,"false").lower()=="true"
