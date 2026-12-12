@@ -18,7 +18,7 @@ from email.message import EmailMessage
 from pathlib import Path
 from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment, model_router, workforce, service_suite, launch_readiness, provider_preflight, generation_preflight, generation_suite, ai_lab, public_ai, growth_scorecard
 from . import growth_scorecard, business_ops, research_live, production_probe, growth_director, posthog_analytics, supabase_probe, paypal_preflight
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 from fastapi import FastAPI, Form, HTTPException, Request
@@ -194,7 +194,7 @@ async def security_headers(request: Request, call_next):
     if database_backend()=="postgres_commercial":
         # Expose only reviewed billing, account, and bounded workforce writes.
         # Signed webhooks stay available if new checkout is paused.
-        allowed_posts={"/subscribe","/paypal/webhook","/portal/access",
+        allowed_posts={"/subscribe","/checkout/resume","/paypal/webhook","/portal/access",
                        "/portal/workforce/action","/internal/workforce/tick",
                        "/portal/pause","/preferences/analytics"}
         if request.method not in ("GET","HEAD") and not (request.method=="POST" and request.url.path in allowed_posts):
@@ -217,14 +217,15 @@ async def security_headers(request: Request, call_next):
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
-    if request.url.path == "/subscription" and os.getenv("PAYPAL_LIVE_BUTTON_ENABLED", "false").lower() == "true":
+    if request.url.path in ("/subscription", "/subscribe") and os.getenv("PAYPAL_LIVE_BUTTON_ENABLED", "false").lower() == "true":
+        response.headers["Content-Security-Policy"] = response.headers["Content-Security-Policy"].replace("form-action 'self'", "form-action 'self' https://www.paypal.com")
         response.headers["Content-Security-Policy"] += "; script-src 'self' 'unsafe-inline' https://www.paypal.com https://www.paypalobjects.com; connect-src 'self' https://www.paypal.com https://www.sandbox.paypal.com; frame-src https://www.paypal.com https://www.sandbox.paypal.com; img-src 'self' data: https://www.paypal.com https://www.paypalobjects.com"
     if request.url.path in ("/nexus/command","/nexus/studio","/assessment","/assessment/ai","/solutions"):
         response.headers["Content-Security-Policy"] += "; media-src 'self' blob:"
         response.headers["Cache-Control"]="no-store"
     if request.url.path=="/nexus/studio":
         response.headers["Content-Security-Policy"] += "; img-src 'self' blob:"
-    if request.url.path.startswith(("/portal","/paypal","/optin","/internal","/customer-assistant","/intelligence/live","/intelligence/try")):
+    if request.url.path.startswith(("/portal","/paypal","/optin","/internal","/customer-assistant","/intelligence/live","/intelligence/try","/checkout","/subscribe","/subscription")):
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
     if os.getenv("APP_ENV") == "production":
@@ -801,6 +802,64 @@ async def subscribe(request: Request, email: str = Form(...), business: str = Fo
         with db() as c:
             c.execute("UPDATE tenants SET status='error' WHERE id=?", (tenant_id,))
         raise HTTPException(503, "Checkout is temporarily unavailable. No service has been activated.")
+
+def live_approval_url(record, tenant_id, subscription_id):
+    if (record.get("id") != subscription_id or record.get("plan_id") != PRO_PLAN_ID
+            or record.get("custom_id") != tenant_id or record.get("status") != "APPROVAL_PENDING"):
+        return None
+    for link in record.get("links", []):
+        if link.get("rel") != "approve":
+            continue
+        href=link.get("href","")
+        parsed=urlsplit(href)
+        if parsed.scheme=="https" and parsed.netloc=="www.paypal.com" and parsed.path.startswith("/webapps/billing/"):
+            return href
+    return None
+
+@app.post("/checkout/resume", response_class=HTMLResponse)
+async def resume_checkout(request: Request, email: str = Form(...)):
+    # Never reveal whether an email has a pending subscription or its approval URL.
+    # Only deliver to the address already recorded at checkout.
+    throttle(request,"checkout-resume",5)
+    email=valid_email(email)
+    if database_backend()=="postgres_commercial" and payment_ready():
+        with db() as c:
+            t=c.execute("SELECT id,email,subscription_id,created_at FROM tenants WHERE email=? AND status='pending' AND subscription_id IS NOT NULL ORDER BY created_at DESC LIMIT 1",(email,)).fetchone()
+        if t and re.fullmatch(r"I-[A-Za-z0-9]+", t["subscription_id"]):
+            try:
+                bearer=await paypal_token()
+                headers={"Authorization":"Bearer "+bearer}
+                async with httpx.AsyncClient(timeout=15,follow_redirects=False) as client:
+                    response=await client.get(PP_URL+"/v1/billing/subscriptions/"+t["subscription_id"],headers=headers)
+                    response.raise_for_status()
+                    record=response.json()
+                    approve=live_approval_url(record,t["id"],t["subscription_id"])
+                    # PayPal may omit the approval link from GET details. Replay the
+                    # original idempotency key only for a freshly created pending record.
+                    if (not approve and record.get("status")=="APPROVAL_PENDING"
+                            and record.get("id")==t["subscription_id"]
+                            and record.get("plan_id")==PRO_PLAN_ID and record.get("custom_id")==t["id"]
+                            and timedelta(0)<=now()-datetime.fromisoformat(t["created_at"])<timedelta(hours=1)):
+                        payload={"plan_id":PRO_PLAN_ID,"custom_id":t["id"],
+                            "application_context":{"brand_name":"VAYRAI","user_action":"SUBSCRIBE_NOW",
+                                "return_url":SITE+"/checkout-return","cancel_url":SITE+"/checkout-cancel"}}
+                        response=await client.post(PP_URL+"/v1/billing/subscriptions",json=payload,
+                            headers={**headers,"PayPal-Request-Id":t["id"]})
+                        response.raise_for_status()
+                        replay=response.json()
+                        # Create response can omit echoed plan/custom identifiers;
+                        # the previous read verified these for this exact record.
+                        replay.setdefault("plan_id",PRO_PLAN_ID)
+                        replay.setdefault("custom_id",t["id"])
+                        approve=live_approval_url(replay,t["id"],t["subscription_id"])
+                if approve:
+                    sent=await asyncio.to_thread(send_mail,t["email"],"Resume your VAYRAI subscription",
+                        "You requested a link to resume your existing VAYRAI Professional checkout. USD 300 immediately and monthly until cancelled. No charge is authorised by this email. Review and approve only if you wish to subscribe:\n\n"+approve+"\n\nIf you did not request this, ignore this email.")
+                    print("VAYRAI_CHECKOUT_RESUME email_accepted="+str(sent).lower(),flush=True)
+            except (httpx.HTTPError,KeyError,TypeError,ValueError):
+                print("VAYRAI_CHECKOUT_RESUME provider_check_unavailable",flush=True)
+    return page("message.html",request,title="Check your inbox",
+        message="If an unfinished subscription can be resumed, a secure PayPal link will be sent to your original business email. If no link arrives, contact support@vayrai.com. Do not submit another payment if you already approved one.")
 
 @app.get("/checkout-return")
 async def checkout_return(request: Request):
