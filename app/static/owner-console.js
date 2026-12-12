@@ -12,7 +12,36 @@
   const currency = n => new Intl.NumberFormat('en-US', {style:'currency',currency:'USD'}).format(Number(n || 0));
   const node = (tag, text, cls) => { const x=document.createElement(tag); x.textContent=String(text); if(cls)x.className=cls;return x; };
   const card = (parent,label,value) => {const x=node('article','','card');x.append(node('p',label),node('h2',value));parent.append(x);};
-  function close() {token='';panel.hidden=true;form.hidden=false;kpis.replaceChildren();sources.replaceChildren();drafts.replaceChildren();media.replaceChildren();status.textContent='Private session closed. Request a new access link.';}
+  const pilotPanel=document.getElementById('jsk-pilot-panel'),pilotContent=document.getElementById('jsk-pilot-content'),pilotForm=document.getElementById('jsk-pilot-baseline'),pilotFields=document.getElementById('jsk-pilot-fields'),pilotSave=document.getElementById('jsk-pilot-save-status');
+  function close() {pilotPanel.hidden=true;pilotContent.replaceChildren();pilotForm.reset();pilotFields.replaceChildren();pilotForm.hidden=true;pilotSave.textContent='';token='';panel.hidden=true;form.hidden=false;kpis.replaceChildren();sources.replaceChildren();drafts.replaceChildren();media.replaceChildren();status.textContent='Private session closed. Request a new access link.';}
+  async function loadPilot(current) {
+    try {
+      const r=await fetch('/internal/pilot/jsk',{headers:{'x-vayrai-dashboard-token':current},cache:'no-store',credentials:'same-origin',redirect:'error'});
+      if(current!==token)return;
+      pilotPanel.hidden=false;pilotContent.replaceChildren();pilotFields.replaceChildren();pilotForm.hidden=true;
+      if(!r.ok){pilotContent.append(node('p','Pilot storage or access unavailable.'));return;}
+      const x=await r.json();if(current!==token)return;
+      pilotContent.append(node('p','Status: '+x.status));
+      if(!x.profile)return;
+      const grid=node('div','','cards');
+      card(grid,'Enterprise',x.profile.business);card(grid,'Division',x.profile.division);card(grid,'Recorded specialist missions',x.mission_count);card(grid,'Model inference',x.model_inference);
+      pilotContent.append(grid,node('p',x.profile.objective),node('p',x.storage));
+      if(x.latest_cycle){const c=x.latest_cycle;pilotContent.append(node('h3','Latest observed growth cycle'),node('p',c.observed_at),node('p',c.priority));
+        for(const w of c.website||[])pilotContent.append(node('p',w.path+' · '+(w.http||w.error||'not verified')+(w.ms===undefined?'':' · '+w.ms+' ms')));
+        for(const m of (c.market&&c.market.rows)||[])pilotContent.append(node('p',m.label+': '+m.value+' ('+m.period+', '+m.source+')'));
+      }
+      for(const m of x.missions||[]){const d=node('details');d.append(node('summary',m.title+' · '+m.mission.state),node('p',m.execution));for(const a of m.actions||[])d.append(node('p',a));for(const t of m.mission.tasks||[]){d.append(node('h4',t.artifact.title));for(const item of t.artifact.items||[])d.append(node('p',item));}pilotContent.append(d);}
+      if(x.baselines&&x.baselines.length){const b=x.baselines[0];pilotContent.append(node('h3','Latest owner-reported baseline'),node('p',b.period_end));for(const [k,v] of Object.entries(b.values))pilotContent.append(node('p',(x.metric_labels[k]||k)+': '+(v===null?'Not supplied':v)));}
+      for(const [k,label] of Object.entries(x.metric_labels||{})){const l=node('label',label);const i=document.createElement('input');i.name=k;i.type='number';i.min='0';i.max='1000000000000';i.step=k.endsWith('_zar')?'0.01':'1';l.append(i);pilotFields.append(l);}
+      pilotForm.hidden=false;
+    }catch(_){if(current===token){pilotPanel.hidden=false;pilotContent.replaceChildren(node('p','Pilot unavailable.'));}}
+  }
+  pilotForm.addEventListener('submit',async e=>{
+    e.preventDefault();if(!token)return;const current=token,fd=new FormData(pilotForm),period=fd.get('period_end'),values={};
+    for(const [k,v] of fd.entries())if(k!=='period_end')values[k]=v===''?null:String(v);
+    const b=pilotForm.querySelector('button');b.disabled=true;
+    try{const r=await fetch('/internal/pilot/jsk/baseline',{method:'POST',headers:{'x-vayrai-dashboard-token':current,'Content-Type':'application/json'},credentials:'same-origin',cache:'no-store',body:JSON.stringify({period_end:period,values})});if(current!==token)return;if(!r.ok)throw Error('Invalid figures, period or expired session.');pilotSave.textContent='Baseline saved.';await loadPilot(current);}catch(err){if(current===token)pilotSave.textContent=err.message||'Save unavailable.';}finally{b.disabled=false;}
+  });
   async function load() {
     if(!token)return;
     const current = token;
@@ -31,6 +60,7 @@
       if(!drafts.children.length)drafts.append(node('p','No model-generated draft is recorded yet.'));
       status.textContent='Verified live database metrics • checkout '+(data.billing_ready?'enabled':'paused')+' • workforce '+(data.worker_enabled?'configured':'not ready');
       panel.hidden=false;form.hidden=true;
+      await loadPilot(current);
     } catch (_) {status.textContent='Dashboard unavailable. Try refreshing or request another access link.';}
   }
   document.getElementById('owner-refresh').addEventListener('click',load);
