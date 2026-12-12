@@ -94,4 +94,25 @@ async def daily(db,send_mail,site):
             accepted=await asyncio.to_thread(send_mail,row["email"],"VAYRAI subscription service reminder",
                 "Your current paid access period is approaching its end. Your subscription is USD 300 monthly until cancelled. Review or cancel upcoming automatic payments in your PayPal account: https://www.paypal.com/myaccount/autopay/ . For account assistance visit "+site+"/portal/access or contact support@vayrai.com. This is an account service notice, not a promotional message.")
             reminders+=int(bool(accepted))
-    return {"enabled":True,"daily_draft_created":result.get("generated",False),"ai_draft_created":generated,"ai_draft_status":model_status,"service_reminders_accepted":reminders}
+    marketing_sent=0
+    if newsletter_ready():
+        with db() as c:
+            due=nurture.due(c,limit=10)
+            batch=bool(due) and reserve_once(c,"commercial:newsletter-batch:"+day)
+        if batch:
+            for contact in due:
+                def send_one():
+                    with db() as c:
+                        return nurture.send_step(c,contact["email"],contact["step"],site,send_mail,os.environ["VAYRAI_MARKETING_ADDRESS"])
+                try:
+                    marketing_sent+=int(await asyncio.to_thread(send_one)=="sent")
+                except (RuntimeError,ValueError):
+                    print("VAYRAI_NEWSLETTER delivery_uncertain_or_unavailable",flush=True)
+    return {"enabled":True,"daily_draft_created":result.get("generated",False),"ai_draft_created":generated,"ai_draft_status":model_status,"service_reminders_accepted":reminders,"opted_in_marketing_sent":marketing_sent}
+
+def newsletter_ready():
+    return (flag("COMMERCIAL_NEWSLETTER_ENABLED") and flag("PRIVACY_TERMS_APPROVED")
+        and bool(os.getenv("VAYRAI_MARKETING_ADDRESS","").strip())
+        and len(os.getenv("MARKETING_OPT_OUT_SECRET",""))>=32
+        and all(os.getenv(k) for k in ("SMTP_HOST","SMTP_FROM","SMTP_USERNAME","SMTP_PASSWORD")))
+
