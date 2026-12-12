@@ -5,7 +5,7 @@ import json
 import os
 from datetime import datetime, timezone
 import httpx
-from . import free_generation, growth_director
+from . import free_generation, growth_director, autonomy
 
 ROLES = (
     ("research","research","Market research protocol"),
@@ -19,6 +19,7 @@ INDUSTRIES=("services","retail","hospitality","other")
 def enabled():
     return (os.getenv("GROWTH_OS_ENABLED")=="true"
         and growth_director.enabled()
+        and autonomy.enabled()
         and os.getenv("COMMERCIAL_BRAND_FREE_AI_ENABLED")=="true"
         and os.getenv("MODEL_OPENROUTER_FREE_VERIFIED")=="true"
         and os.getenv("MODEL_OPENROUTER_TERMS_REVIEWED")=="true"
@@ -52,6 +53,7 @@ async def cycle(db,snapshot,reserve_once):
     if not enabled():return {"enabled":False}
     day=datetime.now(timezone.utc).date().isoformat()
     with db() as c:
+        if autonomy.emergency_stopped(c):return {"enabled":True,"status":"emergency_stop"}
         if not c.execute("SELECT 1 FROM growth_director_cycles WHERE run_day=?",(day,)).fetchone():
             return {"enabled":True,"status":"waiting_for_editorial_cycle"}
         metrics=snapshot(c)
@@ -72,6 +74,7 @@ async def cycle(db,snapshot,reserve_once):
     async with httpx.AsyncClient(timeout=httpx.Timeout(35,connect=5),follow_redirects=False,trust_env=False) as client:
         for role,task,title in ROLES[:cap]:
             with db() as c:
+                if autonomy.emergency_stopped(c) or not enabled():return {"enabled":True,"status":"stopped","generated":completed}
                 if not reserve_once(c,"growth-os:attempt:"+day+":"+role):continue
             attempted+=1
             try:
