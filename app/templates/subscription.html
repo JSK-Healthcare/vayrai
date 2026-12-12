@@ -44,6 +44,13 @@
      <button type="submit">Subscribe securely with PayPal</button>
    </form>
    <p class="sub-foot">You will be redirected to PayPal. Paid workspace access is activated only after verified payment and onboarding.</p>
+   <details style="margin-top:18px"><summary>Already started checkout? Resume your subscription</summary>
+     <form method="post" action="/checkout/resume">
+       <label>Original business email<input name="email" type="email" autocomplete="email" required></label>
+       <button type="submit" class="button alt">Email me a secure checkout link</button>
+     </form>
+     <p class="sub-foot">Use the same email entered when you first attempted to subscribe. This does not create another subscription or charge your account.</p>
+   </details>
    {% else %}
    <a class="button" href="/test-centre">Test VAYRAI before subscribing</a>
    <p class="sub-foot">The $300 monthly subscription is the planned offer. Checkout is not yet available while secure payment confirmation and onboarding are being verified. No payment is collected here.</p>
