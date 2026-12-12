@@ -30,9 +30,11 @@ def canonical(row):
     return json.dumps([encode(v) for v in row],ensure_ascii=False,allow_nan=False,separators=(",",":"))
 
 def run():
-    if (os.getenv("VAYRAI_DATABASE_BACKEND")!="postgres_pilot" or
+    if (os.getenv("VAYRAI_DATABASE_BACKEND") not in ("postgres_pilot","postgres_commercial") or
         os.getenv("APP_ENV")!="production" or os.getenv("BILLING_CHECKOUT_ENABLED")!="false"):
         raise RuntimeError("Controlled pilot required")
+    if os.getenv("VAYRAI_DATABASE_BACKEND")=="postgres_commercial" and os.getenv("VAYRAI_RUNTIME_ROLE_REQUIRED")!="true":
+        raise RuntimeError("Restricted runtime required")
     mount=Path(os.environ["VAYRAI_PERSISTENT_MOUNT"]).resolve()
     if not mount.is_mount():
         raise RuntimeError("Persistent mount not verified")
@@ -92,6 +94,7 @@ def run():
             count+=sum(source_rows.values())
         c.execute("ROLLBACK")
         print("VAYRAI_PG_SNAPSHOT PASSED tables="+str(len(names))+" rows="+str(count)+" encrypted=true temp_restore=true offsite=false",flush=True)
+        return path
     except Exception:
         c.execute("ROLLBACK")
         if path is not None and path.exists():
