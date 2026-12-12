@@ -109,6 +109,26 @@ async def lifespan(_app):
         return
     if database_backend()=="postgres_commercial":
         # Read-only evidence and explicitly enabled internal delivery test.
+        print("VAYRAI_CHECKOUT_DIAGNOSTIC "+json.dumps({
+            "payment_ready":payment_ready(),
+            "first_payment_release":first_live_payment_release(),
+            "paid_market_count":len(markets.allowed_paid_markets()),
+            "documented_market_codes_valid":markets.country_codes_env("PAYPAL_DOCUMENTED_BUYER_MARKETS") is not None,
+            "blocked_market_codes_valid":markets.country_codes_env("BLOCKED_PAID_MARKETS") is not None,
+            "workforce_ready":workforce.ready(),
+            "autonomy_ready":autonomy.enabled(),
+            "smtp_configured":smtp_configured(),
+            "live_plan_matches":os.getenv("PAYPAL_PLAN_PRO","")==PRO_PLAN_ID,
+            "https_origin":SITE.startswith("https://"),
+            "missing_flags":[k for k in (
+                "VAYRAI_RUNTIME_ROLE_REQUIRED","COMMERCIAL_RELEASE_APPROVED","OFFSITE_RECOVERY_VERIFIED",
+                "PAYPAL_LIVE_BUTTON_ENABLED","PORTAL_ACCESS_REQUESTS_ENABLED","WORKFORCE_ENABLED",
+                "NEXUS_KNOWLEDGE_ENABLED","NEXUS_DURABLE_STORAGE_VERIFIED","CUSTOMER_WORKER_VERIFIED",
+                "SMTP_DELIVERY_VERIFIED","BILLING_CHECKOUT_ENABLED","LEGAL_APPROVED","PRIVACY_TERMS_APPROVED",
+                "PAYPAL_WEBHOOK_TESTED","PORTAL_SECURITY_REVIEWED","CANCELLATION_REFUND_TESTED",
+                "DATABASE_BACKUP_VERIFIED","HOSTING_SECURITY_TESTED","FIRST_LIVE_PAYMENT_RELEASE_APPROVED",
+                "LIVE_NOTIFICATION_CREATED_VERIFIED") if os.getenv(k,"false").lower()!="true"]
+            },sort_keys=True),flush=True)
         tasks=[]
         if os.getenv("COMMERCIAL_RUNTIME_EVIDENCE_ENABLED","false")=="true":
             from . import commercial_runtime_evidence
