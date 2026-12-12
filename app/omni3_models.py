@@ -8,7 +8,7 @@ import httpx
 from . import omni3,omni3_execution as execution,model_router,free_generation,global_visibility
 
 PREFIX="os_model3_"
-DAILY_CAP=4
+DAILY_CAP=12
 OWNED_PROBES={"Technical SEO analyst":"/robots.txt","SEO strategist":"/sitemap.xml",
               "Infrastructure analyst":"/health","Reliability specialist":"/",
               "AI search discovery specialist":"/sitemap.xml"}
@@ -16,8 +16,8 @@ def now():return datetime.now(timezone.utc)
 def enabled():return execution.enabled() and os.getenv("OMNI3_INDEPENDENT_MODELS_ENABLED","true")=="true"
 def gate(c):return enabled() and execution.gate(c)
 def eligible_models():
-    if not model_router.gate():return []
-    return [m for m in model_router.MODELS.values() if model_router.configured(m)]
+    return [m for m in model_router.MODELS.values() if model_router.configured(m)
+            or (m.provider=="openrouter" and model_router.strict_brand_free())]
 def initialise(db):
     with db() as c:
         c.execute("BEGIN IMMEDIATE")
@@ -71,7 +71,7 @@ async def infer(db,role,job):
         for m in models:
             with db() as c:
                 if not gate(c):return None,"paused"
-                if not model_router.reserve(c,m):continue
+                if not model_router.reserve(c,m,brand_rollout=(m.provider=="openrouter")):continue
             day=model_router.day()
             try:
                 if m.provider=="openrouter":
@@ -141,6 +141,7 @@ def self_check():
 async def loop(db):
     try:print("VAYRAI_MODEL3_SELF_CHECK "+json.dumps(self_check()),flush=True)
     except Exception as exc:print("VAYRAI_MODEL3_SELF_CHECK failed="+type(exc).__name__,flush=True);return
+    print("VAYRAI_MODEL3_CAPACITY "+json.dumps({"eligible_providers":sorted({m.provider for m in eligible_models()}),"router_gate":model_router.gate(),"brand_free_route":model_router.strict_brand_free(),"daily_attempt_cap":DAILY_CAP}),flush=True)
     await asyncio.sleep(45)
     while True:
         try:
@@ -151,6 +152,7 @@ async def loop(db):
                 result,reason=await infer(db,role,job)
                 action=await scoped_action(db,role) if result else None
                 await asyncio.to_thread(finish,db,job,result,reason,action)
+                print("VAYRAI_MODEL3_ATTEMPT "+json.dumps({"role":role["id"],"status":reason,"validated":bool(result),"provider":result["provider"] if result else None}),flush=True)
             if added or job:
                 with db() as c:out=summary(c)
                 print("VAYRAI_MODEL3 "+json.dumps(out,sort_keys=True),flush=True)
