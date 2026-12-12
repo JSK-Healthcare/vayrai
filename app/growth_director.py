@@ -141,12 +141,14 @@ def site_articles(conn):
           JOIN growth_director_drafts d ON d.run_day=c.run_day AND d.channel='website'
           ORDER BY c.run_day DESC LIMIT 30""").fetchall()
     results=[]
+    seen=set()
     for row in rows:
         # The internal draft contains editorial annotations; never publish
         # those annotations as part of the customer-facing article.
         body=row["body"].split(" VAYRAI offers a free preliminary",1)[0].strip()
-        if len(body)<80:
+        if len(body)<80 or row['headline'] in seen:
             continue
+        seen.add(row['headline'])
         results.append({"day":row["run_day"],"headline":row["headline"],
                         "body":body,"link":"/growth-director/insights/"+row["run_day"]})
     return results
@@ -170,7 +172,7 @@ def snapshot(conn):
     if not latest:
         return {"enabled":enabled(),"run_day":None,"metrics":None,"agents":[],
                 "drafts":[],"outbound_actions":0,"mode":"draft_only"}
-    drafts = conn.execute("SELECT channel,headline,body,state FROM growth_director_drafts WHERE run_day=? ORDER BY channel",(latest["run_day"],)).fetchall()
+    drafts = conn.execute("SELECT channel,headline,body,state FROM growth_director_drafts WHERE run_day=? AND channel<>'ai_review' ORDER BY channel",(latest["run_day"],)).fetchall()
     return {"enabled":enabled(),"run_day":latest["run_day"],"generated_at":latest["created_at"],
             "audience":latest["audience"],"topic":latest["topic"],"metrics":json.loads(latest["metrics_json"]),
             "agents":json.loads(latest["recommendations_json"]),
