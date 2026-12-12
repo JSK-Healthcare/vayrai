@@ -1067,7 +1067,7 @@ async def portal_first_step(request:Request,token:str=Form(...)):
     with db() as c:
         if not c.execute("SELECT 1 FROM payment_receipts WHERE tenant_id=?",(t["id"],)).fetchone():raise HTTPException(403,"Verified payment required")
         customer_success.mark_started(c,t["id"])
-    return page("message.html",request,title="First step recorded",message="Your first-step milestone is recorded. Continue in your private workspace or request a fresh access link at /portal/access.")
+    return RedirectResponse("/portal?token="+quote(token),status_code=303)
 
 @app.get("/content-studio", response_class=HTMLResponse)
 async def content_studio_showcase(request: Request):
