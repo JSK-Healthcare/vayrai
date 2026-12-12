@@ -17,7 +17,7 @@ from decimal import Decimal, InvalidOperation
 from email.message import EmailMessage
 from pathlib import Path
 from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment, model_router, workforce, service_suite, launch_readiness, provider_preflight, generation_preflight, generation_suite, ai_lab, public_ai, growth_scorecard
-from . import growth_scorecard, business_ops, research_live, production_probe, growth_director, posthog_analytics, supabase_probe, paypal_preflight
+from . import growth_scorecard, business_ops, research_live, production_probe, growth_director, posthog_analytics, supabase_probe, paypal_preflight, commercial_growth
 from urllib.parse import quote, urlsplit
 
 import httpx
@@ -130,6 +130,16 @@ async def lifespan(_app):
                 "LIVE_NOTIFICATION_CREATED_VERIFIED") if os.getenv(k,"false").lower()!="true"]
             },sort_keys=True),flush=True)
         tasks=[]
+        async def commercial_growth_loop():
+            while True:
+                try:
+                    outcome=await commercial_growth.daily(db,send_mail,SITE)
+                    print("VAYRAI_COMMERCIAL_GROWTH "+json.dumps(outcome,sort_keys=True),flush=True)
+                except Exception as exc:
+                    print("VAYRAI_COMMERCIAL_GROWTH failed="+type(exc).__name__,flush=True)
+                await asyncio.sleep(3600)
+        if commercial_growth.flag("COMMERCIAL_GROWTH_ENABLED"):
+            tasks.append(asyncio.create_task(commercial_growth_loop()))
         if os.getenv("COMMERCIAL_RUNTIME_EVIDENCE_ENABLED","false")=="true":
             from . import commercial_runtime_evidence
             tasks.append(asyncio.create_task(commercial_runtime_evidence.run(SITE,paypal_plan_contract_valid,db)))
@@ -499,7 +509,7 @@ async def public_subscription_page(request: Request):
         and all(os.getenv(k, "false").lower() == "true" or (k=="PAYPAL_BILLING_RECONCILED" and first_live_payment_release()) for k in needed)
         and payment_ready()
     )
-    return page("subscription.html", request, paypal_live_button_ready=live_button_ready)
+    return page("subscription.html", request, paypal_live_button_ready=live_button_ready, referral_source="community" if request.query_params.get("ref")=="community" else "")
 
 @app.get("/plans", response_class=HTMLResponse)
 async def legacy_plans(request: Request):
@@ -734,7 +744,7 @@ async def paypal_token():
         return r.json()["access_token"]
 
 @app.post("/subscribe")
-async def subscribe(request: Request, email: str = Form(...), business: str = Form(...), plan: str = Form("professional"), consent: str = Form(""), website_field: str = Form(""), country_code: str = Form("US"), recurring_consent: str = Form(""), business_authority: str = Form(""), terms_version: str = Form(""), billing_state: str = Form(""), export_confirmation: str = Form("")):
+async def subscribe(request: Request, email: str = Form(...), business: str = Form(...), plan: str = Form("professional"), consent: str = Form(""), website_field: str = Form(""), country_code: str = Form("US"), recurring_consent: str = Form(""), business_authority: str = Form(""), terms_version: str = Form(""), billing_state: str = Form(""), export_confirmation: str = Form(""), referral_source: str = Form("")):
     throttle(request, "subscribe", 6)
     if website_field or consent != "yes" or plan not in PLAN_PRICES:
         raise HTTPException(400, "Invalid signup")
@@ -760,7 +770,7 @@ async def subscribe(request: Request, email: str = Form(...), business: str = Fo
     tenant_id = uuid.uuid4().hex
     with db() as c:
         if commercial:
-            agreement=json.dumps({"version":"2026-12-12.1","accepted_at":iso(),"terms":True,"privacy_notice_acknowledged":True,"data_processing_terms":True,"recurring_consent":True,"business_authority":True,"currency":"USD","initial_amount":"300.00","renewal_amount":"300.00","frequency":"monthly","trial":False,"setup_fee":"0.00","billing_state":billing_state[:80],"nonresident_export_declaration":export_confirmation=="yes","tax_administration":"owner_managed" if global_tax else "reviewed_zero_tax"},sort_keys=True)
+            agreement=json.dumps({"version":"2026-12-12.1","accepted_at":iso(),"terms":True,"privacy_notice_acknowledged":True,"data_processing_terms":True,"recurring_consent":True,"business_authority":True,"currency":"USD","initial_amount":"300.00","renewal_amount":"300.00","frequency":"monthly","trial":False,"setup_fee":"0.00","billing_state":billing_state[:80],"nonresident_export_declaration":export_confirmation=="yes","tax_administration":"owner_managed" if global_tax else "reviewed_zero_tax","referral_source":"community" if referral_source=="community" else None},sort_keys=True)
             # Serialize only the short reservation transaction. An unfinished
             # checkout for one email never blocks an unrelated customer.
             c.execute("BEGIN IMMEDIATE")
@@ -1198,7 +1208,9 @@ async def sitemap():
     # Publish only useful public destination pages, not tenant/ops/private routes,
     # unreviewed repetitive AI drafts, or incomplete legal policy templates.
     paths=("/","/assessment","/subscription","/workforce",
-           "/growth-director","/growth-director/insights","/guides/business-automation")
+           "/growth-director","/growth-director/insights","/guides/business-automation","/partners")
+    with db() as c:
+        paths+=tuple(a["link"] for a in growth_director.site_articles(c))
     body='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
     body+="".join("<url><loc>"+xml_escape(base+path)+"</loc></url>" for path in paths)
     body+="</urlset>"
@@ -1918,6 +1930,37 @@ async def public_growth_director_status():
             "agents":len(growth_director.ROLES),"drafts":len(result["drafts"]),
             "verified_metrics_available":bool(result["metrics"])}
 
+
+@app.get("/partners",response_class=HTMLResponse)
+async def commercial_partners(request:Request):
+    return page("commercial_partners.html",request)
+
+@app.get("/growth-director/rss.xml")
+async def commercial_rss():
+    from xml.etree.ElementTree import Element,SubElement,tostring
+    from email.utils import format_datetime
+    from fastapi.responses import Response
+    base=public_marketing_origin()
+    root=Element("rss",version="2.0")
+    channel=SubElement(root,"channel")
+    for k,v in (("title","VAYRAI Growth Insights"),("link",base+"/growth-director/insights"),("description","Practical educational business automation insights")):
+        SubElement(channel,k).text=v
+    with db() as c:
+        articles=growth_director.site_articles(c)
+    for article in articles:
+        item=SubElement(channel,"item")
+        link=base+article["link"]
+        for k,v in (("title",article["headline"]),("link",link),("guid",link),("description",article["body"]),("pubDate",format_datetime(datetime.fromisoformat(article["day"]).replace(tzinfo=timezone.utc)))):
+            SubElement(item,k).text=v
+    return Response(tostring(root,encoding="utf-8",xml_declaration=True),media_type="application/rss+xml")
+
+@app.get("/internal/commercial/dashboard")
+async def commercial_dashboard(request:Request):
+    require_autonomy_access(request)
+    with db() as c:
+        result=commercial_growth.snapshot(c,include_referrals=database_backend()=="postgres_commercial")
+        drafts=[dict(x) for x in c.execute("SELECT run_day,headline,body FROM growth_director_drafts WHERE channel='ai_review' ORDER BY run_day DESC LIMIT 7")]
+    return JSONResponse({"metrics":result,"ai_campaign_drafts":drafts,"billing_ready":payment_ready(),"worker_enabled":workforce.ready(),"note":"Gross receipts are not net revenue. MRR is an estimate. No personal details or provider identifiers."},headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow"})
 
 @app.get("/growth-scorecard",response_class=HTMLResponse)
 async def growth_scorecard_public(request:Request):
