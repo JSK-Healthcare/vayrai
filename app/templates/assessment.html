@@ -35,7 +35,7 @@
 {% for key,label in [('enquiries','Comparable enquiries (30 days)'),('outcomes','Completed outcomes from those enquiries'),('revenue','Revenue (30 days)'),('variableCost','Variable delivery costs (30 days)'),('marketingSpend','Marketing spend (30 days)'),('hours','Repetitive administrative hours per week')] %}
 <label>{{label}}<input name="{{key}}" type="number" min="0" max="1000000000000" step="{{'1' if key in ['enquiries','outcomes'] else '0.01'}}" placeholder="Optional"></label>{% endfor %}
 </div></fieldset>
-<button class="welcome-button primary" type="submit">Generate my individualised business assessment →</button>
+<button class="welcome-button primary" type="submit" disabled>Generate my individualised business assessment →</button>
 <p id="assessment-status" role="status" class="assessment-status"></p>
 </form><noscript><p>Please enable JavaScript to generate your private report.</p></noscript></div>
 <section class="assessment-card" id="assessment-report" hidden aria-labelledby="report-title">
