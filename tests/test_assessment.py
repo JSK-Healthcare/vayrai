@@ -13,6 +13,8 @@ def test_public_assessment(tmp_path,monkeypatch):
         a=c.get("/assessment")
         assert a.status_code==200 and "No credit card" in a.text
         assert c.get("/static/assessment.js").status_code==200
+        assert c.get("/static/assessment-pro.js").status_code==200
+        assert "90-day action plan" in a.text and "Optional performance baseline" in a.text
         assert c.post("/assessment/ai").status_code==403
         assert c.post("/subscribe").status_code==403
         assert c.post("/audit").status_code==403
