@@ -210,7 +210,7 @@ class AccessLogPrivacyFilter(logging.Filter):
 
 logging.getLogger("uvicorn.access").addFilter(AccessLogPrivacyFilter())
 
-from . import global_visibility, omni3, omni3_execution, omni3_models
+from . import global_visibility, omni3, omni3_execution, omni3_models, omni3_integrations
 
 @asynccontextmanager
 async def visibility_lifespan(app_instance):
@@ -222,6 +222,7 @@ async def visibility_lifespan(app_instance):
             tasks.append(asyncio.create_task(omni3.loop(db,global_visibility.snapshot)))
             if omni3_execution.enabled():tasks.append(asyncio.create_task(omni3_execution.loop(db)))
             if omni3_models.enabled():tasks.append(asyncio.create_task(omni3_models.loop(db)))
+            tasks.append(asyncio.create_task(omni3_integrations.loop(db,PP_MODE,SITE,paypal_plan_contract_valid)))
         try:
             yield
         finally:
@@ -2120,7 +2121,8 @@ async def omni3_operator(request:Request):
         report=omni3.previous(c)
         execution=omni3_execution.summary(c,private=True)
         independent_models=omni3_models.summary(c,private=True)
-    return JSONResponse({"enabled":omni3.enabled(),"report":report,"execution":execution,"independent_models":independent_models},headers={"Cache-Control":"no-store"})
+        integrations=omni3_integrations.current(c)
+    return JSONResponse({"enabled":omni3.enabled(),"report":report,"execution":execution,"independent_models":independent_models,"integrations":integrations},headers={"Cache-Control":"no-store"})
 
 @app.get("/omni2",response_class=HTMLResponse)
 async def omni2_public(request:Request):
@@ -2224,8 +2226,9 @@ async def commercial_dashboard(request:Request):
         success_metrics=customer_success.snapshot(c) if customer_success.enabled() else None
         agent_execution=omni3_execution.summary(c)
         independent_models=omni3_models.summary(c)
+        integrations=omni3_integrations.current(c)
         drafts=[dict(x) for x in c.execute("SELECT run_day,headline,body FROM growth_director_drafts WHERE (channel='ai_review' OR channel LIKE 'os_%') AND channel NOT LIKE 'os_agent3_%' AND channel NOT LIKE 'os_model3_%' ORDER BY run_day DESC,channel LIMIT 30")]
-    return JSONResponse({"metrics":result,"customer_success":success_metrics,"agent_execution":agent_execution,"independent_models":independent_models,"ai_campaign_drafts":drafts,"media_day":nextgen.day() if (brand_media.root()/nextgen.day()/"campaign.mp4").is_file() else None,"billing_ready":payment_ready(),"worker_enabled":workforce.ready(),"note":"Gross receipts are not net revenue. MRR is an estimate. No personal details or provider identifiers."},headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow"})
+    return JSONResponse({"metrics":result,"customer_success":success_metrics,"agent_execution":agent_execution,"independent_models":independent_models,"integrations":integrations,"ai_campaign_drafts":drafts,"media_day":nextgen.day() if (brand_media.root()/nextgen.day()/"campaign.mp4").is_file() else None,"billing_ready":payment_ready(),"worker_enabled":workforce.ready(),"note":"Gross receipts are not net revenue. MRR is an estimate. No personal details or provider identifiers."},headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow"})
 
 @app.get("/growth-scorecard",response_class=HTMLResponse)
 async def growth_scorecard_public(request:Request):
