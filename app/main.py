@@ -1379,7 +1379,7 @@ async def emergency_shutdown(request: Request):
 
 @app.get('/optin/confirm',response_class=HTMLResponse)
 async def confirm_marketing(request: Request, token: str=''):
-    if commercial_growth.newsletter_ready():
+    if commercial_growth.flag("COMMERCIAL_NEWSLETTER_ENABLED"):
         return page('newsletter_confirm.html',request,token=token)
     with db() as c:
         confirmed=nurture.confirm(c,token)
@@ -1958,7 +1958,8 @@ async def newsletter_signup(request:Request,email:str=Form(...),consent:str=Form
     with db() as c:
         c.execute("BEGIN IMMEDIATE")
         try:
-            token=nurture.register(c,email)
+            daily_count=c.execute("SELECT COUNT(*) FROM marketing_contacts WHERE consent_at>=?",(now().date().isoformat(),)).fetchone()[0]
+            token=nurture.register(c,email) if daily_count<20 else None
             c.execute("COMMIT")
         except Exception:
             c.execute("ROLLBACK")
