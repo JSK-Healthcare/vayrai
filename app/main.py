@@ -17,7 +17,7 @@ from decimal import Decimal, InvalidOperation
 from email.message import EmailMessage
 from pathlib import Path
 from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment, model_router, workforce, service_suite, launch_readiness, provider_preflight, generation_preflight, generation_suite, ai_lab, public_ai, growth_scorecard
-from . import growth_scorecard, business_ops, research_live, production_probe, growth_director, posthog_analytics, supabase_probe, paypal_preflight, commercial_growth, owner_console, growth_os, nextgen, brand_media, customer_success
+from . import growth_scorecard, business_ops, research_live, production_probe, growth_director, posthog_analytics, supabase_probe, paypal_preflight, commercial_growth, owner_console, growth_os, nextgen, brand_media, customer_success, omni2
 from urllib.parse import quote, urlsplit
 
 import httpx
@@ -220,7 +220,9 @@ async def security_headers(request: Request, call_next):
         # Signed webhooks stay available if new checkout is paused.
         allowed_posts={"/subscribe","/checkout/resume","/paypal/webhook","/portal/access",
                        "/portal/workforce/action","/internal/workforce/tick",
-                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step"}
+                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit"}
+        if omni2.enabled():
+            allowed_posts.update({"/portal/nexus/knowledge","/portal/omni/action","/portal/growth","/portal/operations","/portal/studio/draft","/portal/studio/review","/portal/nexus/action"})
         if request.method not in ("GET","HEAD") and not (request.method=="POST" and request.url.path in allowed_posts):
             return JSONResponse({"detail":"This operation is not enabled for the initial commercial release"},status_code=403)
         if request.url.path=="/subscribe" and not payment_ready():
@@ -234,7 +236,7 @@ async def security_headers(request: Request, call_next):
             return JSONResponse({"detail":"Controlled PostgreSQL pilot: customer actions disabled"},status_code=403)
     if database_backend() == "postgres_stage" and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/health","/subscription","/privacy","/terms","/data-processing","/growth-director","/growth-director/insights","/api/growth-director","/api/growth-director/distribution") and not request.url.path.startswith("/static/")):
         return JSONResponse({"detail":"Read-only PostgreSQL staging rehearsal"},status_code=403)
-    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/internal/production/probe" and production_probe.authorized(request.headers.get("x-vayrai-autonomy-key",""))) or (request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/subscription","/growth-scorecard","/growth-director","/growth-director/insights","/api/growth-director","/api/growth-director/distribution","/sitemap.xml","/guides/business-automation","/value","/social","/operations","/research","/test-centre","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/data-processing","/markets","/subscription","/robots.txt") and not request.url.path.startswith(("/static/","/growth-director/insights/"))):
+    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/internal/production/probe" and production_probe.authorized(request.headers.get("x-vayrai-autonomy-key",""))) or (request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/subscription","/omni2","/website-audit","/growth-scorecard","/growth-director","/growth-director/insights","/api/growth-director","/api/growth-director/distribution","/sitemap.xml","/guides/business-automation","/value","/social","/operations","/research","/test-centre","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/data-processing","/markets","/subscription","/robots.txt") and not request.url.path.startswith(("/static/","/growth-director/insights/"))):
         return JSONResponse({"detail":"Isolated demo: no account, data collection, billing or external actions."},status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -247,9 +249,11 @@ async def security_headers(request: Request, call_next):
     if request.url.path in ("/nexus/command","/nexus/studio","/assessment","/assessment/ai","/solutions"):
         response.headers["Content-Security-Policy"] += "; media-src 'self' blob:"
         response.headers["Cache-Control"]="no-store"
-    if request.url.path=="/nexus/studio":
-        response.headers["Content-Security-Policy"] += "; img-src 'self' blob:"
-    if request.url.path.startswith(("/portal","/paypal","/optin","/internal","/customer-assistant","/intelligence/live","/intelligence/try","/checkout","/subscribe","/owner","/newsletter/confirm")):
+    if request.url.path in ("/nexus/studio","/omni2","/portal/omni2"):
+        response.headers["Content-Security-Policy"] += "; img-src 'self' blob: data:"
+        if request.url.path in ("/omni2","/portal/omni2"):
+            response.headers["Content-Security-Policy"] += "; media-src 'self' blob:"
+    if request.url.path.startswith(("/portal","/paypal","/optin","/internal","/customer-assistant","/intelligence/live","/intelligence/try","/checkout","/subscribe","/owner","/newsletter/confirm","/website-audit")):
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
     if request.url.path=="/subscription":
@@ -1265,6 +1269,7 @@ async def sitemap():
     with db() as c:
         paths+=tuple(a["link"] for a in growth_director.site_articles(c))
     if nextgen.enabled():paths+=tuple("/campaign/"+lang for lang in nextgen.COPY)
+    if omni2.enabled():paths+=("/omni2","/website-audit")
     body='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
     body+="".join("<url><loc>"+xml_escape(base+path)+"</loc></url>" for path in paths)
     body+="</urlset>"
@@ -1495,6 +1500,9 @@ def nexus_tenant(token):
     t=portal_tenant(token)
     if not service_enabled(t) or t["plan"] not in ("professional","starter","growth"):
         raise HTTPException(403,"Subscription inactive")
+    if database_backend()=="postgres_commercial":
+        with db() as c:
+            if not c.execute("SELECT 1 FROM payment_receipts WHERE tenant_id=?",(t["id"],)).fetchone():raise HTTPException(403,"Verified payment required")
     return t
 
 @app.get("/portal/nexus",response_class=HTMLResponse)
@@ -2055,6 +2063,42 @@ async def commercial_asset(request:Request,day:str,kind:str):
     if not path.is_file():raise HTTPException(404,"Asset not available")
     from fastapi.responses import FileResponse
     return FileResponse(path,media_type="image/png" if kind=="png" else "video/mp4",filename="vayrai-"+day+"."+kind,headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex"})
+
+@app.get("/omni2",response_class=HTMLResponse)
+async def omni2_public(request:Request):
+    if not omni2.enabled():raise HTTPException(404,"Not available")
+    return page("omni2.html",request,private=False)
+
+@app.get("/website-audit",response_class=HTMLResponse)
+async def website_audit_page(request:Request):
+    if not omni2.enabled():raise HTTPException(404,"Not available")
+    return page("website_audit.html",request,ready=omni2.audit_ready(),reports=[])
+
+@app.post("/website-audit",response_class=HTMLResponse)
+async def website_audit_run(request:Request,website:str=Form(...),competitor:str=Form(""),consent:str=Form("")):
+    if not omni2.audit_ready():raise HTTPException(503,"Live diagnostic unavailable")
+    if request.headers.get("origin") not in {SITE,"https://www.vayrai.com","https://vayrai.com"}:raise HTTPException(403,"Same-site request required")
+    if consent!="yes":raise HTTPException(422,"Explicit consent required")
+    try:
+        urls=[omni2.canonical(website)]
+        if competitor.strip():
+            second=omni2.canonical(competitor)
+            if second!=urls[0]:urls.append(second)
+    except ValueError as e:raise HTTPException(422,str(e))
+    throttle(request,"omni2-website-audit",2)
+    with db() as c:
+        if not omni2.quota(c,len(urls)):raise HTTPException(429,"Daily diagnostic limit reached. Use the manual audit link.")
+    reports=await asyncio.gather(*(omni2.inspect(url) for url in urls))
+    return page("website_audit.html",request,ready=True,reports=reports)
+
+@app.get("/portal/omni2",response_class=HTMLResponse)
+async def omni2_private(request:Request,token:str=""):
+    if not omni2.enabled():raise HTTPException(404,"Not available")
+    t=nexus_tenant(token)
+    try:
+        with db() as c:capabilities=omni2.paid_context(c,t)
+    except ValueError:raise HTTPException(403,"Verified payment required")
+    return page("omni2.html",request,private=True,token=token,capabilities=capabilities)
 
 @app.get("/partners",response_class=HTMLResponse)
 async def commercial_partners(request:Request):
