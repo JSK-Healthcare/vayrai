@@ -24,7 +24,7 @@
       kpis.replaceChildren();sources.replaceChildren();drafts.replaceChildren();
       [['Gross receipts',currency(m.gross_receipts_usd)],['Estimated MRR',currency(m.estimated_mrr_usd)],['Verified active customers',m.verified_active_accounts],['Pending checkouts',m.account_status.pending||0],['Paid portal links issued',m.paid_portal_tokens_issued],['Verified payment notifications',m.verified_notifications],['Campaign drafts',m.draft_count],['Published insights',m.published_articles],['Service reminders attempted',m.service_reminders_attempted]].forEach(([a,b])=>card(kpis,a,b));
       Object.entries(m.source_breakdown||{}).forEach(([name,v])=>card(sources,name.replaceAll('_',' '),v.checkouts+' checkouts / '+v.paid_accounts+' paid'));
-      for(const d of data.ai_campaign_drafts||[]){const x=node('article','','card');x.append(node('h3',d.headline),node('p',d.run_day),node('p',d.body));drafts.append(x);}
+      for(const d of data.ai_campaign_drafts||[]){const x=node('article','','card');x.append(node('h3',d.headline),node('p',d.run_day));try{const obj=JSON.parse(d.body);const fields=obj.draft||obj.result||obj;for(const [key,value] of Object.entries(fields)){if(typeof value==='string')x.append(node('h4',key.replaceAll('_',' ')),node('p',value));}}catch(_){x.append(node('p',d.body));}drafts.append(x);}
       if(!drafts.children.length)drafts.append(node('p','No model-generated draft is recorded yet.'));
       status.textContent='Verified live database metrics • checkout '+(data.billing_ready?'enabled':'paused')+' • workforce '+(data.worker_enabled?'configured':'not ready');
       panel.hidden=false;form.hidden=true;

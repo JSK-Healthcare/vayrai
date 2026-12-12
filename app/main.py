@@ -17,7 +17,7 @@ from decimal import Decimal, InvalidOperation
 from email.message import EmailMessage
 from pathlib import Path
 from . import growth, autonomy, planning, nurture, markets, agents, social, content_studio, nexus, nexus_lab, nexus_intelligence, nexus_studio, omni, assessment, model_router, workforce, service_suite, launch_readiness, provider_preflight, generation_preflight, generation_suite, ai_lab, public_ai, growth_scorecard
-from . import growth_scorecard, business_ops, research_live, production_probe, growth_director, posthog_analytics, supabase_probe, paypal_preflight, commercial_growth, owner_console
+from . import growth_scorecard, business_ops, research_live, production_probe, growth_director, posthog_analytics, supabase_probe, paypal_preflight, commercial_growth, owner_console, growth_os
 from urllib.parse import quote, urlsplit
 
 import httpx
@@ -135,6 +135,9 @@ async def lifespan(_app):
                 try:
                     outcome=await commercial_growth.daily(db,send_mail,SITE)
                     print("VAYRAI_COMMERCIAL_GROWTH "+json.dumps(outcome,sort_keys=True),flush=True)
+                    if growth_os.enabled():
+                        expansion=await growth_os.cycle(db,commercial_growth.snapshot,commercial_growth.reserve_once)
+                        print("VAYRAI_GROWTH_OS "+json.dumps(expansion,sort_keys=True),flush=True)
                 except Exception as exc:
                     print("VAYRAI_COMMERCIAL_GROWTH failed="+type(exc).__name__,flush=True)
                 await asyncio.sleep(3600)
@@ -2024,7 +2027,7 @@ async def commercial_dashboard(request:Request):
         require_autonomy_access(request)
     with db() as c:
         result=commercial_growth.snapshot(c,include_referrals=database_backend()=="postgres_commercial")
-        drafts=[dict(x) for x in c.execute("SELECT run_day,headline,body FROM growth_director_drafts WHERE channel='ai_review' ORDER BY run_day DESC LIMIT 7")]
+        drafts=[dict(x) for x in c.execute("SELECT run_day,headline,body FROM growth_director_drafts WHERE channel='ai_review' OR channel LIKE 'os_%' ORDER BY run_day DESC,channel LIMIT 30")]
     return JSONResponse({"metrics":result,"ai_campaign_drafts":drafts,"billing_ready":payment_ready(),"worker_enabled":workforce.ready(),"note":"Gross receipts are not net revenue. MRR is an estimate. No personal details or provider identifiers."},headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow"})
 
 @app.get("/growth-scorecard",response_class=HTMLResponse)
