@@ -869,7 +869,7 @@ async def subscribe(request: Request, email: str = Form(...), business: str = Fo
             c.execute("BEGIN IMMEDIATE")
             try:
                 existing=c.execute(
-                    "SELECT id FROM tenants WHERE email=? AND (status IN ('pending','active','past_due','suspended','error') OR (status='cancelled' AND paid_until>?)) LIMIT 1",
+                    "SELECT id FROM tenants WHERE email=? AND (status IN ('pending','active','past_due','suspended','error','complimentary') OR (status='cancelled' AND paid_until>?)) LIMIT 1",
                     (email,iso())).fetchone()
                 if existing:
                     c.execute("COMMIT")
@@ -1048,10 +1048,13 @@ async def paypal_webhook(request: Request):
                     raise HTTPException(503, "Refund awaiting receipt reconciliation")
         # Some subscription notifications contain custom_id; only bind if it matches a pending locally-created checkout.
         if t is None and tenant_id and kind.startswith("BILLING.SUBSCRIPTION."):
-            t = c.execute("SELECT * FROM tenants WHERE id=? AND (subscription_id=? OR subscription_id IS NULL)", (tenant_id, sub_id)).fetchone()
+            t = c.execute("SELECT * FROM tenants WHERE id=? AND status='pending' AND (subscription_id=? OR subscription_id IS NULL)", (tenant_id, sub_id)).fetchone()
         if t is None and kind=="PAYMENT.SALE.COMPLETED":
             c.execute("ROLLBACK")
             raise HTTPException(503,"Payment awaiting subscription reconciliation")
+        if t and t["status"]=="complimentary":
+            c.execute("ROLLBACK")
+            raise HTTPException(409,"Complimentary account cannot receive paid billing events")
         if t:
             if kind == "PAYMENT.SALE.COMPLETED":
                 # Only trust the matching subscription + matching currency and expected amount.
