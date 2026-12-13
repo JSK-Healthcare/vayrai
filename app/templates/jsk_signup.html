@@ -7,6 +7,7 @@
 <p>Experience normal customer email verification, onboarding, private business memory, workforce missions and growth tools.</p>
 <div class="card" style="margin:20px 0"><h2>USD 0.00</h2><p>30 days of complimentary access. No credit card, PayPal approval, payment mandate or automatic renewal. This is an internal pilot, not the public paid plan.</p></div>
 <form method="post" action="/pilot/jsk/signup">
+<input type="hidden" name="signup_csrf" value="{{ signup_csrf }}">
 <label>Business name<input value="JSK Healthcare" readonly></label>
 <label>Authorised business email<input type="email" name="email" required maxlength="180" autocomplete="email"></label>
 <p class="fine">Use the authorised JSK Healthcare business email. The invitation is restricted to that mailbox.</p>
