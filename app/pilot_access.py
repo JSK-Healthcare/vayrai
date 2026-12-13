@@ -15,6 +15,17 @@ def enabled():
     return (os.getenv("JSK_COMPLIMENTARY_CLIENT_ENABLED")=="true" and os.getenv("JSK_ENTERPRISE_PILOT_ENABLED")=="true"
             and os.getenv("APP_ENV")=="production" and os.getenv("VAYRAI_DATABASE_BACKEND")=="postgres_commercial"
             and mailbox_configured() and os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false")!="true")
+SIGNUP_ORIGINS={"https://www.vayrai.com","https://vayrai.com"}
+CSRF_COOKIE="__Host-vayrai-jsk-signup"
+def signup_request_valid(origin,fetch_site,cookie,submitted):
+    # Privacy-preserving browsers can omit Origin or send "null" on a form
+    # navigation. Require a fresh same-host double-submit token in every case.
+    if origin not in SIGNUP_ORIGINS and origin not in (None,"null",""):return False
+    if fetch_site not in (None,"","same-origin","none"):return False
+    if not isinstance(cookie,str) or not isinstance(submitted,str):return False
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}",cookie) or not re.fullmatch(r"[A-Za-z0-9_-]{43}",submitted):return False
+    return hmac.compare_digest(cookie,submitted)
+
 def matches(email):
     return enabled() and isinstance(email,str) and hmac.compare_digest(email.strip().lower().encode(),client_email().encode())
 def is_pilot(t):
@@ -77,4 +88,12 @@ def self_check():
     # No account is provisioned or email sent by this test.
     assert not is_pilot({"id":"another","status":STATUS})
     assert not entitled({"id":ID,"status":STATUS})
-    return {"status":"passed","single_account":True,"billing_writes":0}
+    token=secrets.token_urlsafe(32)
+    assert signup_request_valid("null","same-origin",token,token)
+    assert signup_request_valid(None,None,token,token)
+    assert signup_request_valid("https://www.vayrai.com","same-origin",token,token)
+    assert not signup_request_valid("https://example.com","cross-site",token,token)
+    assert not signup_request_valid(None,"cross-site",token,token)
+    assert not signup_request_valid(None,None,None,token)
+    assert not signup_request_valid(None,None,token,secrets.token_urlsafe(32))
+    return {"status":"passed","single_account":True,"billing_writes":0,"signup_csrf_cases":7}
