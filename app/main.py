@@ -225,6 +225,8 @@ async def visibility_lifespan(app_instance):
             tasks.append(asyncio.create_task(omni3_integrations.loop(db,PP_MODE,SITE,paypal_plan_contract_valid)))
             if omni4.enabled():tasks.append(asyncio.create_task(omni4.loop(db)))
             if jsk_pilot.enabled():tasks.append(asyncio.create_task(jsk_pilot.loop(db)))
+            from . import daily_owner_report
+            if daily_owner_report.enabled():tasks.append(asyncio.create_task(daily_owner_report.loop(db,send_mail,smtp_configured)))
             if pilot_access.enabled():print("VAYRAI_JSK_CLIENT_READY "+json.dumps(pilot_access.self_check()),flush=True)
             if os.getenv("JSK_ACCEPTANCE_TEST_20261212")=="true":
                 from . import jsk_acceptance
