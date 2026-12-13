@@ -1230,8 +1230,9 @@ async def tenant_evidence(request:Request,token:str=""):
         records={k:ev.get(c,t["id"],k) for k in ev.KINDS}
         profile=plugplay.profile(c,t["id"])
         recommendation=ev.optimise(c,t["id"])
+        scheduled=ev.scheduled_url(c,t["id"])
     website=profile["website"] or ("https://www.jskhealthcare.co.za" if pilot_access.is_pilot(t) else "")
-    return page("enterprise_evidence.html",request,token=token,records=records,website=website,audit_ready=omni2.audit_ready(),recommendation=recommendation,last_week=(growth_scorecard.week_start()-timedelta(days=7)).isoformat(),pilot=pilot_access.is_pilot(t),saved=request.query_params.get("saved",""))
+    return page("enterprise_evidence.html",request,token=token,records=records,website=scheduled or website,scheduled=bool(scheduled),audit_ready=omni2.audit_ready(),recommendation=recommendation,last_week=(growth_scorecard.week_start()-timedelta(days=7)).isoformat(),pilot=pilot_access.is_pilot(t),saved=request.query_params.get("saved",""))
 
 @app.post("/portal/evidence")
 async def tenant_evidence_action(request:Request,token:str=Form(...),action:str=Form(...),consent:str=Form(""),report:str=Form(""),website:str=Form(""),week:str=Form(""),currency:str=Form(""),orders:str=Form(""),revenue_cents:str=Form(""),refund_cents:str=Form(""),delivered:str=Form(""),clicks:str=Form(""),unsubscribes:str=Form("")):
@@ -1250,6 +1251,8 @@ async def tenant_evidence_action(request:Request,token:str=Form(...),action:str=
             result=await omni2.inspect(url)
             if not result["scores"]:raise ValueError("Provider returned no live results; no scores invented")
             with db() as c:ev.save(c,t["id"],"audit",json.dumps(result,ensure_ascii=False,indent=2))
+        elif action in ("audit-enable","audit-disable"):
+            with db() as c:ev.schedule_audit(c,t["id"],website,action=="audit-enable")
         elif action=="assessment":
             with db() as c:ev.import_assessment(c,t["id"],report)
         elif action in ("commerce","email"):
