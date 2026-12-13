@@ -1,0 +1,45 @@
+{% extends 'base.html' %}
+{% block title %}Intelligent Onboarding | VAYRAI{% endblock %}
+{% block content %}
+<section>
+<div class="eyebrow">VAYRAI Professional · Universal Intelligent Onboarding</div>
+<h1>Set up your AI growth workforce.</h1>
+<p>{{tenant.business}} · Verified workspace access. Connect your business once; VAYRAI handles the platform infrastructure.</p>
+<div class="cards">
+<article class="card"><h3>1 · Business priorities</h3><p>{{'Saved' if cfg.onboarded else 'Choose your priorities'}}</p></article>
+<article class="card"><h3>2 · Connect channels</h3><p>{{connected}} connected destinations{% if social_unavailable %} · Connection status currently unavailable{% endif %}</p></article>
+<article class="card"><h3>3 · Operating permissions</h3><p>{{'Daily studio work authorised' if cfg.enabled and cfg.onboarded else 'Review permissions'}}</p></article>
+</div>
+{% if saved %}<div class="notice" role="status">Your setup preferences were saved. {% if cfg.enabled %}Daily private studio work and recurring missions are authorised; actual delivery depends on worker availability.{% else %}Autopilot is paused.{% endif %} Social publishing still requires separate account-level permission.</div>{% endif %}
+{% if not ready %}<div class="notice">The workforce worker is not currently verified ready. You can save preferences now; no completed execution is claimed.</div>{% endif %}
+<form method="post" action="/portal/onboarding">
+<input type="hidden" name="token" value="{{token}}">
+<div class="card"><h2>1. Tell us what matters to your business</h2>
+<p>Choose the closest sector and the first outcome you want to measure. You can change these at any time.</p>
+<label>Industry<select name="industry">{% for k,v in industries.items() %}<option value="{{k}}" {% if cfg.industry==k %}selected{% endif %}>{{v}}</option>{% endfor %}</select></label>
+<label>Primary business objective<select name="objective">{% for k,v in objectives.items() %}<option value="{{k}}" {% if cfg.objective==k %}selected{% endif %}>{{v}}</option>{% endfor %}</select></label>
+<label>Priority planning channel<select name="channel">{% for k,v in channels.items() %}<option value="{{k}}" {% if cfg.channel==k %}selected{% endif %}>{{v}}</option>{% endfor %}</select></label>
+<p class="fine">Channel selection guides workforce planning. It does not connect an account or authorise publishing.</p>
+</div>
+<div class="card"><h2>2. Authorise your AI workforce</h2>
+<p>Choose what VAYRAI may do. These permissions can be changed from the private portal.</p>
+<label class="checkbox"><input type="checkbox" name="run" value="yes" {% if cfg.enabled and cfg.onboarded %}checked{% endif %}> Run daily private content preparation and recurring specialist draft missions.</label>
+<label class="checkbox"><input type="checkbox" name="reports" value="yes" {% if cfg.reports and cfg.onboarded %}checked{% endif %}> Send daily business activity reports to my registered email while autopilot is active.</label>
+<label class="checkbox"><input type="checkbox" name="models" value="yes" {% if cfg.models %}checked{% endif %}> Allow configured AI providers to receive generic industry, objective and channel selections, not private customer data.</label>
+<p>No ad spend, unsolicited outreach, customer-data transfer or new external publishing permission is granted here. Existing separately authorised public campaign settings are preserved where eligible.</p>
+<button type="submit">Save setup and operating permissions</button></div>
+</form>
+<div class="card"><h2>3. Connect your business channels</h2>
+<p>Only connect accounts you administer. Provider availability depends on VAYRAI's central permissions. You never need to enter VAYRAI developer credentials.</p>
+<div class="cards">{% for p in providers %}<article class="card"><h3>{{p.name}}</h3><p>{{p.status}}</p>{% if p.ready %}<a class="button alt" href="/portal/social?token={{token|urlencode}}">Connect or manage</a>{% endif %}</article>{% endfor %}</div>
+<p class="fine">You can skip social connection and use private content preparation and website planning. Connected does not mean a post has been delivered.</p>
+</div>
+<div class="card"><h2>Your first growth plan</h2>
+{% if cfg.onboarded %}<p><strong>{{objectives[cfg.objective]}}</strong> · {{industries[cfg.industry]}} · {{channels[cfg.channel]}}</p>
+<p>{{plan}}</p>{% else %}<p>Save your priorities to personalise your first growth plan.</p>{% endif %}
+<ol><li><a href="/portal/nexus/intelligence?token={{token|urlencode}}">Add approved, non-sensitive business knowledge</a> (optional).</li><li><a href="/portal/growth?token={{token|urlencode}}">Record your actual starting metrics</a> — do not invent a baseline.</li><li><a href="/portal/studio?token={{token|urlencode}}">Review private creative drafts</a> and <a href="/portal/workforce?token={{token|urlencode}}">review specialist missions</a> when available.</li><li><a href="/portal/autopilot?token={{token|urlencode}}">Manage advanced operating permissions</a> for hosted campaigns and enquiry acknowledgements.</li></ol>
+<a class="button" href="/portal?token={{token|urlencode}}">Open your private workspace</a>
+</div>
+<p class="fine">This is a guided setup, not a guarantee of customers or revenue. Provider approvals and real account connections are required for external distribution. <a href="mailto:support@vayrai.com">Need help?</a></p>
+</section>
+{% endblock %}
