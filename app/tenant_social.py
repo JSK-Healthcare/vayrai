@@ -147,7 +147,9 @@ def listing(t):
         j["metrics"]=json.loads(j["metrics"]) if j["metrics"] else None
     return {"accounts":rows,"jobs":jobs}
 def totals(t,day):
-    rows=listing(t)["jobs"]
+    from . import tenant_social_extra
+    rows=listing(t)["jobs"]+tenant_social_extra.listing(t)["jobs"]
+    rows=sorted(rows,key=lambda x:x["day"],reverse=True)[:30]
     today=[x for x in rows if x["day"]==day]
     observed=[x for x in rows if x["state"]=="published" and x["metrics"] is not None]
     out={"published":sum(x["state"]=="published" for x in today),"review":sum(x["state"] in ("review","claimed") for x in today),"observed_posts":len(observed)}
