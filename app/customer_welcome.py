@@ -5,6 +5,9 @@ KEY="jsk:professional:branded-welcome:20261213:v1"
 async def send_once(db,issue_link,smtp_configured):
     await asyncio.sleep(8)
     try:
+        from . import branded_mail
+        if not branded_mail.self_check():return
+        print("VAYRAI_WELCOME brand_mime_test=passed",flush=True)
         if not smtp_configured():
             print("VAYRAI_WELCOME smtp_unavailable",flush=True);return
         with db() as c:
