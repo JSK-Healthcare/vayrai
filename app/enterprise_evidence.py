@@ -69,3 +69,57 @@ def optimise(c,t):
         suggestion="Test a reviewed creative variant on "+best["channel"]+"; it has the highest observed lead-to-click rate among measured channels meeting the minimum sample rule. This is descriptive, not causal. Keep budget fixed."
     elif best:suggestion="Repeat the measured campaign with one controlled creative change; there is not enough comparable channel evidence to rank alternatives."
     return {"objective":objective,"declined":len(declined),"channels":sorted(outcome,key=lambda g:g["channel"]),"suggestion":suggestion}
+
+def schedule_audit(c,t,url,enabled):
+    # The canonical public hostname is stored encrypted separately from the last result.
+    if not tenant_autopilot.eligible(c,t):raise ValueError("Workspace unavailable")
+    if not enabled:
+        tenant_autopilot.set_value(c,t,"audit-weekly",0)
+        return
+    if not omni2.audit_ready():raise ValueError("Website diagnostic unavailable")
+    url=omni2.canonical(url)
+    key=ident(t,"audit-schedule")
+    data={"tenant":t,"id":key,"kind":"policy","title":"Website diagnostic permission","body":url}
+    blob=nexus_intelligence.cipher().encrypt(json.dumps(data).encode())
+    c.execute("BEGIN IMMEDIATE")
+    try:
+        if not tenant_autopilot.eligible(c,t):raise ValueError("Account inactive")
+        if not c.execute("SELECT 1 FROM nexus_knowledge WHERE tenant_id=? AND id=?",(t,key)).fetchone() and c.execute("SELECT COUNT(*) FROM nexus_knowledge WHERE tenant_id=?",(t,)).fetchone()[0]>=30:raise ValueError("Private knowledge capacity reached")
+        c.execute("INSERT INTO nexus_knowledge(id,tenant_id,ciphertext,created_at) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET ciphertext=excluded.ciphertext,created_at=excluded.created_at WHERE nexus_knowledge.tenant_id=excluded.tenant_id",(key,t,blob,nexus_intelligence.stamp()))
+        tenant_autopilot.set_value(c,t,"audit-weekly",1)
+        c.execute("COMMIT")
+    except Exception:c.execute("ROLLBACK");raise
+def scheduled_url(c,t):
+    if not tenant_autopilot.value(c,t,"audit-weekly"):return None
+    key=ident(t,"audit-schedule")
+    row=c.execute("SELECT ciphertext FROM nexus_knowledge WHERE tenant_id=? AND id=?",(t,key)).fetchone()
+    if not row:return None
+    data=json.loads(nexus_intelligence.cipher().decrypt(row[0]))
+    if data.get("tenant")!=t or data.get("id")!=key or data.get("title")!="Website diagnostic permission":raise ValueError("Audit permission integrity failed")
+    return omni2.canonical(data["body"])
+async def scheduled_tick(db):
+    # One attempted public audit per scheduler tick, with the shared daily provider cap.
+    # A failed call is recorded as attempted for this week, never as observed data.
+    if not omni2.audit_ready():return
+    from . import commercial_growth
+    week=growth_scorecard.week_start().isoformat()
+    with db() as c:
+        rows=c.execute("SELECT t.id FROM tenants t JOIN counters q ON q.key='tenant:auto:'||t.id||':audit-weekly' AND q.count=1 WHERE t.paused=0 AND t.plan='professional' AND (t.status='complimentary' OR (t.status IN ('active','cancelled') AND t.paid_until>?)) AND NOT EXISTS(SELECT 1 FROM counters r WHERE r.key='tenant:auto:'||t.id||':audit-attempt:'||?) ORDER BY t.id LIMIT 10",(datetime.now(timezone.utc).isoformat(),week)).fetchall()
+        selected=None
+        for row in rows:
+            t=row[0]
+            if not tenant_autopilot.gate(c,t):continue
+            url=scheduled_url(c,t)
+            if not url:continue
+            if not omni2.quota(c,1):return
+            if commercial_growth.reserve_once(c,tenant_autopilot.key(t,"audit-attempt:"+week)):
+                selected=(t,url);break
+    if not selected:return
+    t,url=selected
+    with db() as c:
+        if not tenant_autopilot.gate(c,t) or scheduled_url(c,t)!=url:return
+    result=await omni2.inspect(url)
+    with db() as c:
+        if not tenant_autopilot.gate(c,t) or scheduled_url(c,t)!=url:return
+        if result["scores"]:save(c,t,"audit",json.dumps(result,ensure_ascii=False,indent=2))
+        tenant_autopilot.set_value(c,t,"audit-result:"+week,1 if result["scores"] else -1)
