@@ -1,0 +1,30 @@
+name: Professional membership and website visual QA
+on:
+  push:
+    branches: [vayrai-publishing-worker]
+    paths: ['.github/workflows/professional-qa.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install test dependencies
+        run: python -m pip install -r requirements.txt playwright
+      - name: Membership, database and MIME regression tests
+        run: python -m pytest -q tests/test_professional_membership_upgrade.py tests/test_postgres_stage.py
+      - name: Install Chromium
+        run: python -m playwright install --with-deps chromium
+      - name: Production responsive website inspection
+        run: python tests/check_website_visual_quality.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: visual-qa
+          path: visual-qa/
