@@ -31,14 +31,14 @@ def matches(email):
 def is_pilot(t):
     try:return t["id"]==ID and t["status"]==STATUS
     except (KeyError,IndexError,TypeError):return False
-def entitled(t):
+def entitled(t,legacy_upgrade=False):
     if not is_pilot(t) or not enabled():return False
     try:
         a=json.loads(t["checkout_consent"])
         return (matches(t["email"]) and t["business"]=="JSK Healthcare" and t["plan"]=="professional"
                 and not t["paused"] and t["subscription_id"] is None and t["paid_until"] is None
                 and a["entitlement"]==PURPOSE and a["charge_usd"]=="0.00" and a["automatic_renewal"] is False
-                and a["recurring_consent"] is False and now()<datetime.fromisoformat(a["access_expires_at"]))
+                and a["recurring_consent"] is False and ((a.get("permanent_access") is True and a["access_expires_at"] is None) or (legacy_upgrade and isinstance(a["access_expires_at"],str) and isinstance(datetime.fromisoformat(a["access_expires_at"]),datetime))))
     except (KeyError,IndexError,ValueError,TypeError):return False
 def signup(c,email):
     # The email is taken from the dedicated authorised client mailbox configuration, not from a
@@ -53,7 +53,7 @@ def signup(c,email):
             ok=entitled(t);c.execute("COMMIT");return ok
         # Never modify or replace an existing real subscriber.
         created=now()
-        agreement={"entitlement":PURPOSE,"accepted_at":created.isoformat(),"access_expires_at":(created+timedelta(days=30)).isoformat(),
+        agreement={"entitlement":PURPOSE,"accepted_at":created.isoformat(),"access_expires_at":None,"permanent_access":True,
            "terms":True,"privacy_notice_acknowledged":True,"data_processing_terms":True,"business_authority":True,"charge_usd":"0.00",
            "automatic_renewal":False,"recurring_consent":False}
         c.execute("INSERT INTO tenants(id,email,business,plan,status,created_at,public_id,country_code,checkout_consent) VALUES(?,?,?,?,?,?,?,?,?)",
@@ -80,6 +80,25 @@ def signup(c,email):
         if c.execute("SELECT 1 FROM payment_receipts WHERE tenant_id=?",(ID,)).fetchone():raise ValueError("Unexpected billing record")
         c.execute("COMMIT");return True
     except Exception:c.execute("ROLLBACK");raise
+def upgrade_permanent(c):
+    """Convert only the existing authorised zero-charge Professional account."""
+    c.execute("BEGIN IMMEDIATE")
+    try:
+        t=c.execute("SELECT * FROM tenants WHERE id=?",(ID,)).fetchone()
+        if not t or not entitled(t,legacy_upgrade=True) or c.execute("SELECT 1 FROM payment_receipts WHERE tenant_id=?",(ID,)).fetchone():
+            c.execute("ROLLBACK");return False
+        a=json.loads(t["checkout_consent"])
+        if a.get("permanent_access") is not True or a.get("access_expires_at") is not None:
+            a["permanent_access"]=True
+            a["access_expires_at"]=None
+            a["permanent_access_granted_at"]=now().isoformat()
+            c.execute("UPDATE tenants SET checkout_consent=? WHERE id=?",(json.dumps(a),ID))
+        row=c.execute("SELECT * FROM tenants WHERE id=?",(ID,)).fetchone()
+        if not entitled(row):raise ValueError("Permanent entitlement verification failed")
+        c.execute("COMMIT");return True
+    except Exception:
+        c.execute("ROLLBACK");raise
+
 def eligible(c,tenant):
     if tenant!=ID:return False
     t=c.execute("SELECT * FROM tenants WHERE id=?",(ID,)).fetchone()
