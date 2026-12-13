@@ -260,7 +260,7 @@ async def security_headers(request: Request, call_next):
                        "/portal/workforce/action","/internal/workforce/tick",
                        "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/onboarding","/portal/onboarding/activate","/portal/evidence","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage","/portal/social/instagram/verify","/portal/social/youtube/start","/portal/social/youtube/remove","/portal/social/threads/start","/portal/social/threads/remove"}
         if omni2.enabled():
-            allowed_posts.update({"/portal/nexus/knowledge","/portal/omni/action","/portal/growth","/portal/operations","/portal/studio/draft","/portal/studio/review","/portal/nexus/action","/portal/omni2/intake"})
+            allowed_posts.update({"/portal/nexus/knowledge","/portal/omni/action","/portal/growth","/portal/operations","/portal/studio/draft","/portal/studio/review","/portal/studio/local-pack","/portal/nexus/action","/portal/omni2/intake"})
             if os.getenv("OMNI2_CRM_INTAKE_ENABLED")=="true" and re.fullmatch(r"/lead/[A-Za-z0-9_-]{12,64}",request.url.path):allowed_posts.add(request.url.path)
         if request.method not in ("GET","HEAD") and not (request.method=="POST" and request.url.path in allowed_posts):
             return JSONResponse({"detail":"This operation is not enabled for the initial commercial release"},status_code=403)
@@ -1539,6 +1539,16 @@ async def subscriber_extra_manage(request:Request,token:str=Form(...),provider:s
     try:extra.manage(t["id"],provider,destination,action)
     except ValueError:raise HTTPException(422,"Connection action unavailable") from None
     return RedirectResponse("/portal/social?token="+quote(token),status_code=303)
+
+@app.post("/portal/studio/local-pack")
+async def portal_studio_local_pack(request:Request,token:str=Form(...),post_id:str=Form(...)):
+    from . import studio_export
+    social_origin(request);throttle(request,"studio-local-pack",8)
+    t=nexus_tenant(token)
+    try:
+        with db() as c:studio_export.local_pack(c,t,post_id)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from None
+    return RedirectResponse("/portal/studio?token="+quote(token),status_code=303)
 
 @app.get("/portal/studio/calendar.csv")
 async def portal_studio_calendar(request:Request,token:str=""):
