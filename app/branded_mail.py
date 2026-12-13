@@ -40,7 +40,7 @@ def build(sender,dest,subject,content):
     body=body.replace("\n","<br>")
     title=html.escape(str(subject))
     action=""
-    link=re.search(r"https://(?:www\\.)?vayrai\\.com/portal\\?token=[A-Za-z0-9_-]{32,256}(?=\\s|$)",str(content))
+    link=re.search(r"https://(?:www\.)?vayrai\.com/portal\?token=[A-Za-z0-9_-]{32,256}(?=\s|$)",str(content))
     if link:
         action='<p style="margin:24px 0"><a href="'+html.escape(link.group(0),quote=True)+'" style="display:inline-block;background:#087c76;color:white;padding:14px 22px;border-radius:9px;text-decoration:none;font-weight:bold">Open my VAYRAI workspace</a></p>'
     markup=f"""<!doctype html><html lang="en"><body style="margin:0;background:#eef3f6;font-family:Arial,sans-serif;color:#183341">
