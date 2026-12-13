@@ -16,7 +16,7 @@ def set_value(c,t,kind,v):
 def eligible(c,t):
     return enabled() and workforce.eligible(c,workforce.scope_for(t))
 def settings(c,t):
-    return {"enabled":bool(value(c,t,"enabled",1)), "reports":bool(value(c,t,"reports",1)), "publish":bool(value(c,t,"publish")), "ack":bool(value(c,t,"ack")), "models":bool(value(c,t,"models")), "industry":tuple(workforce.INDUSTRIES)[min(max(value(c,t,"industry"),0),len(workforce.INDUSTRIES)-1)]}
+    return {"enabled":bool(value(c,t,"enabled",1)), "reports":bool(value(c,t,"reports",1)), "publish":bool(value(c,t,"publish")), "ack":bool(value(c,t,"ack")), "models":bool(value(c,t,"models")), "industry":tuple(workforce.INDUSTRIES)[min(max(value(c,t,"industry",3),0),len(workforce.INDUSTRIES)-1)]}
 def configure(c,t,run,reports,publish,ack,models,industry):
     if not eligible(c,t) or industry not in workforce.INDUSTRIES:raise ValueError("Autopilot unavailable")
     if (publish or ack) and not omni2.intake_enabled(c,t):raise ValueError("Activate the verified CRM intake before authorising public campaigns or enquiry acknowledgements")
@@ -51,7 +51,7 @@ def create_daily(c,t,day):
             c.execute("COMMIT");return False
         state="auto_published" if public_allowed(c,t) else "draft"
         c.execute("INSERT INTO studio_posts(id,tenant_id,platform,topic,audience,tone,caption,media_brief,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                  (ident,t,"linkedin",topic,audience,"educational",caption,media,state,stamp,stamp))
+                  (ident,t,"website" if state=="auto_published" else "linkedin",topic,audience,"educational",caption,media,state,stamp,stamp))
         c.execute("INSERT INTO studio_audit VALUES(?,?,?,?,?)",(hashlib.sha256((ident+"audit").encode()).hexdigest()[:32],t,ident,"autopilot_"+state,stamp))
         set_value(c,t,"work:"+day,1)
         c.execute("COMMIT")
