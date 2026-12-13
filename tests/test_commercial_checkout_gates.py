@@ -169,6 +169,8 @@ def test_independent_checkouts_and_same_email_duplicate_protection(configured):
                 assert email not in tenants
                 tenants[email]={"id":ident,"status":"pending","subscription_id":None}
                 return Result()
+            if sql.startswith("INSERT INTO counters(key,count)"):
+                return Result()
             if sql.startswith("UPDATE tenants SET subscription_id="):
                 sub,ident=params
                 for row in tenants.values():
