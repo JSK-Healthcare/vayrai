@@ -1540,6 +1540,15 @@ async def subscriber_extra_manage(request:Request,token:str=Form(...),provider:s
     except ValueError:raise HTTPException(422,"Connection action unavailable") from None
     return RedirectResponse("/portal/social?token="+quote(token),status_code=303)
 
+@app.get("/portal/studio/calendar.csv")
+async def portal_studio_calendar(request:Request,token:str=""):
+    from . import studio_export
+    from fastapi.responses import Response
+    t=portal_tenant(token)
+    if not service_enabled(t):raise HTTPException(403,"Subscription inactive")
+    with db() as c:body=studio_export.export_calendar(c,t)
+    return Response(content=body,media_type="text/csv; charset=utf-8",headers={"Content-Disposition":'attachment; filename="vayrai-reviewed-calendar.csv"',"Cache-Control":"private, no-store"})
+
 @app.get("/content-studio", response_class=HTMLResponse)
 async def content_studio_showcase(request: Request):
     return page("studio_public.html",request)
@@ -1551,6 +1560,8 @@ async def portal_studio(request: Request, token: str = ""):
     if not service_enabled(t): raise HTTPException(403,"Subscription inactive")
     with db() as c:
         result=content_studio.listing(c,t)
+    from . import studio_export
+    for post in result["posts"]:post["quality"]=studio_export.review(post)
     return page("studio.html",request,tenant=t,token=token,studio=result,
                 studio_platforms=content_studio.PLATFORMS,studio_tones=content_studio.TONES)
 
