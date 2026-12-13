@@ -7,7 +7,7 @@ def test_paid_lifecycle_and_complimentary_isolation(tmp_path,monkeypatch):
     monkeypatch.setattr(main,"DATABASE",str(tmp_path/"lifecycle.db"))
     monkeypatch.setenv("VAYRAI_DATABASE_BACKEND","sqlite")
     monkeypatch.setenv("APP_ENV","test")
-    monkeypatch.setenv("NEXUS_PUBLIC_DEMO_ONLY","true")
+    monkeypatch.setenv("NEXUS_PUBLIC_DEMO_ONLY","false")
     monkeypatch.setenv("BILLING_CHECKOUT_ENABLED","false")
     monkeypatch.setattr(main,"verify_paypal_event",AsyncMock(return_value=True))
     monkeypatch.setattr(main,"issue_portal_link",lambda _:True)
