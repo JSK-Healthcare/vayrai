@@ -3,7 +3,7 @@ import asyncio,json,sqlite3
 from unittest.mock import patch
 from . import enterprise_evidence as ev,tenant_autopilot,commercial_growth,omni2,pilot_access,growth_scorecard,workforce
 
-KEY="acceptance:jsk:enterprise-connect:v1"
+KEY="acceptance:jsk:enterprise-connect:v2"
 def log(test,ok,**detail):
     print("VAYRAI_ENTERPRISE_TEST "+json.dumps({"test":test,"status":"passed" if ok else "not_verified",**detail},sort_keys=True),flush=True)
 
@@ -43,7 +43,8 @@ async def run(db):
     await asyncio.sleep(10)
     try:
         with db() as c:
-            if not pilot_access.eligible(c,pilot_access.ID):log("pilot_entitlement",False);return
+            if not pilot_access.upgrade_permanent(c):log("permanent_membership",False);return
+            log("permanent_membership",pilot_access.eligible(c,pilot_access.ID),expiry=None,charge_usd="0.00",automatic_renewal=False)
             if not commercial_growth.reserve_once(c,KEY):return
         try:isolated_checks();log("isolated_evidence",True,checks=["full_report","encryption","scope_isolation","idempotent_update","currency","invalid_email_counts","audit_revoke","inactive_account"])
         except Exception as e:log("isolated_evidence",False,error=type(e).__name__)
@@ -54,10 +55,14 @@ async def run(db):
             receipts=int(c.execute("SELECT COUNT(*) FROM payment_receipts WHERE tenant_id=?",(pilot_access.ID,)).fetchone()[0])
             missions=int(c.execute("SELECT COUNT(*) FROM workforce_missions WHERE scope=? AND state IN ('awaiting_review','reviewed')",(scope,)).fetchone()[0])
             log("pilot_read_only",row[0] is None and receipts==0 and missions>0,receipts=receipts,review_ready_missions=missions,measured_channels=len(result["channels"]),worker_recent=growth_scorecard.last_heartbeat(c)["recent"])
-            allowed=omni2.audit_ready() and omni2.quota(c,1)
+        try:
+            with db() as c:allowed=omni2.audit_ready() and omni2.quota(c,1)
+            log("audit_quota_database",True,quota_reserved=bool(allowed))
+        except Exception as e:
+            log("audit_quota_database",False,error=type(e).__name__);allowed=False
         if allowed:
             result=await omni2.inspect("https://www.jskhealthcare.co.za")
             log("jsk_public_website",bool(result["scores"]),scores=result["scores"],note=result["note"])
         else:log("jsk_public_website",False,note="Disabled or shared free quota exhausted")
-        log("suite_boundary",True,live_charges=0,external_posts=0,emails_sent=0,patient_records=0,pilot_records_changed=0)
+        log("suite_boundary",True,live_charges=0,external_posts=0,emails_sent=0,patient_records=0,billing_records_changed=0)
     except Exception as e:log("suite",False,error=type(e).__name__)
