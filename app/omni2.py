@@ -62,7 +62,7 @@ def quota(c,units):
         row=c.execute("SELECT count FROM counters WHERE key=?",(key,)).fetchone()
         if (int(row[0]) if row else 0)+units>10:
             c.execute("ROLLBACK");return False
-        c.execute("INSERT INTO counters(key,count) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET count=count+?",(key,units,units))
+        c.execute("INSERT INTO counters(key,count) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET count=counters.count+?",(key,units,units))
         c.execute("COMMIT");return True
     except Exception:
         c.execute("ROLLBACK");raise
