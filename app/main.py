@@ -235,6 +235,8 @@ async def visibility_lifespan(app_instance):
                 print("VAYRAI_JSK_CLIENT_READY "+json.dumps(pilot_access.self_check()),flush=True)
                 from . import enterprise_acceptance
                 tasks.append(asyncio.create_task(enterprise_acceptance.run(db)))
+                from . import private_readiness
+                tasks.append(asyncio.create_task(private_readiness.run_child()))
                 from . import customer_welcome
                 tasks.append(asyncio.create_task(customer_welcome.send_once(db,issue_portal_link,smtp_configured)))
             if os.getenv("JSK_ACCEPTANCE_TEST_20261212")=="true":
@@ -256,7 +258,7 @@ async def security_headers(request: Request, call_next):
         # Signed webhooks stay available if new checkout is paused.
         allowed_posts={"/subscribe","/checkout/resume","/paypal/webhook","/portal/access",
                        "/portal/workforce/action","/internal/workforce/tick",
-                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/onboarding","/portal/onboarding/activate","/portal/evidence","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage"}
+                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/onboarding","/portal/onboarding/activate","/portal/evidence","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage","/portal/social/instagram/verify"}
         if omni2.enabled():
             allowed_posts.update({"/portal/nexus/knowledge","/portal/omni/action","/portal/growth","/portal/operations","/portal/studio/draft","/portal/studio/review","/portal/nexus/action","/portal/omni2/intake"})
             if os.getenv("OMNI2_CRM_INTAKE_ENABLED")=="true" and re.fullmatch(r"/lead/[A-Za-z0-9_-]{12,64}",request.url.path):allowed_posts.add(request.url.path)
@@ -686,7 +688,7 @@ async def data_processing_terms(request: Request):
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "database_backend": database_backend(), "growth_director_enabled": growth_director.enabled(), "paypal_mode": PP_MODE,
+    return {"status": "ok", "release": os.getenv("RENDER_GIT_COMMIT","") if re.fullmatch(r"[0-9a-f]{40}",os.getenv("RENDER_GIT_COMMIT","")) else "", "database_backend": database_backend(), "growth_director_enabled": growth_director.enabled(), "paypal_mode": PP_MODE,
             "subscription_plan": "professional", "subscription_usd": 300,
             "live_payment_enabled": PP_MODE=="live" and payment_ready() and not launch_readiness.flag("NEXUS_PUBLIC_DEMO_ONLY")}
 
