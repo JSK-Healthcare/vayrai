@@ -1,5 +1,4 @@
 """Synthetic lifecycle tests; no provider calls, real billing or email."""
-from datetime import timedelta
 from unittest.mock import AsyncMock
 from fastapi.testclient import TestClient
 from app import main, pilot_access
@@ -36,7 +35,7 @@ def test_paid_lifecycle_and_complimentary_isolation(tmp_path,monkeypatch):
     assert sale("retry").status_code==200
     assert row()["status"]=="active" and main.service_enabled(row())
     before=row()["paid_until"]
-    assert sale("renewal",main.now()+timedelta(days=28)).status_code==200
+    assert sale("renewal",main.now()).status_code==200
     assert row()["paid_until"]>before
     assert event("BILLING.SUBSCRIPTION.CANCELLED","cancel",{"id":"I-TEST"}).status_code==200
     assert row()["status"]=="cancelled" and main.service_enabled(row())
