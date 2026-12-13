@@ -97,7 +97,9 @@ async def work(db,t,day):
                 if gate(c,t):
                     objective=growth_scorecard.snapshot(c,scope)["next_objective"] if growth_scorecard.ready() else "growth"
                     prefs=onboarding_preferences(c,t)
-                    if prefs["onboarded"]:objective=prefs["objective"]
+                    if prefs["onboarded"]:
+                        from . import enterprise_evidence
+                        objective=enterprise_evidence.optimise(c,t)["objective"]
                     workforce.create(c,scope,cfg["industry"],objective,prefs["channel"] if prefs["onboarded"] else "website",cfg["models"],include_context=True)
         except (ValueError,RuntimeError):print("VAYRAI_TENANT_AUTOPILOT mission_unavailable",flush=True)
     if cfg["models"]:
