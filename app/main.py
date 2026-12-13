@@ -225,10 +225,12 @@ async def visibility_lifespan(app_instance):
             tasks.append(asyncio.create_task(omni3_integrations.loop(db,PP_MODE,SITE,paypal_plan_contract_valid)))
             if omni4.enabled():tasks.append(asyncio.create_task(omni4.loop(db)))
             if jsk_pilot.enabled():tasks.append(asyncio.create_task(jsk_pilot.loop(db)))
-            from . import daily_owner_report, tenant_autopilot, tenant_social
+            from . import daily_owner_report, tenant_autopilot, tenant_social, tenant_social_extra
             if daily_owner_report.enabled():tasks.append(asyncio.create_task(daily_owner_report.loop(db,send_mail,smtp_configured)))
             if tenant_autopilot.enabled():tasks.append(asyncio.create_task(tenant_autopilot.loop(db,send_mail,smtp_configured,SITE)))
-            if tenant_social.enabled():tasks.append(asyncio.create_task(tenant_social.loop(db)))
+            if tenant_social.enabled():
+                tasks.append(asyncio.create_task(tenant_social.loop(db)))
+                tasks.append(asyncio.create_task(tenant_social_extra.run(db)))
             if pilot_access.enabled():print("VAYRAI_JSK_CLIENT_READY "+json.dumps(pilot_access.self_check()),flush=True)
             if os.getenv("JSK_ACCEPTANCE_TEST_20261212")=="true":
                 from . import jsk_acceptance
@@ -249,7 +251,7 @@ async def security_headers(request: Request, call_next):
         # Signed webhooks stay available if new checkout is paused.
         allowed_posts={"/subscribe","/checkout/resume","/paypal/webhook","/portal/access",
                        "/portal/workforce/action","/internal/workforce/tick",
-                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/social/start","/portal/social/select","/portal/social/manage"}
+                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage"}
         if omni2.enabled():
             allowed_posts.update({"/portal/nexus/knowledge","/portal/omni/action","/portal/growth","/portal/operations","/portal/studio/draft","/portal/studio/review","/portal/nexus/action","/portal/omni2/intake"})
             if os.getenv("OMNI2_CRM_INTAKE_ENABLED")=="true" and re.fullmatch(r"/lead/[A-Za-z0-9_-]{12,64}",request.url.path):allowed_posts.add(request.url.path)
@@ -1184,8 +1186,10 @@ async def subscriber_social(request:Request,token:str=""):
         return RedirectResponse(tenant_social.ORIGIN+"/portal/social?token="+quote(token),status_code=303)
     with db() as c:
         if not tenant_autopilot_eligible(c,t["id"]):raise HTTPException(404,"Social workspace unavailable")
+    from . import tenant_social_extra as extra
     data=tenant_social.listing(t["id"])
-    return page("tenant_social.html",request,token=token,configured=tenant_social.configured(),data=data)
+    more=extra.listing(t["id"]) if tenant_social.enabled() else {"accounts":[],"jobs":[]}
+    return page("tenant_social.html",request,token=token,configured=tenant_social.configured(),data=data,extra=more,bsky_ready=extra.bsky_ready(),li_ready=extra.li_ready())
 
 def tenant_autopilot_eligible(c,tid):
     from . import tenant_autopilot
@@ -1247,6 +1251,72 @@ async def subscriber_social_manage(request:Request,token:str=Form(...),selected_
         if action=="disconnect":tenant_social.disconnect(t["id"],selected_page)
         elif action in ("pause","resume"):tenant_social.set_auto(t["id"],selected_page,action=="resume")
         else:raise ValueError("Invalid action")
+    except ValueError:raise HTTPException(422,"Connection action unavailable") from None
+    return RedirectResponse("/portal/social?token="+quote(token),status_code=303)
+
+@app.post("/portal/social/bluesky/connect")
+async def subscriber_bluesky_connect(request:Request,token:str=Form(...),handle:str=Form(...),app_password:str=Form(...),auto:str=Form("")):
+    from . import tenant_social_extra as extra
+    social_origin(request);throttle(request,"bluesky-connect",5)
+    t=nexus_tenant(token)
+    with db() as c:
+        if not tenant_autopilot_eligible(c,t["id"]):raise HTTPException(403,"Social workspace unavailable")
+    try:await extra.connect_bsky(t["id"],handle.strip(),app_password.strip(),auto=="yes")
+    except Exception as exc:
+        print("VAYRAI_BLUESKY connection_failed="+type(exc).__name__,flush=True)
+        raise HTTPException(400,"Unable to connect. Use an existing .bsky.social handle and a dedicated app password.") from None
+    return RedirectResponse("/portal/social?token="+quote(token),status_code=303)
+
+@app.post("/portal/social/linkedin/start")
+async def subscriber_linkedin_start(request:Request,token:str=Form(...)):
+    from . import tenant_social_extra as extra
+    social_origin(request);throttle(request,"linkedin-start",5)
+    t=nexus_tenant(token)
+    with db() as c:
+        if not tenant_autopilot_eligible(c,t["id"]):raise HTTPException(403,"Social workspace unavailable")
+    try:url,browser=extra.li_start(t["id"])
+    except ValueError:raise HTTPException(503,"LinkedIn application awaiting configuration")
+    response=page("tenant_linkedin_continue.html",request,authorise_url=url)
+    response.set_cookie(extra.COOKIE,browser,max_age=900,secure=True,httponly=True,samesite="lax",path="/")
+    return response
+
+@app.get("/portal/social/linkedin/callback",response_class=HTMLResponse)
+async def subscriber_linkedin_callback(request:Request,state:str="",code:str="",error:str=""):
+    from . import tenant_social_extra as extra
+    throttle(request,"linkedin-callback",10)
+    if error or not extra.li_ready():raise HTTPException(400,"Authorisation unavailable. Return to your workspace.")
+    browser=request.cookies.get(extra.COOKIE,"")
+    try:
+        tid=extra.li_take(state,browser)
+        with db() as c:
+            if not tenant_autopilot_eligible(c,tid):raise ValueError("Account inactive")
+        choices=await extra.li_exchange(tid,state,browser,code)
+        return page("tenant_linkedin_select.html",request,state=state,pages=choices)
+    except Exception as exc:
+        print("VAYRAI_LINKEDIN callback_failed="+type(exc).__name__,flush=True)
+        raise HTTPException(400,"Unable to verify a LinkedIn company Page. Return to your workspace.") from None
+
+@app.post("/portal/social/linkedin/select",response_class=HTMLResponse)
+async def subscriber_linkedin_select(request:Request,state:str=Form(...),destination:str=Form(...),auto:str=Form("")):
+    from . import tenant_social_extra as extra
+    social_origin(request);throttle(request,"linkedin-select",10)
+    browser=request.cookies.get(extra.COOKIE,"")
+    try:
+        tid=extra.li_selection_tenant(state,browser)
+        with db() as c:
+            if not tenant_autopilot_eligible(c,tid):raise ValueError("Account inactive")
+        extra.li_choose(tid,state,browser,destination,auto=="yes")
+    except Exception:raise HTTPException(400,"Unable to connect company Page. Return to your workspace.") from None
+    response=page("message.html",request,title="LinkedIn company Page connected",message="The selected Page is connected. Automatic publishing is enabled only if you selected it. Return to your private portal to manage permissions.")
+    response.delete_cookie(extra.COOKIE,path="/",secure=True,httponly=True,samesite="lax")
+    return response
+
+@app.post("/portal/social/extra/manage")
+async def subscriber_extra_manage(request:Request,token:str=Form(...),provider:str=Form(...),destination:str=Form(...),action:str=Form(...)):
+    from . import tenant_social_extra as extra
+    social_origin(request);throttle(request,"extra-social-manage",15)
+    t=nexus_tenant(token)
+    try:extra.manage(t["id"],provider,destination,action)
     except ValueError:raise HTTPException(422,"Connection action unavailable") from None
     return RedirectResponse("/portal/social?token="+quote(token),status_code=303)
 
