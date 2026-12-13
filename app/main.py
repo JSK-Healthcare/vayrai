@@ -1234,7 +1234,7 @@ async def tenant_evidence(request:Request,token:str=""):
     return page("enterprise_evidence.html",request,token=token,records=records,website=website,audit_ready=omni2.audit_ready(),recommendation=recommendation,last_week=(growth_scorecard.week_start()-timedelta(days=7)).isoformat(),pilot=pilot_access.is_pilot(t),saved=request.query_params.get("saved",""))
 
 @app.post("/portal/evidence")
-async def tenant_evidence_action(request:Request,token:str=Form(...),action:str=Form(...),consent:str=Form(""),report:str=Form(""),website:str=Form(""),week:str=Form(""),orders:str=Form(""),revenue_cents:str=Form(""),refund_cents:str=Form(""),delivered:str=Form(""),clicks:str=Form(""),unsubscribes:str=Form("")):
+async def tenant_evidence_action(request:Request,token:str=Form(...),action:str=Form(...),consent:str=Form(""),report:str=Form(""),website:str=Form(""),week:str=Form(""),currency:str=Form(""),orders:str=Form(""),revenue_cents:str=Form(""),refund_cents:str=Form(""),delivered:str=Form(""),clicks:str=Form(""),unsubscribes:str=Form("")):
     from . import enterprise_evidence as ev
     t=nexus_tenant(token)
     if request.headers.get("origin") not in (SITE,"https://www.vayrai.com","https://vayrai.com"):raise HTTPException(403,"Same-site request required")
@@ -1254,7 +1254,7 @@ async def tenant_evidence_action(request:Request,token:str=Form(...),action:str=
             with db() as c:ev.import_assessment(c,t["id"],report)
         elif action in ("commerce","email"):
             vals={"orders":orders,"revenue_cents":revenue_cents,"refund_cents":refund_cents} if action=="commerce" else {"delivered":delivered,"clicks":clicks,"unsubscribes":unsubscribes}
-            with db() as c:ev.aggregate(c,t["id"],action,week,{k:int(v) for k,v in vals.items()})
+            with db() as c:ev.aggregate(c,t["id"],action,week,{k:int(v) for k,v in vals.items()},currency)
         elif action.startswith("remove:"):
             kind=action[7:]
             if kind not in ev.KINDS:raise ValueError("Unknown record")
