@@ -84,6 +84,15 @@ def render(db, now):
             out.append("- "+str(item.get("path"))+" HTTP "+str(item.get("http","unavailable"))+" | passed="+str(item.get("ok")))
         for item in p.get("missions",[])[:4]:
             out.append("- "+str(item.get("title"))+" | "+str(item.get("execution")))
+            if item.get("day")==day:
+                model=item.get("model_output") or {}
+                if model:
+                    out.append("  Today's deliverable: "+str(model.get("summary",""))[:2000])
+                    out.append("  Next implementation steps: "+str(model.get("specialist_tasks",""))[:1200])
+                    out.append("  Evidence gaps: "+str(model.get("evidence_gaps",""))[:900])
+                else:
+                    out.extend("  - "+str(x)[:300] for x in item.get("actions",[]))
+
         out.append("JSK pilot results are internal drafts and public-site observations, not sales or clinical outcomes.")
         return out
     section("4. JSK HEALTHCARE ENTERPRISE PILOT",pilot)
