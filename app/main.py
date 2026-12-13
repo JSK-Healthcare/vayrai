@@ -251,7 +251,7 @@ async def security_headers(request: Request, call_next):
         # Signed webhooks stay available if new checkout is paused.
         allowed_posts={"/subscribe","/checkout/resume","/paypal/webhook","/portal/access",
                        "/portal/workforce/action","/internal/workforce/tick",
-                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage"}
+                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/onboarding","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage"}
         if omni2.enabled():
             allowed_posts.update({"/portal/nexus/knowledge","/portal/omni/action","/portal/growth","/portal/operations","/portal/studio/draft","/portal/studio/review","/portal/nexus/action","/portal/omni2/intake"})
             if os.getenv("OMNI2_CRM_INTAKE_ENABLED")=="true" and re.fullmatch(r"/lead/[A-Za-z0-9_-]{12,64}",request.url.path):allowed_posts.add(request.url.path)
