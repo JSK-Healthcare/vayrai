@@ -590,7 +590,7 @@ async def public_subscription_page(request: Request):
         and all(os.getenv(k, "false").lower() == "true" or (k=="PAYPAL_BILLING_RECONCILED" and first_live_payment_release()) for k in needed)
         and payment_ready()
     )
-    return page("subscription.html", request, paypal_live_button_ready=live_button_ready, referral_source=commercial_growth.referral_source(request.query_params.get("ref")), assessment_goal=customer_success.GOALS.get(customer_success.goal(request.query_params.get("goal"))))
+    return page("subscription.html", request, paypal_live_button_ready=live_button_ready, referral_source=commercial_growth.referral_source(request.query_params.get("ref")), assessment_goal=customer_success.GOALS.get(customer_success.goal(request.query_params.get("goal"))), assessment_goal_key=customer_success.goal(request.query_params.get("goal")))
 
 @app.get("/pilot/jsk/signup",response_class=HTMLResponse)
 async def jsk_complimentary_page(request:Request):
@@ -859,7 +859,7 @@ async def paypal_token():
         return r.json()["access_token"]
 
 @app.post("/subscribe")
-async def subscribe(request: Request, email: str = Form(...), business: str = Form(...), plan: str = Form("professional"), consent: str = Form(""), website_field: str = Form(""), country_code: str = Form("US"), recurring_consent: str = Form(""), business_authority: str = Form(""), terms_version: str = Form(""), billing_state: str = Form(""), export_confirmation: str = Form(""), referral_source: str = Form("")):
+async def subscribe(request: Request, email: str = Form(...), business: str = Form(...), plan: str = Form("professional"), consent: str = Form(""), website_field: str = Form(""), country_code: str = Form("US"), recurring_consent: str = Form(""), business_authority: str = Form(""), terms_version: str = Form(""), billing_state: str = Form(""), export_confirmation: str = Form(""), referral_source: str = Form(""), assessment_goal_key: str = Form("")):
     throttle(request, "subscribe", 6)
     if website_field or consent != "yes" or plan not in PLAN_PRICES:
         raise HTTPException(400, "Invalid signup")
@@ -901,6 +901,11 @@ async def subscribe(request: Request, email: str = Form(...), business: str = Fo
                 # New paid accounts require explicit operating consent; legacy accounts retain their settings.
                 for kind in ("enabled","reports"):
                     c.execute("INSERT INTO counters(key,count) VALUES(?,0) ON CONFLICT(key) DO NOTHING",("tenant:auto:"+tenant_id+":"+kind,))
+                # Only a fixed assessment category follows the customer into their verified account.
+                goal=customer_success.goal(assessment_goal_key)
+                objective={"customers":"growth","sales":"growth","content":"campaign","operations":"operations","profit":"profit","retention":"growth"}.get(goal)
+                if objective:
+                    c.execute("INSERT INTO counters(key,count) VALUES(?,?) ON CONFLICT(key) DO NOTHING",("tenant:auto:"+tenant_id+":objective",tuple(workforce.OBJECTIVES).index(objective)))
                 c.execute("COMMIT")
             except Exception:
                 c.execute("ROLLBACK")
