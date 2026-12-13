@@ -3,7 +3,7 @@
 Public missions use synthetic examples; optional model calls receive only fixed
 nonconfidential choices. No external publishing, spending, browsing, or outreach.
 """
-import csv, io, json, os, secrets, uuid, re
+import csv, io, json, os, secrets, uuid, re, hashlib
 from datetime import datetime, timezone, timedelta
 from html import escape
 from . import autonomy, model_router, nexus_intelligence, growth_scorecard
@@ -161,7 +161,10 @@ def _decode(row):
         if d["scope"]!=row["scope"] or d["id"]!=row["id"] or d["version"]!=row["version"] or d["mission"]["state"]!=row["state"]:raise ValueError()
         return {"id":row["id"],"version":row["version"],"mission":d["mission"],"updated_at":row["updated_at"]}
     except (InvalidToken,KeyError,ValueError,TypeError):raise ValueError("Mission integrity check failed") from None
-def create(c,scope,industry,objective,channel,use_models=False,weekly_key=None,include_context=False):
+def activation_id(scope):return hashlib.sha256(("plugplay-v1:"+scope).encode()).hexdigest()[:32]
+
+def create(c,scope,industry,objective,channel,use_models=False,weekly_key=None,include_context=False,initial_activation=False):
+    if initial_activation and (not scope.startswith("tenant:") or weekly_key is not None):raise ValueError("Invalid activation scope")
     if weekly_key is not None and scope!="brand" and (not scope.startswith("tenant:") or not growth_scorecard.ready()):raise ValueError("Recurring schedule unavailable")
     if not ready() or not eligible(c,scope):raise ValueError("Workforce is not enabled for this account")
     p=mission(industry,objective,channel,scope=="brand",use_models)
@@ -182,11 +185,17 @@ def create(c,scope,industry,objective,channel,use_models=False,weekly_key=None,i
                 p["tasks"].append({"id":key,"agent":agent,"depends":depends,"state":"pending","artifact":None,"model":None})
                 review["depends"].append(key)
             p["tasks"].append(review)
-    ident=uuid.uuid4().hex;now=stamp();event(p,"queued")
+    ident=activation_id(scope) if initial_activation else uuid.uuid4().hex
+    now=stamp();event(p,"queued")
     blob=_encode(p,scope,ident,1)
     c.execute("BEGIN IMMEDIATE")
     try:
         if not eligible(c,scope):raise ValueError("Account inactive")
+        if initial_activation:
+            from . import tenant_autopilot
+            if not tenant_autopilot.gate(c,scope[7:]):raise ValueError("Activation paused")
+            if c.execute("SELECT 1 FROM workforce_missions WHERE id=? AND scope=?",(ident,scope)).fetchone():
+                c.execute("COMMIT");return ident
         if weekly_key is not None:
             if scope=="brand":
                 prior=c.execute("SELECT mission_id FROM workforce_brand_runs WHERE week=?",(weekly_key,)).fetchone()
