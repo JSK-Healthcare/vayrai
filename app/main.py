@@ -589,15 +589,19 @@ async def public_subscription_page(request: Request):
 @app.get("/pilot/jsk/signup",response_class=HTMLResponse)
 async def jsk_complimentary_page(request:Request):
     if not pilot_access.enabled():raise HTTPException(404,"Pilot unavailable")
-    response=page("jsk_signup.html",request)
+    token=secrets.token_urlsafe(32)
+    response=page("jsk_signup.html",request,signup_csrf=token)
+    response.set_cookie(pilot_access.CSRF_COOKIE,token,max_age=1200,secure=True,httponly=True,samesite="strict",path="/")
     response.headers["Cache-Control"]="no-store"
     response.headers["X-Robots-Tag"]="noindex, nofollow"
     return response
 
 @app.post("/pilot/jsk/signup",response_class=HTMLResponse)
-async def jsk_complimentary_signup(request:Request,email:str=Form(...),consent:str=Form(""),authority:str=Form("")):
+async def jsk_complimentary_signup(request:Request,email:str=Form(...),consent:str=Form(""),authority:str=Form(""),signup_csrf:str=Form("")):
     if not pilot_access.enabled():raise HTTPException(404,"Pilot unavailable")
-    if request.headers.get("origin") not in {"https://www.vayrai.com","https://vayrai.com"}:raise HTTPException(403,"Same-site request required")
+    if not pilot_access.signup_request_valid(request.headers.get("origin"),request.headers.get("sec-fetch-site"),request.cookies.get(pilot_access.CSRF_COOKIE),signup_csrf):
+        print("VAYRAI_JSK_CLIENT form_security_rejected",flush=True)
+        return page("message.html",request,title="Please reopen registration",message="Your registration form expired or browser cookies were unavailable. Open the registration page again in Chrome, allow site cookies and submit the fresh form." )
     throttle(request,"jsk-complimentary-signup",5)
     email=valid_email(email)
     if consent!="yes" or authority!="yes":raise HTTPException(422,"Terms and business authority required")
