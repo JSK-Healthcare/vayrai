@@ -225,9 +225,10 @@ async def visibility_lifespan(app_instance):
             tasks.append(asyncio.create_task(omni3_integrations.loop(db,PP_MODE,SITE,paypal_plan_contract_valid)))
             if omni4.enabled():tasks.append(asyncio.create_task(omni4.loop(db)))
             if jsk_pilot.enabled():tasks.append(asyncio.create_task(jsk_pilot.loop(db)))
-            from . import daily_owner_report, tenant_autopilot
+            from . import daily_owner_report, tenant_autopilot, tenant_social
             if daily_owner_report.enabled():tasks.append(asyncio.create_task(daily_owner_report.loop(db,send_mail,smtp_configured)))
             if tenant_autopilot.enabled():tasks.append(asyncio.create_task(tenant_autopilot.loop(db,send_mail,smtp_configured,SITE)))
+            if tenant_social.enabled():tasks.append(asyncio.create_task(tenant_social.loop(db)))
             if pilot_access.enabled():print("VAYRAI_JSK_CLIENT_READY "+json.dumps(pilot_access.self_check()),flush=True)
             if os.getenv("JSK_ACCEPTANCE_TEST_20261212")=="true":
                 from . import jsk_acceptance
@@ -248,7 +249,7 @@ async def security_headers(request: Request, call_next):
         # Signed webhooks stay available if new checkout is paused.
         allowed_posts={"/subscribe","/checkout/resume","/paypal/webhook","/portal/access",
                        "/portal/workforce/action","/internal/workforce/tick",
-                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot"}
+                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/social/start","/portal/social/select","/portal/social/manage"}
         if omni2.enabled():
             allowed_posts.update({"/portal/nexus/knowledge","/portal/omni/action","/portal/growth","/portal/operations","/portal/studio/draft","/portal/studio/review","/portal/nexus/action","/portal/omni2/intake"})
             if os.getenv("OMNI2_CRM_INTAKE_ENABLED")=="true" and re.fullmatch(r"/lead/[A-Za-z0-9_-]{12,64}",request.url.path):allowed_posts.add(request.url.path)
@@ -1171,6 +1172,83 @@ async def tenant_campaign(request:Request,public_id:str):
     response=page("tenant_campaign.html",request,business=t["business"],public_id=public_id,posts=posts)
     response.headers["Cache-Control"]="no-store"
     return response
+
+def social_origin(request):
+    if request.headers.get("origin")!="https://www.vayrai.com":raise HTTPException(403,"Open the secure www.vayrai.com customer portal to continue.")
+
+@app.get("/portal/social",response_class=HTMLResponse)
+async def subscriber_social(request:Request,token:str=""):
+    from . import tenant_social
+    t=nexus_tenant(token)
+    if request.url.hostname!="www.vayrai.com":
+        return RedirectResponse(tenant_social.ORIGIN+"/portal/social?token="+quote(token),status_code=303)
+    with db() as c:
+        if not tenant_autopilot_eligible(c,t["id"]):raise HTTPException(404,"Social workspace unavailable")
+    data=tenant_social.listing(t["id"])
+    return page("tenant_social.html",request,token=token,configured=tenant_social.configured(),data=data)
+
+def tenant_autopilot_eligible(c,tid):
+    from . import tenant_autopilot
+    return tenant_autopilot.eligible(c,tid)
+
+@app.post("/portal/social/start")
+async def subscriber_social_start(request:Request,token:str=Form(...)):
+    from . import tenant_social
+    social_origin(request);throttle(request,"social-start",5)
+    t=nexus_tenant(token)
+    with db() as c:
+        if not tenant_autopilot_eligible(c,t["id"]):raise HTTPException(403,"Social workspace unavailable")
+    try:url,browser=tenant_social.start(t["id"])
+    except ValueError:raise HTTPException(503,"Social provider is not configured")
+    response=page("tenant_social_continue.html",request,authorise_url=url)
+    response.set_cookie(tenant_social.COOKIE,browser,max_age=900,secure=True,httponly=True,samesite="lax",path="/")
+    return response
+
+@app.get("/portal/social/callback",response_class=HTMLResponse)
+async def subscriber_social_callback(request:Request,state:str="",code:str="",error:str=""):
+    from . import tenant_social
+    throttle(request,"social-callback",10)
+    browser=request.cookies.get(tenant_social.COOKIE,"")
+    if not tenant_social.configured() or error:raise HTTPException(400,"Authorisation cancelled or unavailable. Reopen your customer portal.")
+    try:
+        tid=tenant_social.take_callback(state,browser)
+        with db() as c:
+            if not tenant_autopilot_eligible(c,tid):raise ValueError("Account inactive")
+        choices=await tenant_social.exchange(code)
+        tenant_social.save_choices(tid,state,browser,choices)
+        return page("tenant_social_select.html",request,state=state,pages=[{"id":x["id"],"name":x["name"]} for x in choices])
+    except Exception as exc:
+        print("VAYRAI_SOCIAL callback_failed="+type(exc).__name__,flush=True)
+        raise HTTPException(400,"Unable to authorise a business Page. Reopen your customer portal and try again.") from None
+
+@app.post("/portal/social/select",response_class=HTMLResponse)
+async def subscriber_social_select(request:Request,state:str=Form(...),selected_page:str=Form(...),auto:str=Form("")):
+    from . import tenant_social
+    social_origin(request);throttle(request,"social-select",10)
+    browser=request.cookies.get(tenant_social.COOKIE,"")
+    try:
+        if not tenant_social.configured():raise ValueError("Provider unavailable")
+        tid=tenant_social.selection_tenant(state,browser)
+        with db() as c:
+            if not tenant_autopilot_eligible(c,tid):raise ValueError("Account inactive")
+        tenant_social.choose(tid,state,browser,selected_page,auto=="yes")
+    except Exception:raise HTTPException(400,"Unable to connect the selected Page. Reopen your customer portal.") from None
+    response=page("message.html",request,title="Business Page connected",message="Your selected Page is now connected to this workspace. Automatic posting is enabled only if you selected it. Return to your private customer portal to manage the connection or request a new access link.")
+    response.delete_cookie(tenant_social.COOKIE,path="/",secure=True,httponly=True,samesite="lax")
+    return response
+
+@app.post("/portal/social/manage")
+async def subscriber_social_manage(request:Request,token:str=Form(...),selected_page:str=Form(...),action:str=Form(...)):
+    from . import tenant_social
+    social_origin(request);throttle(request,"social-manage",15)
+    t=nexus_tenant(token)
+    if not tenant_social.valid_id(selected_page):raise HTTPException(422,"Invalid Page")
+    try:
+        if action=="disconnect":tenant_social.disconnect(t["id"],selected_page)
+        elif action in ("pause","resume"):tenant_social.set_auto(t["id"],selected_page,action=="resume")
+        else:raise ValueError("Invalid action")
+    except ValueError:raise HTTPException(422,"Connection action unavailable") from None
+    return RedirectResponse("/portal/social?token="+quote(token),status_code=303)
 
 @app.get("/content-studio", response_class=HTMLResponse)
 async def content_studio_showcase(request: Request):
