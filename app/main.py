@@ -231,7 +231,10 @@ async def visibility_lifespan(app_instance):
             if tenant_social.enabled():
                 tasks.append(asyncio.create_task(tenant_social.loop(db)))
                 tasks.append(asyncio.create_task(tenant_social_extra.run(db)))
-            if pilot_access.enabled():print("VAYRAI_JSK_CLIENT_READY "+json.dumps(pilot_access.self_check()),flush=True)
+            if pilot_access.enabled():
+                print("VAYRAI_JSK_CLIENT_READY "+json.dumps(pilot_access.self_check()),flush=True)
+                from . import enterprise_acceptance
+                tasks.append(asyncio.create_task(enterprise_acceptance.run(db)))
             if os.getenv("JSK_ACCEPTANCE_TEST_20261212")=="true":
                 from . import jsk_acceptance
                 tasks.append(asyncio.create_task(jsk_acceptance.run(db)))
