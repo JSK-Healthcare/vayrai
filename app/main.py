@@ -235,6 +235,8 @@ async def visibility_lifespan(app_instance):
                 print("VAYRAI_JSK_CLIENT_READY "+json.dumps(pilot_access.self_check()),flush=True)
                 from . import enterprise_acceptance
                 tasks.append(asyncio.create_task(enterprise_acceptance.run(db)))
+                from . import customer_welcome
+                tasks.append(asyncio.create_task(customer_welcome.send_once(db,issue_portal_link,smtp_configured)))
             if os.getenv("JSK_ACCEPTANCE_TEST_20261212")=="true":
                 from . import jsk_acceptance
                 tasks.append(asyncio.create_task(jsk_acceptance.run(db)))
@@ -470,13 +472,10 @@ def smtp_configured():
 def send_mail(dest, subject, content):
     if not smtp_configured():
         return False
-    msg = EmailMessage()
-    msg["From"] = os.getenv("SMTP_FROM")
-    msg["To"] = dest
-    msg["Subject"] = subject
-    msg.set_content(content)
+    from . import branded_mail
     port = int(os.getenv("SMTP_PORT", "587"))
     try:
+        msg=branded_mail.build(os.getenv("SMTP_FROM"),dest,subject,content)
         with smtplib.SMTP(os.getenv("SMTP_HOST"), port, timeout=15) as server:
             if os.getenv("SMTP_USE_TLS", "true").lower() == "true":
                 server.starttls()
@@ -500,9 +499,10 @@ def issue_portal_link(tenant_id):
             return False
         c.execute("UPDATE tenants SET portal_token_hash=?,portal_token_expires_at=? WHERE id=?", (digest_token(token), (now()+timedelta(hours=24)).isoformat(), tenant_id))
         email = t["email"]
-    if pilot_access.is_pilot(t):
-        sent=send_mail(email,"Your JSK Healthcare VAYRAI pilot access",f"Open your private customer workspace:\n{SITE}/portal?token={quote(token)}\n\nComplimentary 30-day enterprise pilot. USD 0. No PayPal subscription, automatic renewal or charge. Keep this link confidential. Request another link at {SITE}/pilot/jsk/signup.")
-    else:sent = send_mail(email, "Your VAYRAI onboarding link", f"Open your private setup page:\n{SITE}/portal?token={quote(token)}\n\nDo not forward this link. You can request another link if needed.\n\nProfessional: USD 300 monthly until cancelled, no trial or setup fee. Manage or cancel future renewals at https://www.paypal.com/myaccount/autopay/ or contact support@vayrai.com. Terms: {SITE}/terms. Privacy: {SITE}/privacy. Data processing: {SITE}/data-processing.")
+    subject="Welcome to VAYRAI Professional — your workspace is ready"
+    link=SITE+"/portal?token="+quote(token)
+    billing=("Your Professional access is provided at USD 0 under your current access arrangement. No PayPal mandate, charge or automatic renewal has been created." if pilot_access.is_pilot(t) else "Professional: USD 300 monthly until cancelled, no trial or setup fee. Manage or cancel future renewals at https://www.paypal.com/myaccount/autopay/.")
+    sent=send_mail(email,subject,"Welcome to VAYRAI, "+t["business"]+"!\n\nYour Professional customer workspace is available. Open your secure access link and start intelligent onboarding:\n"+link+"\n\n1. Confirm your business priorities.\n2. Connect supported business accounts.\n3. Activate your private AI workforce.\n4. Review your deliverables and growth evidence.\n\n"+billing+"\n\nThis private link expires in 24 hours. Do not forward it. Request a fresh link at "+SITE+"/portal/access.\n\nTerms: "+SITE+"/terms\nPrivacy: "+SITE+"/privacy\nData processing: "+SITE+"/data-processing.")
     if not sent:
         # Clear only the undelivered token, never a newer concurrently issued token.
         with db() as c:
@@ -595,36 +595,11 @@ async def public_subscription_page(request: Request):
     )
     return page("subscription.html", request, paypal_live_button_ready=live_button_ready, referral_source=commercial_growth.referral_source(request.query_params.get("ref")), assessment_goal=customer_success.GOALS.get(customer_success.goal(request.query_params.get("goal"))), assessment_goal_key=customer_success.goal(request.query_params.get("goal")))
 
-@app.get("/pilot/jsk/signup",response_class=HTMLResponse)
-async def jsk_complimentary_page(request:Request):
-    if not pilot_access.enabled():raise HTTPException(404,"Pilot unavailable")
-    token=secrets.token_urlsafe(32)
-    response=page("jsk_signup.html",request,signup_csrf=token)
-    response.set_cookie(pilot_access.CSRF_COOKIE,token,max_age=1200,secure=True,httponly=True,samesite="strict",path="/")
-    response.headers["Cache-Control"]="no-store"
-    response.headers["X-Robots-Tag"]="noindex, nofollow"
-    return response
-
-@app.post("/pilot/jsk/signup",response_class=HTMLResponse)
-async def jsk_complimentary_signup(request:Request,email:str=Form(...),consent:str=Form(""),authority:str=Form(""),signup_csrf:str=Form("")):
-    if not pilot_access.enabled():raise HTTPException(404,"Pilot unavailable")
-    if not pilot_access.signup_request_valid(request.headers.get("origin"),request.headers.get("sec-fetch-site"),request.cookies.get(pilot_access.CSRF_COOKIE),signup_csrf):
-        print("VAYRAI_JSK_CLIENT form_security_rejected",flush=True)
-        return page("message.html",request,title="Please reopen registration",message="Your registration form expired or browser cookies were unavailable. Open the registration page again in Chrome, allow site cookies and submit the fresh form." )
-    throttle(request,"jsk-complimentary-signup",5)
-    email=valid_email(email)
-    if consent!="yes" or authority!="yes":raise HTTPException(422,"Terms and business authority required")
-    if pilot_access.matches(email) and smtp_configured():
-        with db() as c:
-            allowed=commercial_growth.reserve_once(c,"jsk:client:login:"+str(int(time.time())//600))
-        if allowed:
-            try:
-                with db() as c:ok=pilot_access.signup(c,email)
-                accepted=await asyncio.to_thread(issue_portal_link,pilot_access.ID) if ok else False
-                print("VAYRAI_JSK_CLIENT entitlement="+str(bool(ok)).lower()+" email_accepted="+str(bool(accepted)).lower()+" billing_writes=0",flush=True)
-            except (ValueError,sqlite3.Error,OSError) as exc:
-                print("VAYRAI_JSK_CLIENT error="+type(exc).__name__,flush=True)
-    return page("message.html",request,title="Check your inbox",message="If your email is the authorised JSK pilot address and the pilot is available, a private customer setup link will be sent. No payment or recurring subscription is created.")
+@app.get("/pilot/jsk/signup")
+@app.post("/pilot/jsk/signup")
+async def legacy_jsk_access(request:Request):
+    # Existing private client uses the same secure access page as all customers.
+    return RedirectResponse("/portal/access",status_code=303)
 
 @app.get("/plans", response_class=HTMLResponse)
 async def legacy_plans(request: Request):
@@ -1132,6 +1107,8 @@ async def portal_access_send(request: Request, email: str = Form(...)):
     if smtp_configured() and os.getenv('PORTAL_ACCESS_REQUESTS_ENABLED','false').lower()=='true':
         with db() as c:
             t=c.execute("SELECT * FROM tenants WHERE email=? AND status IN ('active','cancelled') ORDER BY created_at DESC LIMIT 1",(email,)).fetchone()
+            if (not t or not service_enabled(t)) and pilot_access.matches(email) and pilot_access.eligible(c,pilot_access.ID):
+                t=c.execute("SELECT * FROM tenants WHERE id=?",(pilot_access.ID,)).fetchone()
         if t and service_enabled(t):
             # Generic response prevents account enumeration. Rate limits apply.
             issue_portal_link(t['id'])
