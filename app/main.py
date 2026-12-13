@@ -898,6 +898,9 @@ async def subscribe(request: Request, email: str = Form(...), business: str = Fo
                     return page("message.html",request,title="Check your subscription",
                         message="If you already started checkout, use the secure resume option on the subscription page. Existing subscribers can request a private portal link. Contact support for assistance; do not approve a duplicate payment.")
                 c.execute("INSERT INTO tenants(id,email,business,plan,status,created_at,public_id,country_code,checkout_consent) VALUES(?,?,?,?,'pending',?,?,?,?)",(tenant_id,email,business,plan,iso(),secrets.token_urlsafe(12),country_code,agreement))
+                # New paid accounts require explicit operating consent; legacy accounts retain their settings.
+                for kind in ("enabled","reports"):
+                    c.execute("INSERT INTO counters(key,count) VALUES(?,0) ON CONFLICT(key) DO NOTHING",("tenant:auto:"+tenant_id+":"+kind,))
                 c.execute("COMMIT")
             except Exception:
                 c.execute("ROLLBACK")
@@ -1129,8 +1132,12 @@ async def portal_access_send(request: Request, email: str = Form(...)):
 @app.get("/portal", response_class=HTMLResponse)
 async def portal(request: Request, token: str = ""):
     t = portal_tenant(token)
-    with db() as c: first_step=customer_success.started(c,t["id"]) if customer_success.enabled() else False
-    return page("portal.html", request, tenant=t, token=token, active=service_enabled(t),complimentary=pilot_access.is_pilot(t),success_enabled=customer_success.enabled(),first_step=first_step)
+    from . import tenant_autopilot
+    with db() as c:
+        first_step=customer_success.started(c,t["id"]) if customer_success.enabled() else False
+        onboarding_available=service_enabled(t) and tenant_autopilot.eligible(c,t["id"])
+        onboarding_complete=tenant_autopilot.onboarding_preferences(c,t["id"])["onboarded"] if onboarding_available else False
+    return page("portal.html", request, tenant=t, token=token, active=service_enabled(t),complimentary=pilot_access.is_pilot(t),success_enabled=customer_success.enabled(),first_step=first_step,onboarding_available=onboarding_available,onboarding_complete=onboarding_complete)
 
 @app.post("/portal/first-step",response_class=HTMLResponse)
 async def portal_first_step(request:Request,token:str=Form(...)):
@@ -1140,6 +1147,55 @@ async def portal_first_step(request:Request,token:str=Form(...)):
         if not (pilot_access.eligible(c,t["id"]) or c.execute("SELECT 1 FROM payment_receipts WHERE tenant_id=?",(t["id"],)).fetchone()):raise HTTPException(403,"Verified payment or approved pilot required")
         customer_success.mark_started(c,t["id"])
     return RedirectResponse("/portal?token="+quote(token),status_code=303)
+
+@app.get("/portal/onboarding",response_class=HTMLResponse)
+async def tenant_onboarding(request:Request,token:str="",saved:str=""):
+    from . import tenant_autopilot, tenant_social, tenant_social_extra
+    t=nexus_tenant(token)
+    with db() as c:
+        if not tenant_autopilot.eligible(c,t["id"]):raise HTTPException(404,"Guided onboarding is not available for this account")
+        cfg={**tenant_autopilot.settings(c,t["id"]),**tenant_autopilot.onboarding_preferences(c,t["id"])}
+        ready=workforce.worker_ready(c)
+    providers=[]
+    connected=0
+    social_unavailable=False
+    try:
+        accounts=tenant_social.listing(t["id"])["accounts"]
+        extras=tenant_social_extra.listing(t["id"])["accounts"] if tenant_social.enabled() else []
+        for name,available,rows in (("Facebook",tenant_social.configured(),accounts),("LinkedIn",tenant_social_extra.li_ready(),[a for a in extras if a["provider"]=="linkedin"]),("Bluesky",tenant_social_extra.bsky_ready(),[a for a in extras if a["provider"]=="bluesky"])):
+            n=sum(a["status"]=="connected" for a in rows)
+            connected+=n
+            providers.append({"name":name,"ready":available,"status":(str(n)+" connected destination(s)" if n else "Ready to connect") if available else "Central integration unavailable"})
+    except Exception:
+        social_unavailable=True
+        providers=[{"name":name,"ready":False,"status":"Connection status unavailable"} for name in ("Facebook","LinkedIn","Bluesky")]
+    for name in ("Instagram","YouTube","TikTok","X"):
+        providers.append({"name":name,"ready":False,"status":"Not yet available"})
+    plans={"growth":"Prepare useful educational content and an enquiry workflow. Measure qualified enquiries and conversion outcomes.",
+           "campaign":"Plan a focused campaign, draft channel-appropriate creative and review results before repeating.",
+           "operations":"Identify one repeatable workflow, draft an operating checklist and measure time saved.",
+           "profit":"Record a contribution baseline, review costs and test one measurable commercial improvement."}
+    response=page("tenant_onboarding.html",request,token=token,tenant=t,cfg=cfg,ready=ready,providers=providers,connected=connected,social_unavailable=social_unavailable,saved=saved=="1",industries=workforce.INDUSTRIES,objectives=workforce.OBJECTIVES,channels=workforce.CHANNELS,plan=plans[cfg["objective"]])
+    response.headers["Cache-Control"]="private, no-store"
+    response.headers["X-Robots-Tag"]="noindex, nofollow"
+    return response
+
+@app.post("/portal/onboarding")
+async def tenant_onboarding_save(request:Request,token:str=Form(...),industry:str=Form(...),objective:str=Form(...),channel:str=Form(...),run:str=Form(""),reports:str=Form(""),models:str=Form("")):
+    from . import tenant_autopilot
+    t=nexus_tenant(token)
+    if request.headers.get("origin") not in (None,"https://vayrai.com","https://www.vayrai.com"):raise HTTPException(403,"Invalid origin")
+    throttle(request,"tenant-onboarding",12)
+    if any(v not in ("","yes") for v in (run,reports,models)):raise HTTPException(422,"Invalid permission")
+    try:
+        with db() as c:
+            if not tenant_autopilot.eligible(c,t["id"]):raise ValueError("Onboarding unavailable")
+            old=tenant_autopilot.settings(c,t["id"])
+            intake=omni2.intake_enabled(c,t["id"])
+            tenant_autopilot.configure(c,t["id"],run=="yes",reports=="yes",bool(old["publish"] and intake),bool(old["ack"] and intake),models=="yes",industry,objective,channel)
+            if customer_success.enabled():customer_success.mark_started(c,t["id"])
+    except ValueError as exc:raise HTTPException(422,str(exc))
+    return RedirectResponse("/portal/onboarding?token="+quote(token)+"&saved=1",status_code=303)
 
 @app.get("/portal/autopilot",response_class=HTMLResponse)
 async def tenant_autopilot_page(request:Request,token:str=""):
