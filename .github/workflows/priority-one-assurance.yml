@@ -1,0 +1,41 @@
+name: Priority one commercial assurance
+on:
+  push:
+    branches: [vayrai-publishing-worker]
+    paths: ['.github/workflows/priority-one-assurance.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lifecycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements.txt
+      - name: Billing lifecycle and release gates
+        run: python -m pytest -q tests/test_commercial_lifecycle_priority1.py tests/test_professional_billing.py tests/test_commercial_checkout_gates.py tests/test_paypal_sandbox.py tests/test_professional_membership_upgrade.py tests/test_postgres_stage.py
+        env:
+          BILLING_CHECKOUT_ENABLED: 'false'
+          PAYPAL_MODE: sandbox
+          AUTONOMY_ENABLED: 'false'
+          CONTENT_AUTOPUBLISH_ENABLED: 'false'
+  supply-chain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements.txt pip-audit
+      - name: Independent vulnerability database dependency check
+        run: python -m pip_audit --strict --format json --output dependency-audit.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-audit
+          path: dependency-audit.json
