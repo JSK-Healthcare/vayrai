@@ -108,6 +108,16 @@ async def report(db,t,send_mail,site,day):
         public_id=row["public_id"]
     body=("Your autonomous VAYRAI workspace report — "+day+" UTC\n\nStudio records created: "+str(s["drafts"])+"\nHosted campaign posts created: "+str(s["published"])+"\nRecorded enquiries today: "+str(s["enquiries"])+" (prior day: "+str(prev)+")\nActive or review-ready workforce missions: "+str(s["missions"])+"\n\nNext: prepare the next campaign, triage recorded enquiries and review measurable results. Enquiries are not sales. Social posts and external marketing emails require separately connected and authorised channels.\nClient login: "+site+"/portal/access\n")
     if public:body+="Your public campaign page: "+site+"/campaign/"+str(public_id)+"\n"
+    try:
+        from . import tenant_social
+        if tenant_social.enabled():
+            social=tenant_social.totals(t,day)
+            body+="\nSOCIAL DISTRIBUTION\nProvider-confirmed posts today: "+str(social["published"])+"\nUncertain or pending review: "+str(social["review"])+"\nPosts with measured engagement (latest available, up to 30): "+str(social["observed_posts"])+"\n"
+            for k in ("reactions","comments","shares"):
+                body+=k.title()+": "+str(social[k])+"\n"
+            body+="These are partial observed engagement counts, not reach, sales or attributed conversions. Unavailable metrics are not zero.\n"
+    except Exception:
+        body+="\nSocial reporting currently unavailable. No results inferred.\n"
     accepted=await asyncio.to_thread(send_mail,dest,"Your VAYRAI daily business report — "+day,body)
     with db() as c: set_value(c,t,"report-result:"+day,1 if accepted else -1)
     return bool(accepted)
