@@ -258,7 +258,7 @@ async def security_headers(request: Request, call_next):
         # Signed webhooks stay available if new checkout is paused.
         allowed_posts={"/subscribe","/checkout/resume","/paypal/webhook","/portal/access",
                        "/portal/workforce/action","/internal/workforce/tick",
-                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/onboarding","/portal/onboarding/activate","/portal/evidence","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage","/portal/social/instagram/verify"}
+                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/onboarding","/portal/onboarding/activate","/portal/evidence","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage","/portal/social/instagram/verify","/portal/social/youtube/start","/portal/social/youtube/remove"}
         if omni2.enabled():
             allowed_posts.update({"/portal/nexus/knowledge","/portal/omni/action","/portal/growth","/portal/operations","/portal/studio/draft","/portal/studio/review","/portal/nexus/action","/portal/omni2/intake"})
             if os.getenv("OMNI2_CRM_INTAKE_ENABLED")=="true" and re.fullmatch(r"/lead/[A-Za-z0-9_-]{12,64}",request.url.path):allowed_posts.add(request.url.path)
@@ -1154,7 +1154,8 @@ async def tenant_onboarding(request:Request,token:str="",saved:str=""):
     try:
         data=tenant_social.listing(t["id"])
         more=tenant_social_extra.listing(t["id"]) if tenant_social.enabled() else {"accounts":[],"jobs":[]}
-        providers=social_connections.catalog(data,more,social_connections.instagram_records(t["id"]))
+        from . import youtube_identity
+        providers=social_connections.catalog(data,more,social_connections.instagram_records(t["id"]),youtube_identity.listing(t["id"]))
         connected=sum(p["connected"] for p in providers)
     except Exception:
         social_unavailable=True
@@ -1300,11 +1301,56 @@ async def subscriber_social(request:Request,token:str=""):
     more=extra.listing(t["id"]) if tenant_social.enabled() else {"accounts":[],"jobs":[]}
     from . import social_connections
     instagram=social_connections.instagram_records(t["id"])
-    response=page("tenant_social.html",request,token=token,configured=tenant_social.configured(),data=data,extra=more,bsky_ready=extra.bsky_ready(),li_ready=extra.li_ready(),providers=social_connections.catalog(data,more,instagram),instagram=instagram,instagram_status=request.query_params.get("instagram_status",""))
+    from . import youtube_identity
+    youtube=youtube_identity.listing(t["id"])
+    response=page("tenant_social.html",request,token=token,configured=tenant_social.configured(),data=data,extra=more,bsky_ready=extra.bsky_ready(),li_ready=extra.li_ready(),providers=social_connections.catalog(data,more,instagram,youtube),instagram=instagram,youtube=youtube,youtube_ready=youtube_identity.ready(),instagram_status=request.query_params.get("instagram_status",""))
     response.headers["Cache-Control"]="private, no-store"
     response.headers["X-Robots-Tag"]="noindex, nofollow"
     response.headers["Referrer-Policy"]="no-referrer"
     return response
+
+@app.post("/portal/social/youtube/start")
+async def subscriber_youtube_start(request:Request,token:str=Form(...)):
+    from . import youtube_identity as yt
+    social_origin(request);throttle(request,"youtube-start",5)
+    t=nexus_tenant(token)
+    with db() as c:
+        if not tenant_autopilot_eligible(c,t["id"]):raise HTTPException(403,"Social workspace unavailable")
+    try:url,browser=yt.start(t["id"])
+    except ValueError:raise HTTPException(503,"Google OAuth configuration or approval unavailable") from None
+    response=page("tenant_social_continue.html",request,authorise_url=url)
+    response.set_cookie(yt.COOKIE,browser,max_age=900,secure=True,httponly=True,samesite="lax",path="/")
+    return response
+
+@app.get("/portal/social/youtube/callback",response_class=HTMLResponse)
+async def subscriber_youtube_callback(request:Request,state:str="",code:str="",error:str=""):
+    from . import youtube_identity as yt
+    throttle(request,"youtube-callback",10)
+    try:
+        t,verifier=yt.take(state,request.cookies.get(yt.COOKIE,""))
+        if error:raise ValueError("Authorisation declined")
+        with db() as c:
+            if not tenant_autopilot_eligible(c,t):raise ValueError("Account inactive")
+        channels=await yt.exchange(code,verifier)
+        with db() as c:
+            if not tenant_autopilot_eligible(c,t):raise ValueError("Account inactive")
+        yt.save(t,channels)
+        message="YouTube channel identity verified for 24 hours. Return to your private customer workspace to see the result. No video was uploaded and no access token was retained."
+    except Exception as exc:
+        print("VAYRAI_YOUTUBE identity_check="+type(exc).__name__,flush=True)
+        message="YouTube identity could not be verified. Reopen your workspace and check permissions or try again."
+    response=page("message.html",request,title="YouTube authorisation result",message=message)
+    response.delete_cookie(yt.COOKIE,path="/",secure=True,httponly=True,samesite="lax")
+    return response
+
+@app.post("/portal/social/youtube/remove")
+async def subscriber_youtube_remove(request:Request,token:str=Form(...)):
+    from . import youtube_identity as yt
+    social_origin(request);throttle(request,"youtube-remove",10)
+    t=nexus_tenant(token)
+    try:yt.remove(t["id"])
+    except ValueError:raise HTTPException(422,"Identity storage unavailable") from None
+    return RedirectResponse("/portal/social?token="+quote(token),status_code=303)
 
 @app.post("/portal/social/instagram/verify")
 async def subscriber_instagram_verify(request:Request,token:str=Form(...),selected_page:str=Form(...)):
