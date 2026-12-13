@@ -56,3 +56,32 @@ def test_basic_checks():
     p={"caption":"a"*501,"media_brief":"a","platform":"threads","state":"draft"}
     assert se.review(p)["checks"] and not se.review(p)["approved"]
     assert se.cell("  =cmd")=="'  =cmd"
+
+def test_specialist_failover_is_bounded(monkeypatch):
+    from types import SimpleNamespace
+    from app import omni3_models as om
+    @contextmanager
+    def db():yield None
+    models=[SimpleNamespace(provider=n,label=n) for n in ("one","two","three")]
+    monkeypatch.setattr(om,"eligible_models",lambda:models)
+    monkeypatch.setattr(om,"gate",lambda c:True)
+    monkeypatch.setattr(om.omni3,"previous",lambda c:{"evidence":{}})
+    monkeypatch.setattr(om.execution,"risk",lambda r:"low")
+    monkeypatch.setattr(om.model_router,"facts_for",lambda *a:{})
+    monkeypatch.setattr(om.model_router,"reserve",lambda *a,**kw:True)
+    monkeypatch.setattr(om.model_router,"outcome",lambda *a:None)
+    called=[]
+    async def request(m,*a):
+        called.append(m.provider)
+        if len(called)==1:raise ValueError("fixture provider unavailable")
+        return "validated fixture"
+    monkeypatch.setattr(om.model_router,"request",request)
+    role={"id":"a","name":"Test","department":"Test","action":"Draft","signal":"x"}
+    result,reason=asyncio.run(om.infer(db,role,{"attempts":1}))
+    assert result and reason=="validated" and len(called)==2 and len(set(called))==2
+    called.clear()
+    async def failure(m,*a):
+        called.append(m.provider);raise ValueError("fixture unavailable")
+    monkeypatch.setattr(om.model_router,"request",failure)
+    result,reason=asyncio.run(om.infer(db,role,{"attempts":1}))
+    assert result is None and len(called)==2
