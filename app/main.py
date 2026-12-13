@@ -1318,7 +1318,7 @@ async def subscriber_youtube_start(request:Request,token:str=Form(...)):
         if not tenant_autopilot_eligible(c,t["id"]):raise HTTPException(403,"Social workspace unavailable")
     try:url,browser=yt.start(t["id"])
     except ValueError:raise HTTPException(503,"Google OAuth configuration or approval unavailable") from None
-    response=page("tenant_social_continue.html",request,authorise_url=url)
+    response=page("tenant_youtube_continue.html",request,authorise_url=url)
     response.set_cookie(yt.COOKIE,browser,max_age=900,secure=True,httponly=True,samesite="lax",path="/")
     return response
 
