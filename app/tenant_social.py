@@ -247,6 +247,8 @@ async def loop(db):
     print("VAYRAI_TENANT_SOCIAL ready meta_configured="+str(configured()).lower(),flush=True)
     while enabled():
         try:
+            from . import youtube_identity
+            youtube_identity.cleanup()
             if configured():
                 clock=now();day=clock.date().isoformat()
                 with store() as c:
