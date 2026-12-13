@@ -1,7 +1,12 @@
 """Single owner-authorised complimentary customer account, separate from paid billing."""
 import os,json,hmac,hashlib,secrets
 from datetime import datetime,timezone,timedelta
-from . import owner_console
+import re
+
+def client_email():
+    return os.getenv('JSK_COMPLIMENTARY_CLIENT_EMAIL','').strip().lower()
+def mailbox_configured():
+    return bool(re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+',client_email())) and len(client_email())<=180
 ID="1a91f0ca6bb843a785613834efa71c05"
 STATUS="complimentary"
 PURPOSE="jsk-enterprise-pilot-v1"
@@ -9,9 +14,9 @@ def now():return datetime.now(timezone.utc)
 def enabled():
     return (os.getenv("JSK_COMPLIMENTARY_CLIENT_ENABLED")=="true" and os.getenv("JSK_ENTERPRISE_PILOT_ENABLED")=="true"
             and os.getenv("APP_ENV")=="production" and os.getenv("VAYRAI_DATABASE_BACKEND")=="postgres_commercial"
-            and owner_console.enabled() and os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false")!="true")
+            and mailbox_configured() and os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false")!="true")
 def matches(email):
-    return enabled() and isinstance(email,str) and hmac.compare_digest(email.strip().lower().encode(),owner_console.owner_email().encode())
+    return enabled() and isinstance(email,str) and hmac.compare_digest(email.strip().lower().encode(),client_email().encode())
 def is_pilot(t):
     try:return t["id"]==ID and t["status"]==STATUS
     except (KeyError,IndexError,TypeError):return False
@@ -25,7 +30,7 @@ def entitled(t):
                 and a["recurring_consent"] is False and now()<datetime.fromisoformat(a["access_expires_at"]))
     except (KeyError,IndexError,ValueError,TypeError):return False
 def signup(c,email):
-    # The email is taken from the existing operator configuration, not from a
+    # The email is taken from the dedicated authorised client mailbox configuration, not from a
     # caller-supplied address. Only a signed-in mailbox holder receives access.
     if not matches(email):return False
     from . import workforce,nexus_intelligence,jsk_pilot
@@ -41,7 +46,7 @@ def signup(c,email):
            "terms":True,"privacy_notice_acknowledged":True,"data_processing_terms":True,"business_authority":True,"charge_usd":"0.00",
            "automatic_renewal":False,"recurring_consent":False}
         c.execute("INSERT INTO tenants(id,email,business,plan,status,created_at,public_id,country_code,checkout_consent) VALUES(?,?,?,?,?,?,?,?,?)",
-                  (ID,owner_console.owner_email(),"JSK Healthcare","professional",STATUS,created.isoformat(),secrets.token_urlsafe(12),"ZA",json.dumps(agreement)))
+                  (ID,client_email(),"JSK Healthcare","professional",STATUS,created.isoformat(),secrets.token_urlsafe(12),"ZA",json.dumps(agreement)))
         profile=jsk_pilot.PROFILE
         facts=[("brand","JSK Healthcare software",profile["website"]+" — "+profile["division"]),
                ("product","Public software offerings",", ".join(profile["products"])),
