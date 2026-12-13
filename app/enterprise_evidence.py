@@ -1,7 +1,7 @@
 """Private evidence hub: consented public diagnostics, full report import, aggregate metrics.
 No arbitrary target HTTP requests, credential collection, or promotional sends."""
 import hashlib,json,re,math
-from datetime import datetime,timezone
+from datetime import datetime,timezone,timedelta
 from . import nexus_intelligence,tenant_autopilot,omni2,business_ops,growth_scorecard,workforce
 
 KINDS={"assessment":"Full imported assessment","audit":"Observed public website diagnostic","commerce":"Commerce aggregate import","email":"Opt-in email aggregate import"}
@@ -32,13 +32,14 @@ def import_assessment(c,t,report):
     if not report.startswith("VAYRAI · Individualised business assessment") or not all(x in report for x in ("Executive diagnosis","Readiness:","90-day roadmap","Governance")):raise ValueError("Paste the complete VAYRAI assessment text export")
     if len(report)>22000 or any(ord(x)<32 and x not in "\n\r\t" for x in report):raise ValueError("Invalid assessment export")
     save(c,t,"assessment","Customer-supplied assessment; self-reported, not independently verified.\n"+report)
-def aggregate(c,t,k,week,values):
+def aggregate(c,t,k,week,values,currency=""):
     if k not in ("commerce","email"):raise ValueError("Unknown source")
     week=growth_scorecard.check_week(week)
     names=("orders","revenue_cents","refund_cents") if k=="commerce" else ("delivered","clicks","unsubscribes")
     if set(values)!=set(names) or any(type(v)!=int or not 0<=v<=100000000000 for v in values.values()):raise ValueError("Invalid aggregate figures")
     if k=="email" and (values["clicks"]>values["delivered"] or values["unsubscribes"]>values["delivered"]):raise ValueError("Use unique recipient counts from the same period")
-    save(c,t,k,json.dumps({"period":week,"source":"subscriber_reported","values":values},sort_keys=True))
+    if k=="commerce" and currency not in growth_scorecard.CURRENCIES:raise ValueError("Select currency")
+    save(c,t,k,json.dumps({"period":week,"source":"subscriber_reported","values":values,"currency":currency if k=="commerce" else None},sort_keys=True))
 def optimise(c,t):
     scope=workforce.scope_for(t)
     prefs=tenant_autopilot.onboarding_preferences(c,t)
@@ -49,7 +50,7 @@ def optimise(c,t):
     if business_ops.eligible(c,t):
         s=business_ops.snapshot(c,t)
         posts={p["id"]:p["platform"] for p in s["posts"]}
-        week=(growth_scorecard.week_start()-__import__("datetime").timedelta(days=7)).isoformat()
+        week=(growth_scorecard.week_start()-timedelta(days=7)).isoformat()
         groups={}
         for o in s["outcomes"]:
             if o["week"]!=week or o["post"] not in posts:continue
