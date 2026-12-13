@@ -54,6 +54,7 @@
 <div class="cards">{% for p in providers %}<article class="card"><h3>{{p.name}}</h3><p>{{p.status}}</p>{% if p.ready %}<a class="button alt" href="/portal/social?token={{token|urlencode}}">Connect or manage</a>{% endif %}</article>{% endfor %}</div>
 <p class="fine">You can skip social connection and use private content preparation and website planning. Connected does not mean a post has been delivered.</p>
 </div>
+<div class="card"><h2>5. Connect business evidence</h2><p>Run and save a public website diagnostic, import your full free assessment, add aggregate commerce and permission-based email metrics, and review evidence-driven growth recommendations.</p><a class="button" href="/portal/evidence?token={{token|urlencode}}">Open Enterprise Connect</a></div>
 <div class="card"><h2>Your first growth plan</h2>
 {% if cfg.onboarded %}<p><strong>{{objectives[cfg.objective]}}</strong> · {{industries[cfg.industry]}} · {{channels[cfg.channel]}}</p>
 <p>{{plan}}</p>{% else %}<p>Save your priorities to personalise your first growth plan.</p>{% endif %}
