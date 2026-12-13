@@ -1,0 +1,11 @@
+(()=>{"use strict";
+ const text=document.getElementById("assessment-import-text"), status=document.getElementById("assessment-import-status"), restore=document.getElementById("restore-assessment"), file=document.getElementById("assessment-import-file");
+ if(!text||!status||!restore||!file)return;
+ const key="vayrai-assessment-transfer-v1",max=22000,ttl=30*60*1000;
+ function validate(value){return typeof value==="string"&&value.length<=max&&value.startsWith("VAYRAI · Individualised business assessment")&&value.includes("Executive diagnosis")&&value.includes("90-day roadmap")&&value.includes("Governance");}
+ function fill(value){if(!validate(value))throw Error("Choose a complete VAYRAI assessment text report (maximum 22,000 characters).");if(text.value&&!window.confirm("Replace the current unsaved report text?"))return false;text.value=value;status.textContent="Report loaded for review. It has not been uploaded. Tick consent and import when ready.";return true;}
+ function stored(){let raw=sessionStorage.getItem(key);if(!raw)return null;let d;try{d=JSON.parse(raw);}catch(e){sessionStorage.removeItem(key);return null;}if(!Number.isFinite(d.created)||d.created>Date.now()||Date.now()-d.created>ttl||!validate(d.report)){sessionStorage.removeItem(key);return null;}return d.report;}
+ try{if(stored())status.textContent="A temporary assessment is available in this tab."; }catch(e){}
+ restore.addEventListener("click",()=>{try{const report=stored();if(!report)throw Error("No unexpired assessment in this tab. Use the downloaded text file instead.");if(fill(report))sessionStorage.removeItem(key);}catch(e){status.textContent=e.message;}});
+ file.addEventListener("change",async()=>{try{const selected=file.files[0];if(!selected)return;if(selected.size>88000||!selected.name.toLowerCase().endsWith(".txt"))throw Error("Choose a VAYRAI .txt report under 88 KB.");fill(await selected.text());}catch(e){status.textContent=e.message||"Unable to read the report.";}finally{file.value="";}});
+})();
