@@ -4,6 +4,7 @@ body{line-height:1.65}
 nav.site-nav{max-width:1440px;padding:22px var(--va-gutter);gap:clamp(18px,3vw,40px);align-items:center}
 .site-nav .brand,.brand-lockup{display:inline-flex;align-items:center;gap:10px;white-space:nowrap;text-decoration:none;flex-shrink:0;font-weight:850;line-height:1.05;letter-spacing:.055em}
 .brand-lockup img{display:block;width:46px;height:46px;flex:none}
+.brand-lockup .brand-copy{color:inherit}
 .brand-lockup .brand-name{font-size:1.5rem;color:inherit;display:block}
 .brand-lockup .brand-name span{color:#25b8a5}
 .brand-lockup .brand-tagline{display:block;color:#86aebf;font-size:.62rem;letter-spacing:.035em;font-weight:600;margin-top:5px}
