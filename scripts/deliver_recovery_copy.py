@@ -6,7 +6,7 @@ import os
 import re
 import smtplib
 import ssl
-from email.message import EmailMessage
+from app import branded_mail
 from pathlib import Path
 from datetime import datetime, timezone
 from scripts.postgres_pilot_snapshot import run as snapshot
@@ -33,11 +33,7 @@ def run():
     if len(ciphertext)>8*1024*1024 or not ciphertext.startswith(b"gAAAA"):
         raise RuntimeError("Unexpected archive")
     digest=hashlib.sha256(ciphertext).hexdigest()
-    msg=EmailMessage()
-    msg["From"]=os.environ["SMTP_FROM"].strip()
-    msg["To"]=owner
-    msg["Subject"]="VAYRAI encrypted recovery copy "+nonce
-    msg.set_content("Independent encrypted database row archive. Store offline and keep the separately held NEXUS_MEMORY_KEY secure. Do not reply with the key. The archived rows were restored and compared in an isolated PostgreSQL transaction. This is not a full schema dump or a copy of application secrets. SHA256: "+digest)
+    msg=branded_mail.build(os.environ["SMTP_FROM"].strip(),owner,"VAYRAI encrypted recovery copy "+nonce,"Independent encrypted database row archive. Store offline and keep the separately held NEXUS_MEMORY_KEY secure. Do not reply with the key. The archived rows were restored and compared in an isolated PostgreSQL transaction. This is not a full schema dump or a copy of application secrets. SHA256: "+digest)
     msg.add_attachment(ciphertext,maintype="application",subtype="octet-stream",filename="vayrai-"+nonce+".fernet")
     if os.getenv("SMTP_USE_TLS","true").lower()!="true":raise RuntimeError("TLS required")
     with smtplib.SMTP(os.environ["SMTP_HOST"],int(os.getenv("SMTP_PORT","587")),timeout=20) as server:
