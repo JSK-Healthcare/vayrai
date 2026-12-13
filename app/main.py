@@ -251,7 +251,7 @@ async def security_headers(request: Request, call_next):
         # Signed webhooks stay available if new checkout is paused.
         allowed_posts={"/subscribe","/checkout/resume","/paypal/webhook","/portal/access",
                        "/portal/workforce/action","/internal/workforce/tick",
-                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/onboarding","/portal/onboarding/activate","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage"}
+                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/onboarding","/portal/onboarding/activate","/portal/evidence","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage"}
         if omni2.enabled():
             allowed_posts.update({"/portal/nexus/knowledge","/portal/omni/action","/portal/growth","/portal/operations","/portal/studio/draft","/portal/studio/review","/portal/nexus/action","/portal/omni2/intake"})
             if os.getenv("OMNI2_CRM_INTAKE_ENABLED")=="true" and re.fullmatch(r"/lead/[A-Za-z0-9_-]{12,64}",request.url.path):allowed_posts.add(request.url.path)
@@ -1220,6 +1220,50 @@ async def tenant_activate(request:Request,token:str=Form(...),confirm:str=Form("
         with db() as c:plugplay.activate(c,t["id"])
     except ValueError as exc:raise HTTPException(409,str(exc))
     return RedirectResponse("/portal/onboarding?token="+quote(token)+"&activated=1",status_code=303)
+
+@app.get("/portal/evidence",response_class=HTMLResponse)
+async def tenant_evidence(request:Request,token:str=""):
+    from . import enterprise_evidence as ev, plugplay
+    t=nexus_tenant(token)
+    with db() as c:
+        if not tenant_autopilot_eligible(c,t["id"]):raise HTTPException(404,"Evidence hub unavailable")
+        records={k:ev.get(c,t["id"],k) for k in ev.KINDS}
+        profile=plugplay.profile(c,t["id"])
+        recommendation=ev.optimise(c,t["id"])
+    website=profile["website"] or ("https://www.jskhealthcare.co.za" if pilot_access.is_pilot(t) else "")
+    return page("enterprise_evidence.html",request,token=token,records=records,website=website,audit_ready=omni2.audit_ready(),recommendation=recommendation,last_week=(growth_scorecard.week_start()-timedelta(days=7)).isoformat(),pilot=pilot_access.is_pilot(t),saved=request.query_params.get("saved",""))
+
+@app.post("/portal/evidence")
+async def tenant_evidence_action(request:Request,token:str=Form(...),action:str=Form(...),consent:str=Form(""),report:str=Form(""),website:str=Form(""),week:str=Form(""),orders:str=Form(""),revenue_cents:str=Form(""),refund_cents:str=Form(""),delivered:str=Form(""),clicks:str=Form(""),unsubscribes:str=Form("")):
+    from . import enterprise_evidence as ev
+    t=nexus_tenant(token)
+    if request.headers.get("origin") not in (SITE,"https://www.vayrai.com","https://vayrai.com"):raise HTTPException(403,"Same-site request required")
+    if consent!="yes":raise HTTPException(422,"Explicit consent required")
+    throttle(request,"enterprise-evidence",8)
+    try:
+        if action=="audit":
+            if not omni2.audit_ready():raise ValueError("Live diagnostic unavailable")
+            url=omni2.canonical(website)
+            with db() as c:
+                if not tenant_autopilot_eligible(c,t["id"]):raise ValueError("Workspace unavailable")
+                if not omni2.quota(c,1):raise ValueError("Daily diagnostic limit reached")
+            result=await omni2.inspect(url)
+            if not result["scores"]:raise ValueError("Provider returned no live results; no scores invented")
+            with db() as c:ev.save(c,t["id"],"audit",json.dumps(result,ensure_ascii=False,indent=2))
+        elif action=="assessment":
+            with db() as c:ev.import_assessment(c,t["id"],report)
+        elif action in ("commerce","email"):
+            vals={"orders":orders,"revenue_cents":revenue_cents,"refund_cents":refund_cents} if action=="commerce" else {"delivered":delivered,"clicks":clicks,"unsubscribes":unsubscribes}
+            with db() as c:ev.aggregate(c,t["id"],action,week,{k:int(v) for k,v in vals.items()})
+        elif action.startswith("remove:"):
+            kind=action[7:]
+            if kind not in ev.KINDS:raise ValueError("Unknown record")
+            with db() as c:
+                if not tenant_autopilot_eligible(c,t["id"]):raise ValueError("Workspace unavailable")
+                c.execute("DELETE FROM nexus_knowledge WHERE tenant_id=? AND id=?",(t["id"],ev.ident(t["id"],kind)))
+        else:raise ValueError("Unknown action")
+    except (ValueError,TypeError,KeyError) as exc:raise HTTPException(422,str(exc)) from None
+    return RedirectResponse("/portal/evidence?token="+quote(token)+"&saved=1",status_code=303)
 
 @app.get("/portal/autopilot",response_class=HTMLResponse)
 async def tenant_autopilot_page(request:Request,token:str=""):
