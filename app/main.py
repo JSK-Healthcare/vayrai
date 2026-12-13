@@ -225,8 +225,9 @@ async def visibility_lifespan(app_instance):
             tasks.append(asyncio.create_task(omni3_integrations.loop(db,PP_MODE,SITE,paypal_plan_contract_valid)))
             if omni4.enabled():tasks.append(asyncio.create_task(omni4.loop(db)))
             if jsk_pilot.enabled():tasks.append(asyncio.create_task(jsk_pilot.loop(db)))
-            from . import daily_owner_report
+            from . import daily_owner_report, tenant_autopilot
             if daily_owner_report.enabled():tasks.append(asyncio.create_task(daily_owner_report.loop(db,send_mail,smtp_configured)))
+            if tenant_autopilot.enabled():tasks.append(asyncio.create_task(tenant_autopilot.loop(db,send_mail,smtp_configured,SITE)))
             if pilot_access.enabled():print("VAYRAI_JSK_CLIENT_READY "+json.dumps(pilot_access.self_check()),flush=True)
             if os.getenv("JSK_ACCEPTANCE_TEST_20261212")=="true":
                 from . import jsk_acceptance
@@ -247,7 +248,7 @@ async def security_headers(request: Request, call_next):
         # Signed webhooks stay available if new checkout is paused.
         allowed_posts={"/subscribe","/checkout/resume","/paypal/webhook","/portal/access",
                        "/portal/workforce/action","/internal/workforce/tick",
-                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup"}
+                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot"}
         if omni2.enabled():
             allowed_posts.update({"/portal/nexus/knowledge","/portal/omni/action","/portal/growth","/portal/operations","/portal/studio/draft","/portal/studio/review","/portal/nexus/action","/portal/omni2/intake"})
             if os.getenv("OMNI2_CRM_INTAKE_ENABLED")=="true" and re.fullmatch(r"/lead/[A-Za-z0-9_-]{12,64}",request.url.path):allowed_posts.add(request.url.path)
@@ -1137,6 +1138,40 @@ async def portal_first_step(request:Request,token:str=Form(...)):
         customer_success.mark_started(c,t["id"])
     return RedirectResponse("/portal?token="+quote(token),status_code=303)
 
+@app.get("/portal/autopilot",response_class=HTMLResponse)
+async def tenant_autopilot_page(request:Request,token:str=""):
+    from . import tenant_autopilot
+    t=nexus_tenant(token)
+    with db() as c:
+        if not tenant_autopilot.eligible(c,t["id"]):raise HTTPException(404,"Autopilot unavailable")
+        cfg=tenant_autopilot.settings(c,t["id"])
+        stats=tenant_autopilot.stats(c,t["id"],now().date().isoformat())
+        intake=omni2.intake_enabled(c,t["id"])
+    return page("tenant_autopilot.html",request,token=token,tenant=t,cfg=cfg,stats=stats,intake=intake,industries=workforce.INDUSTRIES)
+
+@app.post("/portal/autopilot")
+async def tenant_autopilot_settings(request:Request,token:str=Form(...),industry:str=Form(...),run:str=Form(""),reports:str=Form(""),publish:str=Form(""),ack:str=Form(""),models:str=Form("")):
+    from . import tenant_autopilot
+    t=nexus_tenant(token)
+    throttle(request,"tenant-autopilot",10)
+    if request.headers.get("origin") not in (None,"https://vayrai.com","https://www.vayrai.com"):raise HTTPException(403,"Invalid origin")
+    try:
+        with db() as c:tenant_autopilot.configure(c,t["id"],run=="yes",reports=="yes",publish=="yes",ack=="yes",models=="yes",industry)
+    except ValueError as exc:raise HTTPException(422,str(exc))
+    return RedirectResponse("/portal/autopilot?token="+quote(token),status_code=303)
+
+@app.get("/campaign/{public_id}",response_class=HTMLResponse)
+async def tenant_campaign(request:Request,public_id:str):
+    from . import tenant_autopilot
+    if not re.fullmatch(r"[A-Za-z0-9_-]{12,64}",public_id):raise HTTPException(404,"Campaign unavailable")
+    with db() as c:
+        t=c.execute("SELECT id,business,public_id FROM tenants WHERE public_id=?",(public_id,)).fetchone()
+        posts=tenant_autopilot.public_posts(c,t["id"]) if t else []
+        if not posts:raise HTTPException(404,"Campaign unavailable")
+    response=page("tenant_campaign.html",request,business=t["business"],public_id=public_id,posts=posts)
+    response.headers["Cache-Control"]="no-store"
+    return response
+
 @app.get("/content-studio", response_class=HTMLResponse)
 async def content_studio_showcase(request: Request):
     return page("studio_public.html",request)
@@ -1266,7 +1301,7 @@ async def classify_lead(tenant_id, question, faq):
         return "New enquiry received; AI summary failed."
 
 @app.post("/lead/{public_id}")
-async def submit_lead(public_id: str, request: Request, name: str = Form(...), email: str = Form(...), question: str = Form(...), website_field: str = Form(""), consent: str = Form("")):
+async def submit_lead(public_id: str, request: Request, name: str = Form(...), email: str = Form(...), question: str = Form(...), website_field: str = Form(""), consent: str = Form(""), acknowledgement: str = Form("")):
     throttle(request, "lead", 8)
     if website_field or consent != 'yes':
         raise HTTPException(400, "Consent required or invalid form")
@@ -1290,6 +1325,9 @@ async def submit_lead(public_id: str, request: Request, name: str = Form(...), e
         lead_id = uuid.uuid4().hex
         c.execute("INSERT INTO leads(id,tenant_id,name,email,question,created_at) VALUES(?,?,?,?,?,?)", (lead_id, t["id"], name, email, question, iso()))
         growth.add_event(c, "client_lead_received", lead_id)
+        if acknowledgement=="yes" and database_backend()=="postgres_commercial":
+            from . import tenant_autopilot
+            if tenant_autopilot.can_ack(c,t["id"]):tenant_autopilot.set_value(c,t["id"],"ack-consent:"+lead_id,1)
         if database_backend()!="postgres_commercial":
             c.execute("INSERT INTO lead_notifications(lead_id) VALUES(?)",(lead_id,))
             autonomy.enqueue(c,'deliver_client_lead',{'lead_id':lead_id},f'client-lead:{lead_id}')
