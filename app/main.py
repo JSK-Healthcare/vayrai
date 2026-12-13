@@ -251,7 +251,7 @@ async def security_headers(request: Request, call_next):
         # Signed webhooks stay available if new checkout is paused.
         allowed_posts={"/subscribe","/checkout/resume","/paypal/webhook","/portal/access",
                        "/portal/workforce/action","/internal/workforce/tick",
-                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/onboarding","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage"}
+                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/onboarding","/portal/onboarding/activate","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage"}
         if omni2.enabled():
             allowed_posts.update({"/portal/nexus/knowledge","/portal/omni/action","/portal/growth","/portal/operations","/portal/studio/draft","/portal/studio/review","/portal/nexus/action","/portal/omni2/intake"})
             if os.getenv("OMNI2_CRM_INTAKE_ENABLED")=="true" and re.fullmatch(r"/lead/[A-Za-z0-9_-]{12,64}",request.url.path):allowed_posts.add(request.url.path)
@@ -1150,12 +1150,14 @@ async def portal_first_step(request:Request,token:str=Form(...)):
 
 @app.get("/portal/onboarding",response_class=HTMLResponse)
 async def tenant_onboarding(request:Request,token:str="",saved:str=""):
-    from . import tenant_autopilot, tenant_social, tenant_social_extra
+    from . import tenant_autopilot, tenant_social, tenant_social_extra, plugplay
     t=nexus_tenant(token)
     with db() as c:
         if not tenant_autopilot.eligible(c,t["id"]):raise HTTPException(404,"Guided onboarding is not available for this account")
         cfg={**tenant_autopilot.settings(c,t["id"]),**tenant_autopilot.onboarding_preferences(c,t["id"])}
         ready=workforce.worker_ready(c)
+        business_profile=plugplay.profile(c,t["id"])
+        activation=plugplay.evidence(c,t["id"])
     providers=[]
     connected=0
     social_unavailable=False
@@ -1175,14 +1177,14 @@ async def tenant_onboarding(request:Request,token:str="",saved:str=""):
            "campaign":"Plan a focused campaign, draft channel-appropriate creative and review results before repeating.",
            "operations":"Identify one repeatable workflow, draft an operating checklist and measure time saved.",
            "profit":"Record a contribution baseline, review costs and test one measurable commercial improvement."}
-    response=page("tenant_onboarding.html",request,token=token,tenant=t,cfg=cfg,ready=ready,providers=providers,connected=connected,social_unavailable=social_unavailable,saved=saved=="1",industries=workforce.INDUSTRIES,objectives=workforce.OBJECTIVES,channels=workforce.CHANNELS,plan=plans[cfg["objective"]])
+    response=page("tenant_onboarding.html",request,token=token,tenant=t,cfg=cfg,ready=ready,providers=providers,connected=connected,social_unavailable=social_unavailable,saved=saved=="1",industries=workforce.INDUSTRIES,objectives=workforce.OBJECTIVES,channels=workforce.CHANNELS,plan=plans[cfg["objective"]],business_profile=business_profile,activation=activation,activation_requested=request.query_params.get("activated")=="1")
     response.headers["Cache-Control"]="private, no-store"
     response.headers["X-Robots-Tag"]="noindex, nofollow"
     return response
 
 @app.post("/portal/onboarding")
-async def tenant_onboarding_save(request:Request,token:str=Form(...),industry:str=Form(...),objective:str=Form(...),channel:str=Form(...),run:str=Form(""),reports:str=Form(""),models:str=Form("")):
-    from . import tenant_autopilot
+async def tenant_onboarding_save(request:Request,token:str=Form(...),industry:str=Form(...),objective:str=Form(...),channel:str=Form(...),run:str=Form(""),reports:str=Form(""),models:str=Form(""),website:str=Form(""),offering:str=Form(""),audience:str=Form(""),profile_consent:str=Form(""),profile_present:str=Form("")):
+    from . import tenant_autopilot, plugplay
     t=nexus_tenant(token)
     if request.headers.get("origin") not in (None,"https://vayrai.com","https://www.vayrai.com"):raise HTTPException(403,"Invalid origin")
     throttle(request,"tenant-onboarding",12)
@@ -1192,10 +1194,27 @@ async def tenant_onboarding_save(request:Request,token:str=Form(...),industry:st
             if not tenant_autopilot.eligible(c,t["id"]):raise ValueError("Onboarding unavailable")
             old=tenant_autopilot.settings(c,t["id"])
             intake=omni2.intake_enabled(c,t["id"])
+            if profile_present=="yes":
+                data=plugplay.fields(website,offering,audience)
+                if any(data.values()) and profile_consent!="yes":raise ValueError("Confirm private profile storage")
+                if industry not in workforce.INDUSTRIES or objective not in workforce.OBJECTIVES or channel not in workforce.CHANNELS:raise ValueError("Invalid planning selections")
+                plugplay.save_profile(c,t["id"],data)
             tenant_autopilot.configure(c,t["id"],run=="yes",reports=="yes",bool(old["publish"] and intake),bool(old["ack"] and intake),models=="yes",industry,objective,channel)
             if customer_success.enabled():customer_success.mark_started(c,t["id"])
     except ValueError as exc:raise HTTPException(422,str(exc))
     return RedirectResponse("/portal/onboarding?token="+quote(token)+"&saved=1",status_code=303)
+
+@app.post("/portal/onboarding/activate")
+async def tenant_activate(request:Request,token:str=Form(...),confirm:str=Form("")):
+    from . import plugplay
+    t=nexus_tenant(token)
+    if request.headers.get("origin") not in (None,"https://vayrai.com","https://www.vayrai.com"):raise HTTPException(403,"Invalid origin")
+    throttle(request,"tenant-activate",8)
+    if confirm!="yes":raise HTTPException(422,"Confirm private activation")
+    try:
+        with db() as c:plugplay.activate(c,t["id"])
+    except ValueError as exc:raise HTTPException(409,str(exc))
+    return RedirectResponse("/portal/onboarding?token="+quote(token)+"&activated=1",status_code=303)
 
 @app.get("/portal/autopilot",response_class=HTMLResponse)
 async def tenant_autopilot_page(request:Request,token:str=""):
