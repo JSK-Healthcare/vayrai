@@ -1,0 +1,62 @@
+/* VAYRAI unified design rhythm: shared navigation, logo, content and footer. */
+:root{--va-gutter:clamp(18px,4vw,64px);--va-space:clamp(24px,4vw,54px);--va-radius:18px}
+body{line-height:1.65}
+nav.site-nav{max-width:1440px;padding:22px var(--va-gutter);gap:clamp(18px,3vw,40px);align-items:center}
+.site-nav .brand,.brand-lockup{display:inline-flex;align-items:center;gap:10px;white-space:nowrap;text-decoration:none;flex-shrink:0;font-weight:850;line-height:1.05;letter-spacing:.055em}
+.brand-lockup img{display:block;width:46px;height:46px;flex:none}
+.brand-lockup .brand-name{font-size:1.5rem;color:inherit;display:block}
+.brand-lockup .brand-name span{color:#25b8a5}
+.brand-lockup .brand-tagline{display:block;color:#86aebf;font-size:.62rem;letter-spacing:.035em;font-weight:600;margin-top:5px}
+body:has(.welcome):not(:has(.neon-home)) .brand-tagline,body:has(.assessment) .brand-tagline{color:#506e7a}
+.site-nav .navlinks{gap:clamp(12px,2vw,24px);align-items:center;justify-content:flex-end}
+.site-nav .navlinks a,.site-nav .navlinks summary{line-height:1.35}
+.site-nav .tools-menu{padding:12px;max-width:min(360px,90vw);max-height:65vh;overflow:auto;border-radius:14px}
+.site-nav .tools-menu a{display:block;padding:10px 12px;line-height:1.4}
+main#main-content{width:100%;max-width:1320px;padding:clamp(22px,3vw,42px) var(--va-gutter) clamp(52px,7vw,96px)}
+main#main-content>section{min-width:0}
+main#main-content>section:not(.hero)>h1{font-size:clamp(2.15rem,4.8vw,3.7rem);margin:18px 0 24px}
+main h2{line-height:1.24;margin:1.4em 0 .65em}
+main h3{line-height:1.35;margin:1.15em 0 .6em}
+main p{line-height:1.65;margin:.65em 0 1em;overflow-wrap:anywhere}
+main .card>h2:first-child,main .card>h3:first-child{margin-top:0}
+main .card{min-width:0;padding:clamp(20px,2.5vw,32px);border-radius:var(--va-radius)}
+main .cards,main .agent-grid,main .welcome-grid,main .value-grid,main .social-directory{gap:clamp(15px,2vw,25px)}
+main .cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr))}
+main section>.card+ .card,main section>.card+form,main section>form+.card,main section>.cards+.card,main section>.notice+.card{margin-top:24px}
+main .card form{gap:16px;margin:14px 0}
+main form label:not(.checkbox){line-height:1.5}
+main form label:not(.checkbox)>input:not([type=checkbox]):not([type=radio]),main form label>select,main form label>textarea{margin-top:7px}
+main input:not([type=checkbox]):not([type=radio]):not([type=hidden]),main select{min-height:44px;max-width:100%}
+main button,main .button,main .welcome-button{max-width:100%;white-space:normal;line-height:1.35;overflow-wrap:anywhere}
+main .card>a.button,main .card>a.welcome-button{margin:6px 6px 6px 0}
+main pre{max-width:100%;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+main .assessment-card{padding:clamp(20px,4vw,40px)}
+main .assessment-card>h2{margin-top:36px;padding-top:22px;border-top:1px solid #dce6e9}
+main .assessment textarea{background:#f7fafb;color:#102c3a;border:1px solid #9fb6c1}
+main .assessment-card table{border-collapse:collapse;width:100%;font-size:.9rem}
+main .assessment-card th,main .assessment-card td{padding:10px;border-bottom:1px solid #dbe4e9;text-align:left}
+body:has(.assessment) main .assessment-card p{color:#475e6b}
+body:has(.assessment) main .assessment-card h1,body:has(.assessment) main .assessment-card h2,body:has(.assessment) main .assessment-card h3{color:#102c3a}
+body:has(.assessment) main .assessment-card a{color:#09695f}
+body:has(.assessment) main .assessment-card a.primary{color:white}
+body:has(.neon-home) main#main-content{max-width:1520px;padding-top:32px;padding-bottom:64px}
+body:has(.neon-home) .neon-home .neon-hero{padding-top:clamp(18px,3vw,44px);padding-bottom:clamp(28px,5vw,68px)}
+body:has(.neon-home) .neon-home .neon-section,body:has(.neon-home) .neon-home .neon-capabilities{padding-top:clamp(30px,5vw,70px);padding-bottom:clamp(20px,3vw,42px)}
+body:has(.neon-home) .neon-home .neon-heading{margin-bottom:24px}
+body:has(.neon-home) .neon-home .neon-solution-grid,body:has(.neon-home) .neon-home .neon-feature-grid,body:has(.neon-home) .neon-home .neon-insights{gap:clamp(12px,1.7vw,22px)}
+body:has(.neon-home) .neon-home .neon-price{margin:26px 0;padding:clamp(20px,3vw,36px)}
+body:has(.neon-home) .neon-home .neon-proof{padding:22px 12px}
+body:has(.neon-home) .neon-home .neon-explore{margin:30px 0;padding:24px}
+body:has(.neon-home) .neon-home .welcome-actions{gap:12px}
+body:has(.neon-home) .neon-home .neon-hero-visual{min-width:0}
+body:has(.neon-home) .neon-home .neon-feature p{line-height:1.5}
+footer{max-width:1440px;padding:32px var(--va-gutter);gap:24px}
+footer .brand-lockup img{width:40px;height:40px}
+footer .brand-lockup .brand-name{font-size:1.2rem}
+footer .social-footer{gap:28px;padding:18px 0}
+footer .social-items{gap:10px}
+footer .social-items a{margin:0}
+.site-footer-identity{width:100%;padding-bottom:20px;border-bottom:1px solid #28455b}
+@media(max-width:900px){nav.site-nav{flex-wrap:wrap;justify-content:space-between}.site-nav .navlinks{justify-content:flex-start;gap:12px 16px}.site-nav .brand-lockup{margin-right:auto}main .split{grid-template-columns:1fr}}
+@media(max-width:580px){nav.site-nav{padding:16px var(--va-gutter);align-items:flex-start}.brand-lockup img{width:40px;height:40px}.brand-lockup .brand-name{font-size:1.35rem}.site-nav .navlinks{justify-content:flex-start;gap:12px;font-size:.83rem}.site-nav .tools-menu{position:fixed;left:var(--va-gutter);right:var(--va-gutter);top:auto;width:auto;max-width:none;z-index:100}.site-nav .nav-cta{white-space:normal}main#main-content{padding-top:22px}main .card{padding:20px}main .cards{grid-template-columns:1fr}main .card form button{justify-self:stretch}main .assessment-card{padding:20px}body:has(.neon-home) .neon-home .neon-section{padding-top:34px}footer .social-footer{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
