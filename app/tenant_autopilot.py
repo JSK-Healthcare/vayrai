@@ -17,13 +17,25 @@ def eligible(c,t):
     return enabled() and workforce.eligible(c,workforce.scope_for(t))
 def settings(c,t):
     return {"enabled":bool(value(c,t,"enabled",1)), "reports":bool(value(c,t,"reports",1)), "publish":bool(value(c,t,"publish")), "ack":bool(value(c,t,"ack")), "models":bool(value(c,t,"models")), "industry":tuple(workforce.INDUSTRIES)[min(max(value(c,t,"industry",3),0),len(workforce.INDUSTRIES)-1)]}
-def configure(c,t,run,reports,publish,ack,models,industry):
+def onboarding_preferences(c,t):
+    def choice(kind,options):
+        keys=tuple(options)
+        idx=value(c,t,kind)
+        return keys[idx] if 0<=idx<len(keys) else keys[0]
+    return {"onboarded":bool(value(c,t,"onboarded")), "objective":choice("objective",workforce.OBJECTIVES), "channel":choice("channel",workforce.CHANNELS)}
+
+def configure(c,t,run,reports,publish,ack,models,industry,objective=None,channel=None):
     if not eligible(c,t) or industry not in workforce.INDUSTRIES:raise ValueError("Autopilot unavailable")
+    if (objective is None)!=(channel is None) or (objective is not None and (objective not in workforce.OBJECTIVES or channel not in workforce.CHANNELS)):raise ValueError("Invalid onboarding preferences")
     if (publish or ack) and not omni2.intake_enabled(c,t):raise ValueError("Activate the verified CRM intake before authorising public campaigns or enquiry acknowledgements")
     c.execute("BEGIN IMMEDIATE")
     try:
         for k,v in (("enabled",run),("reports",reports),("publish",publish),("ack",ack),("models",models),("industry",tuple(workforce.INDUSTRIES).index(industry))):
             set_value(c,t,k,v)
+        if objective is not None:
+            set_value(c,t,"objective",tuple(workforce.OBJECTIVES).index(objective))
+            set_value(c,t,"channel",tuple(workforce.CHANNELS).index(channel))
+            set_value(c,t,"onboarded",1)
         c.execute("COMMIT")
     except Exception:
         c.execute("ROLLBACK");raise
@@ -84,7 +96,9 @@ async def work(db,t,day):
             with db() as c:
                 if gate(c,t):
                     objective=growth_scorecard.snapshot(c,scope)["next_objective"] if growth_scorecard.ready() else "growth"
-                    workforce.create(c,scope,cfg["industry"],objective,"website",cfg["models"],include_context=True)
+                    prefs=onboarding_preferences(c,t)
+                    if prefs["onboarded"]:objective=prefs["objective"]
+                    workforce.create(c,scope,cfg["industry"],objective,prefs["channel"] if prefs["onboarded"] else "website",cfg["models"],include_context=True)
         except (ValueError,RuntimeError):print("VAYRAI_TENANT_AUTOPILOT mission_unavailable",flush=True)
     if cfg["models"]:
         try:
