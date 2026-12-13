@@ -151,11 +151,43 @@ async def daily(db):
         count=c.execute("SELECT COUNT(*) FROM pilot_records WHERE kind='mission'").fetchone()[0]
     return {"status":"recorded","scope":SCOPE,"website_passed":sum(x["ok"] for x in observations),"website_total":len(observations),
             "market_indicators":len((market or {}).get("rows",[])),"missions":count,"missing_metrics":len(missing),"external_writes":0}
+async def autonomous_work(db):
+    """One daily public-context specialist package, with encrypted local fallback."""
+    from . import commercial_growth, model_router
+    if os.getenv("JSK_DAILY_AI_WORK_ENABLED")!="true" or not enabled():
+        return {"status":"disabled"}
+    d=day()
+    with store() as c:
+        if c.execute("SELECT 1 FROM pilot_records WHERE id=?",("work:"+d,)).fetchone():
+            return {"status":"already_recorded"}
+    with db() as c:
+        if not omni4.gate(c):return {"status":"paused"}
+        if not commercial_growth.reserve_once(c,"jsk:daily-ai-work:"+d):
+            return {"status":"already_reserved"}
+    keys=tuple(MISSIONS)
+    objective=keys[date.fromisoformat(d).toordinal()%len(keys)]
+    package=await asyncio.to_thread(build_mission,objective)
+    package["day"]=d
+    try:
+        result=await model_router.run(db,"jsk_public_work",{"objective":objective},consent=True)
+        package["model_output"]=result["result"]
+        package["model_provider"]=result["provider"]
+        package["execution"]="verified structured model output; internal draft, not external action"
+    except (ValueError,RuntimeError):
+        package["execution"]="local specialist fallback; approved model unavailable or quota exhausted"
+    with db() as c:
+        if not omni4.gate(c):return {"status":"paused_after_work"}
+    with store() as c:
+        save(c,"work:"+d,"mission",package)
+    return {"status":"recorded","objective":objective,"model_used":"model_output" in package,"external_actions":0}
+
 async def loop(db):
     await asyncio.sleep(20)
     while enabled():
         try:
             result=await daily(db)
             print("VAYRAI_JSK_PILOT "+json.dumps(result,sort_keys=True),flush=True)
+            work=await autonomous_work(db)
+            if work.get("status")=="recorded":print("VAYRAI_JSK_DAILY_WORK "+json.dumps(work,sort_keys=True),flush=True)
         except Exception as exc:print("VAYRAI_JSK_PILOT error="+type(exc).__name__,flush=True)
         await asyncio.sleep(3600)
