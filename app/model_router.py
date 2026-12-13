@@ -32,6 +32,7 @@ MODELS={
 ORDERS={
  "assessment":("groq_qwen","gemini","openrouter","cloudflare","groq_oss"),
  "marketing":("groq_oss","cloudflare","gemini","openrouter","groq_qwen"),
+ "jsk_public_work":("openrouter","groq_oss","gemini","cloudflare","groq_qwen"),
  "strategy":("groq_oss","groq_qwen","gemini","openrouter","cloudflare"),
  "creative":("cloudflare","groq_qwen","gemini","openrouter","groq_oss"),
  "research":("gemini","groq_oss","openrouter","cloudflare","groq_qwen"),
@@ -88,6 +89,11 @@ def outcome(c,m,ok,d):
     col="successes" if ok else "failures"
     c.execute("UPDATE model_attempts SET "+col+"="+col+"+1 WHERE day=? AND provider=?",(d,m.provider))
 def facts_for(task,answers):
+    if task=="jsk_public_work":
+        if not isinstance(answers,dict) or set(answers)!={"objective"} or answers["objective"] not in ("acquisition","creative","operations","financial"):
+            raise ValueError("Invalid JSK public assignment")
+        return {"objective":answers["objective"],"business":"JSK Healthcare","public_offer":"HIMS, CIMS and healthcare software","market":"South Africa","audience":"Hospital and clinic decision makers"}
+
     if task=="omni3_agent":
         from . import omni3
         if not isinstance(answers,dict) or set(answers)!={"role","role_name","department","assignment","evidence","risk"}:
@@ -113,6 +119,14 @@ def facts_for(task,answers):
     if not spec or not isinstance(answers,dict) or set(answers)!=set(spec) or any(not isinstance(v,str) or v not in spec[k] for k,v in answers.items()):raise ValueError("Unsupported public task")
     return dict(answers)
 def instructions(task):
+    if task=="jsk_public_work":
+        return ("Create a concrete, original, ready-to-review internal work product for JSK Healthcare using only the supplied public business context. "
+                "For acquisition write a hospital/clinic software demonstration landing-page draft and qualification questions; for creative write an educational caption, visual brief and video script; "
+                "for operations prepare a usable enquiry triage and implementation discovery checklist; for financial prepare a cost and contribution worksheet structure with blank inputs. "
+                "Do not invent prices, performance, customer details, claims of certification, clinical outcomes, research results, patient records or completed external actions. "
+                "No external publication or messaging. Return exactly one JSON object with four string fields summary, specialist_tasks, evidence_gaps, review_checklist, each 1-2000 characters. "
+                "Put the actual draft or checklist in summary and the implementation steps in specialist_tasks.")
+
     if task=="omni3_agent":
         return ("You are the designated VAYRAI specialist. Develop an original actionable work product for the registered assignment, "
                 "not a generic role description. The evidence field indicates availability only; you have no actual customer or financial data. "
