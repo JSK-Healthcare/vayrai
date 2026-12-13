@@ -63,15 +63,18 @@ async def infer(db,role,job):
         evidence=report.get("evidence",{}).get(role["signal"]) is not None
     facts=model_router.facts_for("omni3_agent",{"role":role["id"],"role_name":role["name"],"department":role["department"],"assignment":role["action"],"evidence":"available" if evidence else "missing","risk":execution.risk(role)})
     models=eligible_models()
-    # Rotate starting provider per specialist; use one shared-quota call per job attempt.
+    # Rotate providers per specialist; permit at most two distinct reserved provider calls per job attempt.
     if models:
         offset=sum(ord(x) for x in role["id"])+job["attempts"]-1
         offset%=len(models);models=models[offset:]+models[:offset]
+    attempted=set();last_reason="provider_quota_or_permission_unavailable"
     async with httpx.AsyncClient(timeout=httpx.Timeout(25,connect=5),follow_redirects=False,trust_env=False) as client:
         for m in models:
+            if m.provider in attempted or len(attempted)>=2:continue
             with db() as c:
                 if not gate(c):return None,"paused"
                 if not model_router.reserve(c,m,brand_rollout=(m.provider=="openrouter")):continue
+            attempted.add(m.provider)
             day=model_router.day()
             try:
                 if m.provider=="openrouter":
@@ -82,10 +85,11 @@ async def infer(db,role,job):
                     result=await model_router.request(m,"omni3_agent",facts,client);label=m.label
             except Exception as exc:
                 with db() as c:model_router.outcome(c,m,False,day)
-                return None,free_generation.safe_error(exc)
+                last_reason=free_generation.safe_error(exc)
+                continue
             with db() as c:model_router.outcome(c,m,True,day)
             return {"provider":m.provider,"model":label,"output":result,"observed_at":now().isoformat()},"validated"
-    return None,"provider_quota_or_permission_unavailable"
+    return None,last_reason
 async def scoped_action(db,role):
     # Tool arguments derive from the registered role, NEVER from model text.
     path=OWNED_PROBES.get(role["name"])
