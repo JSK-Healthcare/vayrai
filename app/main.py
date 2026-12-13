@@ -1146,21 +1146,18 @@ async def tenant_onboarding(request:Request,token:str="",saved:str=""):
         ready=workforce.worker_ready(c)
         business_profile=plugplay.profile(c,t["id"])
         activation=plugplay.evidence(c,t["id"])
-    providers=[]
+    from . import social_connections
     connected=0
     social_unavailable=False
     try:
-        accounts=tenant_social.listing(t["id"])["accounts"]
-        extras=tenant_social_extra.listing(t["id"])["accounts"] if tenant_social.enabled() else []
-        for name,available,rows in (("Facebook",tenant_social.configured(),accounts),("LinkedIn",tenant_social_extra.li_ready(),[a for a in extras if a["provider"]=="linkedin"]),("Bluesky",tenant_social_extra.bsky_ready(),[a for a in extras if a["provider"]=="bluesky"])):
-            n=sum(a["status"]=="connected" for a in rows)
-            connected+=n
-            providers.append({"name":name,"ready":available,"status":(str(n)+" connected destination(s)" if n else "Ready to connect") if available else "Central integration unavailable"})
+        data=tenant_social.listing(t["id"])
+        more=tenant_social_extra.listing(t["id"]) if tenant_social.enabled() else {"accounts":[],"jobs":[]}
+        providers=social_connections.catalog(data,more,social_connections.instagram_records(t["id"]))
+        connected=sum(p["connected"] for p in providers)
     except Exception:
         social_unavailable=True
-        providers=[{"name":name,"ready":False,"status":"Connection status unavailable"} for name in ("Facebook","LinkedIn","Bluesky")]
-    for name in ("Instagram","YouTube","TikTok","X"):
-        providers.append({"name":name,"ready":False,"status":"Not yet available"})
+        providers=social_connections.catalog({"accounts":[]},{"accounts":[]},[])
+        for p in providers:p.update(status="Connection status unavailable",ready=False,connected=0)
     plans={"growth":"Prepare useful educational content and an enquiry workflow. Measure qualified enquiries and conversion outcomes.",
            "campaign":"Plan a focused campaign, draft channel-appropriate creative and review results before repeating.",
            "operations":"Identify one repeatable workflow, draft an operating checklist and measure time saved.",
@@ -1299,7 +1296,28 @@ async def subscriber_social(request:Request,token:str=""):
     from . import tenant_social_extra as extra
     data=tenant_social.listing(t["id"])
     more=extra.listing(t["id"]) if tenant_social.enabled() else {"accounts":[],"jobs":[]}
-    return page("tenant_social.html",request,token=token,configured=tenant_social.configured(),data=data,extra=more,bsky_ready=extra.bsky_ready(),li_ready=extra.li_ready())
+    from . import social_connections
+    instagram=social_connections.instagram_records(t["id"])
+    response=page("tenant_social.html",request,token=token,configured=tenant_social.configured(),data=data,extra=more,bsky_ready=extra.bsky_ready(),li_ready=extra.li_ready(),providers=social_connections.catalog(data,more,instagram),instagram=instagram,instagram_status=request.query_params.get("instagram_status",""))
+    response.headers["Cache-Control"]="private, no-store"
+    response.headers["X-Robots-Tag"]="noindex, nofollow"
+    response.headers["Referrer-Policy"]="no-referrer"
+    return response
+
+@app.post("/portal/social/instagram/verify")
+async def subscriber_instagram_verify(request:Request,token:str=Form(...),selected_page:str=Form(...)):
+    from . import social_connections
+    social_origin(request);throttle(request,"instagram-verify",5)
+    t=nexus_tenant(token)
+    with db() as c:
+        if not tenant_autopilot_eligible(c,t["id"]):raise HTTPException(403,"Social workspace unavailable")
+    try:
+        await social_connections.verify_instagram(t["id"],selected_page)
+        status="verified"
+    except Exception as exc:
+        print("VAYRAI_INSTAGRAM identity_check="+type(exc).__name__,flush=True)
+        status="unavailable"
+    return RedirectResponse("/portal/social?token="+quote(token)+"&instagram_status="+status,status_code=303)
 
 def tenant_autopilot_eligible(c,tid):
     from . import tenant_autopilot
