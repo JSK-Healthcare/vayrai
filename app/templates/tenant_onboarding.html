@@ -20,6 +20,13 @@
 <label>Primary business objective<select name="objective">{% for k,v in objectives.items() %}<option value="{{k}}" {% if cfg.objective==k %}selected{% endif %}>{{v}}</option>{% endfor %}</select></label>
 <label>Priority planning channel<select name="channel">{% for k,v in channels.items() %}<option value="{{k}}" {% if cfg.channel==k %}selected{% endif %}>{{v}}</option>{% endfor %}</select></label>
 <p class="fine">Channel selection guides workforce planning. It does not connect an account or authorise publishing.</p>
+<h3>Optional private business profile</h3>
+<input type="hidden" name="profile_present" value="yes">
+<label>Public website (HTTPS)<input type="url" name="website" maxlength="300" value="{{business_profile.website}}" placeholder="https://yourbusiness.com"></label>
+<label>What do you offer?<input name="offering" maxlength="180" value="{{business_profile.offering}}" placeholder="Your main products or services"></label>
+<label>Who do you serve?<input name="audience" maxlength="120" value="{{business_profile.audience}}" placeholder="Your intended customer segment"></label>
+<label class="checkbox"><input type="checkbox" name="profile_consent" value="yes" {% if business_profile.website or business_profile.offering or business_profile.audience %}checked{% endif %}> Save these non-sensitive facts in my encrypted business knowledge for private workforce planning.</label>
+<p class="fine">No automatic website scan or external model transfer. Do not enter passwords, personal customer information or confidential medical records. Clear all three fields and save to remove this profile.</p>
 </div>
 <div class="card"><h2>2. Authorise your AI workforce</h2>
 <p>Choose what VAYRAI may do. These permissions can be changed from the private portal.</p>
@@ -29,7 +36,20 @@
 <p>No ad spend, unsolicited outreach, customer-data transfer or new external publishing permission is granted here. Existing separately authorised public campaign settings are preserved where eligible.</p>
 <button type="submit">Save setup and operating permissions</button></div>
 </form>
-<div class="card"><h2>3. Connect your business channels</h2>
+<div class="card"><h2>3. Launch your private AI workforce</h2>
+{% if activation_requested %}<div class="notice" role="status">Activation request accepted. Check the actual recorded states below; queued is not completed.</div>{% endif %}
+<div class="cards">
+<article class="card"><h3>First creative draft</h3><p>{{activation.draft|replace('_',' ') if activation.draft else 'Not created'}}</p></article>
+<article class="card"><h3>First specialist mission</h3><p>{{activation.mission|replace('_',' ') if activation.mission else 'Not queued'}}</p></article>
+<article class="card"><h3>Worker heartbeat</h3><p>{{'Recent heartbeat observed' if activation.worker_recent else 'Not recently observed'}}</p></article>
+<article class="card"><h3>Growth baseline</h3><p>{{'Subscriber measurements recorded' if activation.baseline else 'Not recorded'}}</p></article>
+</div>
+{% if cfg.onboarded and cfg.enabled and ready %}
+<form method="post" action="/portal/onboarding/activate"><input type="hidden" name="token" value="{{token}}"><input type="hidden" name="confirm" value="yes"><button type="submit">{{'Check or complete activation' if activation.mission else 'Activate my AI workforce'}}</button></form>
+<p class="fine">Creates a private first draft and queues one encrypted specialist mission. Repeating this action does not create duplicates. No public post or ad spend.</p>
+{% else %}<p>Save your priorities and authorise private autonomous work before activation. Worker readiness is required.</p>{% endif %}
+<p><a href="/portal/studio?token={{token|urlencode}}">View content</a> · <a href="/portal/workforce?token={{token|urlencode}}">View workforce</a> · <a href="/portal/growth?token={{token|urlencode}}">Measure results</a></p></div>
+<div class="card"><h2>4. Connect your business channels</h2>
 <p>Only connect accounts you administer. Provider availability depends on VAYRAI's central permissions. You never need to enter VAYRAI developer credentials.</p>
 <div class="cards">{% for p in providers %}<article class="card"><h3>{{p.name}}</h3><p>{{p.status}}</p>{% if p.ready %}<a class="button alt" href="/portal/social?token={{token|urlencode}}">Connect or manage</a>{% endif %}</article>{% endfor %}</div>
 <p class="fine">You can skip social connection and use private content preparation and website planning. Connected does not mean a post has been delivered.</p>
@@ -40,6 +60,7 @@
 <ol><li><a href="/portal/nexus/intelligence?token={{token|urlencode}}">Add approved, non-sensitive business knowledge</a> (optional).</li><li><a href="/portal/growth?token={{token|urlencode}}">Record your actual starting metrics</a> — do not invent a baseline.</li><li><a href="/portal/studio?token={{token|urlencode}}">Review private creative drafts</a> and <a href="/portal/workforce?token={{token|urlencode}}">review specialist missions</a> when available.</li><li><a href="/portal/autopilot?token={{token|urlencode}}">Manage advanced operating permissions</a> for hosted campaigns and enquiry acknowledgements.</li></ol>
 <a class="button" href="/portal?token={{token|urlencode}}">Open your private workspace</a>
 </div>
+<div class="card"><h2>Your first week</h2><ol><li>Day 1: save priorities, create your first private draft and queue your first specialist mission.</li><li>Days 2–3: review actual deliverables and connect supported business accounts.</li><li>Days 4–7: monitor your recorded activity, add measured baseline data and select your next improvement.</li></ol><p class="fine">This is a recommended schedule, not a record of completed work. Ongoing studio tasks and reports run only under the saved operating permissions.</p></div>
 <p class="fine">This is a guided setup, not a guarantee of customers or revenue. Provider approvals and real account connections are required for external distribution. <a href="mailto:support@vayrai.com">Need help?</a></p>
 </section>
 {% endblock %}
