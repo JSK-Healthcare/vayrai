@@ -1,5 +1,6 @@
 """Read-only production browser checks. No login, form submission or external actions."""
-import os
+import os,time,json
+import httpx
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -11,6 +12,26 @@ ROUTES=("/", "/assessment", "/subscription", "/portal/access", "/workforce", "/n
         "/markets", "/website-audit", "/intelligence", "/intelligence/try",
         "/test-centre", "/guides/business-automation", "/terms", "/privacy", "/data-processing")
 WIDTHS=(1440,768,390,320)
+EXPECTED=os.getenv("VAYRAI_QA_RELEASE","").strip()
+def health():
+    try:
+        with httpx.Client(timeout=10,follow_redirects=False,trust_env=False) as h:
+            r=h.get(BASE+"/health",headers={"Cache-Control":"no-cache"})
+            j=r.json() if r.status_code==200 else {}
+            return r.status_code==200 and j.get("status")=="ok" and (not EXPECTED or j.get("release")==EXPECTED)
+    except (httpx.HTTPError,ValueError):return False
+def stable_release():
+    # The earlier QA started while Render was switching instances. Require
+    # consecutive successful health probes on the intended release.
+    deadline=time.monotonic()+480
+    consecutive=0
+    while time.monotonic()<deadline:
+        consecutive=consecutive+1 if health() else 0
+        if consecutive>=3:return
+        time.sleep(5)
+    raise RuntimeError("Public origin or expected release unavailable; no visual certification")
+stable_release()
+print("VAYRAI_QA origin="+BASE+" expected_release="+EXPECTED,flush=True)
 out=Path("visual-qa")
 out.mkdir(exist_ok=True)
 failures=[]
@@ -20,12 +41,20 @@ with sync_playwright() as p:
         page=browser.new_page(viewport={"width":width,"height":900},reduced_motion="reduce")
         for route in ROUTES:
             try:
-                response=page.goto(BASE+route,wait_until="domcontentloaded",timeout=25000)
+                response=None
+                for attempt in range(3):
+                    response=page.goto(BASE+route,wait_until="load",timeout=25000)
+                    if response and response.status==200:break
+                    if not response or response.status not in (502,503,504):break
+                    time.sleep(3*(attempt+1))
                 assert response and response.status==200, f"HTTP {response.status if response else 'none'}"
+                assert health(),"origin or release changed during test"
+                page.evaluate("document.fonts.ready")
                 header=page.locator("nav.site-nav .brand-lockup img")
                 footer=page.locator("footer .brand-lockup img")
                 for logo in (header,footer):
                     logo.wait_for(state="visible",timeout=4000)
+                    logo.evaluate("(img) => img.decode()")
                     assert logo.evaluate("(img) => img.complete && img.naturalWidth > 0"),"logo unavailable"
                 assert page.locator("link[href*='brand-system.css']").count()==1,"missing design system"
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"),"horizontal overflow"
@@ -40,9 +69,13 @@ with sync_playwright() as p:
                     page.screenshot(path=str(out/f'{route.strip("/").replace("/","-") or "home"}-{width}.png'),full_page=True,timeout=15000)
                 print(f"PASS {route} {width}",flush=True)
             except Exception as exc:
+                try:page.screenshot(path=str(out/f'FAIL-{route.strip("/").replace("/","-") or "home"}-{width}.png'),full_page=True,timeout=5000)
+                except Exception:pass
                 failures.append((route,width,type(exc).__name__,str(exc)[:180]))
                 print(f"FAIL {route} {width}: {type(exc).__name__}: {str(exc)[:180]}",flush=True)
         page.close()
     browser.close()
 print(f"Visual checks: {len(ROUTES)*len(WIDTHS)-len(failures)} passed, {len(failures)} failed",flush=True)
+(out/"results.json").write_text(json.dumps({"origin":BASE,"release":EXPECTED,"passed":len(ROUTES)*len(WIDTHS)-len(failures),"total":len(ROUTES)*len(WIDTHS),"failures":failures},indent=2))
+assert health(),"Release changed at end of visual QA"
 assert not failures,failures
