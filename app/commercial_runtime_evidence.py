@@ -4,7 +4,7 @@ import os
 import re
 import ssl
 import smtplib
-from email.message import EmailMessage
+from . import branded_mail
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -31,11 +31,7 @@ def email_probe():
         return
     with os.fdopen(fd,"w") as f:f.write(datetime.now(timezone.utc).isoformat())
     try:
-        msg=EmailMessage()
-        msg["From"]=os.environ["SMTP_FROM"].strip()
-        msg["To"]=recipient
-        msg["Subject"]="VAYRAI commercial delivery verification "+nonce
-        msg.set_content("Internal VAYRAI email delivery test. No subscription, charge, or customer account was created.")
+        msg=branded_mail.build(os.environ["SMTP_FROM"].strip(),recipient,"VAYRAI commercial delivery verification "+nonce,"Internal VAYRAI email delivery test. No subscription, charge, or customer account was created.")
         if os.getenv("SMTP_USE_TLS","true").lower()!="true":raise RuntimeError("TLS required")
         with smtplib.SMTP(os.environ["SMTP_HOST"],int(os.getenv("SMTP_PORT","587")),timeout=15) as server:
             server.ehlo()
