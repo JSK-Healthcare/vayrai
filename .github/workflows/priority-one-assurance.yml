@@ -33,7 +33,11 @@ jobs:
           python-version: '3.11'
       - run: python -m pip install -r requirements.txt pip-audit
       - name: Independent vulnerability database dependency check
-        run: python -m pip_audit --strict --format json --output dependency-audit.json
+        run: |
+          result=0
+          python -m pip_audit --strict --format json --output dependency-audit.json || result=$?
+          python -c 'import json; d=json.load(open("dependency-audit.json")); print([(p["name"],p["version"],[(v["id"],v["fix_versions"]) for v in p.get("vulns",[])]) for p in d["dependencies"] if p.get("vulns")])'
+          exit "$result"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
