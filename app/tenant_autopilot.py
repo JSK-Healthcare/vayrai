@@ -42,7 +42,11 @@ def create_daily(c,t,day):
     audience=workforce.INDUSTRIES[settings(c,t)["industry"]]+" customers"
     caption,media=content_studio._copy("linkedin",topic,audience,"educational","")
     # Public copy is a controlled template, never unreviewed model output or private knowledge.
-    caption=("Considering your next step? "+topic+".\n\nWrite down your requirements, ask about the process, confirm costs and timelines directly with the business, and compare the available options. Submit an enquiry if you would like to discuss your needs.")
+    guidance={"retail":"Compare product specifications, delivery options and return terms. Ask which product is suitable for your needs.",
+              "services":"Describe the work you need, the intended outcome, timeline and questions about scope. Ask about the consultation process.",
+              "hospitality":"Check dates, party size, accessibility requirements and booking or cancellation terms before making arrangements.",
+              "other":"Write down your requirements, confirm the process, costs and timelines directly with the business, and compare available options."}
+    caption=("Considering your next step? "+topic+".\n\n"+guidance[settings(c,t)["industry"]]+" Submit an enquiry if you would like to discuss your needs.")
     stamp=datetime.now(timezone.utc).isoformat()
     c.execute("BEGIN IMMEDIATE")
     try:
@@ -125,7 +129,7 @@ async def loop(db,send_mail,smtp_configured,site):
         try:
             now=datetime.now(timezone.utc);day=now.date().isoformat()
             with db() as c:
-                rows=c.execute("SELECT id FROM tenants WHERE status IN ('active','cancelled','complimentary') AND paused=0 AND plan='professional' AND NOT EXISTS(SELECT 1 FROM counters WHERE key='tenant:auto:'||tenants.id||':work:'||?) AND NOT EXISTS(SELECT 1 FROM counters WHERE key='tenant:auto:'||tenants.id||':enabled' AND count=0) ORDER BY id LIMIT 30",(day,)).fetchall()
+                rows=c.execute("SELECT id FROM tenants WHERE status IN ('active','cancelled','complimentary') AND paused=0 AND plan='professional' AND (status='complimentary' OR (paid_until>? AND EXISTS(SELECT 1 FROM payment_receipts p WHERE p.tenant_id=tenants.id))) AND NOT EXISTS(SELECT 1 FROM counters WHERE key='tenant:auto:'||tenants.id||':work:'||?) AND NOT EXISTS(SELECT 1 FROM counters WHERE key='tenant:auto:'||tenants.id||':enabled' AND count=0) ORDER BY id LIMIT 30",(now.isoformat(),day)).fetchall()
             for r in rows:
                 try:await work(db,r[0],day)
                 except Exception as exc:print("VAYRAI_TENANT_AUTOPILOT work_error="+type(exc).__name__,flush=True)
@@ -140,7 +144,7 @@ async def loop(db,send_mail,smtp_configured,site):
                     except Exception as exc:print("VAYRAI_TENANT_AUTOPILOT ack_error="+type(exc).__name__,flush=True)
                 if now.astimezone(SAST).hour>=18:
                     with db() as c:
-                        recipients=c.execute("SELECT id FROM tenants WHERE status IN ('active','cancelled','complimentary') AND paused=0 AND plan='professional' AND NOT EXISTS(SELECT 1 FROM counters WHERE key='tenant:auto:'||tenants.id||':report:'||?) AND NOT EXISTS(SELECT 1 FROM counters WHERE key='tenant:auto:'||tenants.id||':reports' AND count=0) AND NOT EXISTS(SELECT 1 FROM counters WHERE key='tenant:auto:'||tenants.id||':enabled' AND count=0) ORDER BY id LIMIT 30",(day,)).fetchall()
+                        recipients=c.execute("SELECT id FROM tenants WHERE status IN ('active','cancelled','complimentary') AND paused=0 AND plan='professional' AND (status='complimentary' OR (paid_until>? AND EXISTS(SELECT 1 FROM payment_receipts p WHERE p.tenant_id=tenants.id))) AND NOT EXISTS(SELECT 1 FROM counters WHERE key='tenant:auto:'||tenants.id||':report:'||?) AND NOT EXISTS(SELECT 1 FROM counters WHERE key='tenant:auto:'||tenants.id||':reports' AND count=0) AND NOT EXISTS(SELECT 1 FROM counters WHERE key='tenant:auto:'||tenants.id||':enabled' AND count=0) ORDER BY id LIMIT 30",(now.isoformat(),day)).fetchall()
                     for r in recipients:
                         try:await report(db,r[0],send_mail,site,day)
                         except Exception as exc:print("VAYRAI_TENANT_AUTOPILOT report_error="+type(exc).__name__,flush=True)
