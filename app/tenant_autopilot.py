@@ -159,6 +159,10 @@ async def loop(db,send_mail,smtp_configured,site):
             for r in rows:
                 try:await work(db,r[0],day)
                 except Exception as exc:print("VAYRAI_TENANT_AUTOPILOT work_error="+type(exc).__name__,flush=True)
+            try:
+                from . import enterprise_evidence
+                await enterprise_evidence.scheduled_tick(db)
+            except Exception as exc:print("VAYRAI_TENANT_AUDIT error="+type(exc).__name__,flush=True)
             if smtp_configured():
                 with db() as c:
                     ack_rows=c.execute("SELECT l.tenant_id,l.id FROM leads l WHERE EXISTS(SELECT 1 FROM counters WHERE key='tenant:auto:'||l.tenant_id||':ack-consent:'||l.id AND count=1) AND NOT EXISTS(SELECT 1 FROM counters WHERE key='tenant:auto:'||l.tenant_id||':ack-sent:'||l.id) AND created_at>=? ORDER BY created_at LIMIT 30",((now-timedelta(days=1)).isoformat(),)).fetchall()
