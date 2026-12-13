@@ -258,7 +258,7 @@ async def security_headers(request: Request, call_next):
         # Signed webhooks stay available if new checkout is paused.
         allowed_posts={"/subscribe","/checkout/resume","/paypal/webhook","/portal/access",
                        "/portal/workforce/action","/internal/workforce/tick",
-                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/onboarding","/portal/onboarding/activate","/portal/evidence","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage","/portal/social/instagram/verify","/portal/social/youtube/start","/portal/social/youtube/remove"}
+                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/onboarding","/portal/onboarding/activate","/portal/evidence","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage","/portal/social/instagram/verify","/portal/social/youtube/start","/portal/social/youtube/remove","/portal/social/threads/start","/portal/social/threads/remove"}
         if omni2.enabled():
             allowed_posts.update({"/portal/nexus/knowledge","/portal/omni/action","/portal/growth","/portal/operations","/portal/studio/draft","/portal/studio/review","/portal/nexus/action","/portal/omni2/intake"})
             if os.getenv("OMNI2_CRM_INTAKE_ENABLED")=="true" and re.fullmatch(r"/lead/[A-Za-z0-9_-]{12,64}",request.url.path):allowed_posts.add(request.url.path)
@@ -1154,8 +1154,8 @@ async def tenant_onboarding(request:Request,token:str="",saved:str=""):
     try:
         data=tenant_social.listing(t["id"])
         more=tenant_social_extra.listing(t["id"]) if tenant_social.enabled() else {"accounts":[],"jobs":[]}
-        from . import youtube_identity
-        providers=social_connections.catalog(data,more,social_connections.instagram_records(t["id"]),youtube_identity.listing(t["id"]))
+        from . import youtube_identity,threads_identity
+        providers=social_connections.catalog(data,more,social_connections.instagram_records(t["id"]),youtube_identity.listing(t["id"]),threads_identity.listing(t["id"]))
         connected=sum(p["connected"] for p in providers)
     except Exception:
         social_unavailable=True
@@ -1301,13 +1301,57 @@ async def subscriber_social(request:Request,token:str=""):
     more=extra.listing(t["id"]) if tenant_social.enabled() else {"accounts":[],"jobs":[]}
     from . import social_connections
     instagram=social_connections.instagram_records(t["id"])
-    from . import youtube_identity
+    from . import youtube_identity,threads_identity
     youtube=youtube_identity.listing(t["id"])
-    response=page("tenant_social.html",request,token=token,configured=tenant_social.configured(),data=data,extra=more,bsky_ready=extra.bsky_ready(),li_ready=extra.li_ready(),providers=social_connections.catalog(data,more,instagram,youtube),instagram=instagram,youtube=youtube,youtube_ready=youtube_identity.ready(),instagram_status=request.query_params.get("instagram_status",""))
+    threads=threads_identity.listing(t["id"])
+    response=page("tenant_social.html",request,token=token,configured=tenant_social.configured(),data=data,extra=more,bsky_ready=extra.bsky_ready(),li_ready=extra.li_ready(),providers=social_connections.catalog(data,more,instagram,youtube,threads),threads=threads,threads_ready=threads_identity.ready(),instagram=instagram,youtube=youtube,youtube_ready=youtube_identity.ready(),instagram_status=request.query_params.get("instagram_status",""))
     response.headers["Cache-Control"]="private, no-store"
     response.headers["X-Robots-Tag"]="noindex, nofollow"
     response.headers["Referrer-Policy"]="no-referrer"
     return response
+
+@app.post("/portal/social/threads/start")
+async def subscriber_threads_start(request:Request,token:str=Form(...)):
+    from . import threads_identity as th
+    social_origin(request);throttle(request,"threads-start",5)
+    t=nexus_tenant(token)
+    with db() as c:
+        if not tenant_autopilot_eligible(c,t["id"]):raise HTTPException(403,"Social workspace unavailable")
+    try:url,browser=th.start(t["id"])
+    except ValueError:raise HTTPException(503,"Threads application awaiting approval") from None
+    response=page("tenant_threads_continue.html",request,authorise_url=url)
+    response.set_cookie(th.COOKIE,browser,max_age=900,secure=True,httponly=True,samesite="lax",path="/")
+    return response
+
+@app.get("/portal/social/threads/callback",response_class=HTMLResponse)
+async def subscriber_threads_callback(request:Request,state:str="",code:str="",error:str=""):
+    from . import threads_identity as th
+    throttle(request,"threads-callback",10)
+    try:
+        tid=th.take(state,request.cookies.get(th.COOKIE,""))
+        if error:raise ValueError("Authorisation declined")
+        with db() as c:
+            if not tenant_autopilot_eligible(c,tid):raise ValueError("Account inactive")
+        identity=await th.exchange(code)
+        with db() as c:
+            if not tenant_autopilot_eligible(c,tid):raise ValueError("Account inactive")
+        th.save(tid,identity)
+        message="Threads identity verified for 24 hours. Return to your private workspace. No post was published and no access token was retained."
+    except Exception as exc:
+        print("VAYRAI_THREADS identity_check="+type(exc).__name__,flush=True)
+        message="Threads identity could not be verified. Reopen your workspace and check permission."
+    response=page("message.html",request,title="Threads authorisation result",message=message)
+    response.delete_cookie(th.COOKIE,path="/",secure=True,httponly=True,samesite="lax")
+    return response
+
+@app.post("/portal/social/threads/remove")
+async def subscriber_threads_remove(request:Request,token:str=Form(...)):
+    from . import threads_identity as th
+    social_origin(request);throttle(request,"threads-remove",10)
+    t=nexus_tenant(token)
+    try:th.remove(t["id"])
+    except ValueError:raise HTTPException(422,"Identity storage unavailable") from None
+    return RedirectResponse("/portal/social?token="+quote(token),status_code=303)
 
 @app.post("/portal/social/youtube/start")
 async def subscriber_youtube_start(request:Request,token:str=Form(...)):
