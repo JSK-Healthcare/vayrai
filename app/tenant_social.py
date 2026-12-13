@@ -45,8 +45,8 @@ def store():
     try:
         c.execute("PRAGMA busy_timeout=10000")
         c.executescript("""CREATE TABLE IF NOT EXISTS oauth(state TEXT PRIMARY KEY, browser TEXT NOT NULL, tenant TEXT NOT NULL, expires INTEGER NOT NULL, stage TEXT NOT NULL, payload BLOB);
-        CREATE TABLE IF NOT EXISTS accounts(tenant TEXT NOT NULL, page TEXT NOT NULL UNIQUE, label TEXT NOT NULL, token BLOB NOT NULL, status TEXT NOT NULL, connected TEXT NOT NULL, auto INTEGER NOT NULL, PRIMARY KEY(tenant,page));
-        CREATE TABLE IF NOT EXISTS jobs(tenant TEXT NOT NULL, page TEXT NOT NULL, day TEXT NOT NULL, studio_id TEXT NOT NULL, state TEXT NOT NULL, receipt TEXT, updated TEXT NOT NULL, metrics TEXT, observed TEXT, PRIMARY KEY(tenant,page,day));
+        CREATE TABLE IF NOT EXISTS accounts(tenant TEXT NOT NULL, page TEXT NOT NULL UNIQUE, label TEXT NOT NULL, token BLOB NOT NULL, status TEXT NOT NULL, connected TEXT NOT NULL, auto INTEGER NOT NULL, scanned TEXT, PRIMARY KEY(tenant,page));
+        CREATE TABLE IF NOT EXISTS jobs(tenant TEXT NOT NULL, page TEXT NOT NULL, day TEXT NOT NULL, studio_id TEXT NOT NULL, state TEXT NOT NULL, receipt TEXT, updated TEXT NOT NULL, metrics TEXT, observed TEXT, metrics_attempt TEXT, PRIMARY KEY(tenant,page,day));
         CREATE INDEX IF NOT EXISTS social_jobs_recent ON jobs(tenant,day);
         """)
         yield c
@@ -120,7 +120,7 @@ def choose(t,state,browser,page,automatic):
             if not item:raise ValueError("Page not authorised")
             if c.execute("SELECT 1 FROM accounts WHERE page=? AND tenant<>?",(page,t)).fetchone():raise ValueError("Page unavailable for this workspace")
             if not c.execute("SELECT 1 FROM accounts WHERE page=? AND tenant=?",(page,t)).fetchone() and c.execute("SELECT COUNT(*) FROM accounts WHERE tenant=?",(t,)).fetchone()[0]>=3:raise ValueError("Maximum three pages per workspace")
-            c.execute("INSERT INTO accounts VALUES(?,?,?,?,?,?,?) ON CONFLICT(tenant,page) DO UPDATE SET label=excluded.label,token=excluded.token,status='connected',connected=excluded.connected,auto=excluded.auto",
+            c.execute("INSERT INTO accounts(tenant,page,label,token,status,connected,auto) VALUES(?,?,?,?,?,?,?) ON CONFLICT(tenant,page) DO UPDATE SET label=excluded.label,token=excluded.token,status='connected',connected=excluded.connected,auto=excluded.auto",
                       (t,page,item["name"],encode(t,"facebook:"+page,item["token"]),"connected",stamp(),int(automatic)))
             c.execute("DELETE FROM oauth WHERE state=?",(r["state"],))
             c.execute("COMMIT")
@@ -150,7 +150,11 @@ def totals(t,day):
     rows=listing(t)["jobs"]
     today=[x for x in rows if x["day"]==day]
     observed=[x for x in rows if x["state"]=="published" and x["metrics"] is not None]
-    return {"published":sum(x["state"]=="published" for x in today),"review":sum(x["state"] in ("review","claimed") for x in today),"observed_posts":len(observed),"reactions":sum(x["metrics"].get("reactions",0) for x in observed),"comments":sum(x["metrics"].get("comments",0) for x in observed),"shares":sum(x["metrics"].get("shares",0) for x in observed)}
+    out={"published":sum(x["state"]=="published" for x in today),"review":sum(x["state"] in ("review","claimed") for x in today),"observed_posts":len(observed)}
+    for k in ("reactions","comments","shares"):
+        values=[x["metrics"][k] for x in observed if k in x["metrics"]]
+        out[k]=sum(values) if values else None
+    return out
 def social_caption(c,t,day):
     if not tenant_autopilot.gate(c,t):return None
     ident=tenant_autopilot.post_id(t,day)
@@ -170,7 +174,7 @@ def claim(t,page,day,ident):
             r=c.execute("SELECT * FROM accounts WHERE tenant=? AND page=? AND status='connected' AND auto=1",(t,page)).fetchone()
             if not r or c.execute("SELECT 1 FROM jobs WHERE tenant=? AND page=? AND day=?",(t,page,day)).fetchone():c.execute("COMMIT");return None
             token=decode(t,"facebook:"+page,r["token"])
-            c.execute("INSERT INTO jobs VALUES(?,?,?,?,?,NULL,?,NULL,NULL)",(t,page,day,ident,"claimed",stamp()))
+            c.execute("INSERT INTO jobs(tenant,page,day,studio_id,state,updated) VALUES(?,?,?,?,?,?)",(t,page,day,ident,"claimed",stamp()))
             c.execute("COMMIT");return token
         except Exception:c.execute("ROLLBACK");raise
 def finish(t,page,day,state,receipt=None,revoked=False):
@@ -226,6 +230,16 @@ def self_check():
     assert valid_nonce(secrets.token_urlsafe(32))
     assert valid_id("123456789") and not valid_id("123/ feed")
     assert CALLBACK.startswith(ORIGIN+"/portal/")
+    if enabled():
+        blob=encode("test-tenant-a","test","example")
+        assert decode("test-tenant-a","test",blob)=="example"
+        try:decode("test-tenant-b","test",blob)
+        except ValueError:pass
+        else:raise AssertionError("Cross-tenant record binding failed")
+        with store() as c:
+            for table in ("oauth","accounts","jobs"):
+                c.execute("SELECT COUNT(*) FROM "+table).fetchone()
+        print("VAYRAI_TENANT_SOCIAL self_check=passed",flush=True)
 async def loop(db):
     self_check()
     print("VAYRAI_TENANT_SOCIAL ready meta_configured="+str(configured()).lower(),flush=True)
@@ -236,13 +250,17 @@ async def loop(db):
                 with store() as c:
                     c.execute("DELETE FROM oauth WHERE expires<?",(int(time.time()),))
                     c.execute("UPDATE jobs SET state='review' WHERE state='claimed' AND updated<?",((clock-timedelta(minutes=10)).isoformat(),))
-                    accounts=[dict(r) for r in c.execute("SELECT a.tenant,a.page FROM accounts a WHERE a.status='connected' AND a.auto=1 AND NOT EXISTS(SELECT 1 FROM jobs j WHERE j.tenant=a.tenant AND j.page=a.page AND j.day=?) ORDER BY a.tenant,a.page LIMIT 25",(day,))]
-                    observations=[dict(r) for r in c.execute("SELECT j.tenant,j.page,j.receipt,j.day FROM jobs j JOIN accounts a ON a.tenant=j.tenant AND a.page=j.page WHERE j.state='published' AND a.status='connected' AND j.day>=? AND (j.observed IS NULL OR j.observed<?) ORDER BY COALESCE(j.observed,''),j.day DESC LIMIT 15",((clock.date()-timedelta(days=7)).isoformat(),(clock-timedelta(hours=12)).isoformat()))]
+                    accounts=[dict(r) for r in c.execute("SELECT a.tenant,a.page FROM accounts a WHERE a.status='connected' AND a.auto=1 AND NOT EXISTS(SELECT 1 FROM jobs j WHERE j.tenant=a.tenant AND j.page=a.page AND j.day=?) ORDER BY COALESCE(a.scanned,''),a.tenant,a.page LIMIT 25",(day,))]
+                    observations=[dict(r) for r in c.execute("SELECT j.tenant,j.page,j.receipt,j.day FROM jobs j JOIN accounts a ON a.tenant=j.tenant AND a.page=j.page WHERE j.state='published' AND a.status='connected' AND j.day>=? AND (j.metrics_attempt IS NULL OR j.metrics_attempt<?) ORDER BY COALESCE(j.metrics_attempt,''),j.day DESC LIMIT 15",((clock.date()-timedelta(days=7)).isoformat(),(clock-timedelta(hours=12)).isoformat()))]
                 # Daily window starts 10:00 SAST; no burst catch-up of old posts.
                 if clock.astimezone(tenant_autopilot.SAST).hour>=10:
                     for a in accounts:
-                        try:await publish(db,a["tenant"],a["page"],day)
+                        try:
+                            with store() as c:c.execute("UPDATE accounts SET scanned=? WHERE tenant=? AND page=?",(stamp(),a["tenant"],a["page"]))
+                            await publish(db,a["tenant"],a["page"],day)
                         except Exception as exc:print("VAYRAI_SOCIAL publish_error="+type(exc).__name__,flush=True)
-                for a in observations:await metrics(db,a["tenant"],a["page"],a["receipt"],a["day"])
+                for a in observations:
+                    with store() as c:c.execute("UPDATE jobs SET metrics_attempt=? WHERE tenant=? AND page=? AND day=?",(stamp(),a["tenant"],a["page"],a["day"]))
+                    await metrics(db,a["tenant"],a["page"],a["receipt"],a["day"])
         except Exception as exc:print("VAYRAI_SOCIAL error="+type(exc).__name__,flush=True)
         await asyncio.sleep(300)
