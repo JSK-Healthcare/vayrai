@@ -10,7 +10,7 @@ from datetime import datetime, timezone, timedelta
 
 PLATFORMS = ("linkedin","facebook","instagram","x","threads","tiktok","youtube","pinterest")
 TONES = ("professional","warm","educational","confident")
-MONTHLY_PREVIEW_LIMITS = {"professional":40,"starter":12,"growth":40}
+EDITORIAL_PLANS = frozenset(("professional", "starter", "growth"))
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS studio_posts (
  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL,
@@ -46,11 +46,10 @@ def _text(value, field, limit=140):
 
 def _quota(conn, tenant):
     plan=tenant["plan"]
-    limit=MONTHLY_PREVIEW_LIMITS.get(plan,0)
-    if not limit: raise ValueError("Content Studio is not enabled for this plan")
+    if plan not in EDITORIAL_PLANS: raise ValueError("Content Studio is not enabled for this plan")
     used=conn.execute("SELECT COUNT(*) FROM studio_posts WHERE tenant_id=? AND created_at>=?",
                       (tenant["id"], utc().strftime("%Y-%m-01"))).fetchone()[0]
-    return {"used":used,"limit":limit,"remaining":max(0,limit-used)}
+    return {"used":used,"limit":None,"remaining":None}
 
 def _copy(platform, topic, audience, tone, facts):
     # Deliberately steer clear of testimonials, numerical promises and unverified claims.
@@ -81,8 +80,7 @@ def create(conn, tenant, data):
     facts=data.get("facts","")
     facts=_text(facts,"verified facts",400) if facts and isinstance(facts,str) else ""
     if data.get("facts") and not facts:raise ValueError("Invalid facts")
-    quota=_quota(conn,tenant)
-    if quota["remaining"]<1:raise ValueError("Monthly editorial draft limit reached")
+    if tenant["plan"] not in EDITORIAL_PLANS:raise ValueError("Content Studio is not enabled for this plan")
     caption,media=_copy(p,topic,audience,tone,facts)
     id=uuid.uuid4().hex; t=stamp()
     conn.execute("INSERT INTO studio_posts(id,tenant_id,platform,topic,audience,tone,caption,media_brief,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
