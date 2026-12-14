@@ -41,8 +41,14 @@ async def inspect(url,client=None):
     url=canonical(url)
     async def run(c):
         params=[("url",url),("strategy","mobile"),*[("category",x) for x in CATEGORIES]]
-        # Anonymous quota only; no paid API keys or fallback.
-        async with c.stream("GET",API,params=params,headers={"Accept":"application/json"}) as r:
+        # Optional restricted project key; do not use the OAuth client secret.
+        # Header transport keeps the key out of URLs and request logs.
+        headers={"Accept":"application/json"}
+        key=os.getenv("PAGESPEED_API_KEY","").strip()
+        if key:
+            if not re.fullmatch(r"[A-Za-z0-9_-]{20,200}",key):raise ValueError("Invalid API key configuration")
+            headers["X-Goog-Api-Key"]=key
+        async with c.stream("GET",API,params=params,headers=headers) as r:
             r.raise_for_status()
             raw=bytearray()
             async for chunk in r.aiter_bytes():
