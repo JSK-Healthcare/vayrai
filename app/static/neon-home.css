@@ -110,3 +110,10 @@ body:has(.neon-home) .neon-footer-grid{display:grid;grid-template-columns:1.65fr
 
 /* Contain the decorative full-page waves within the homepage width. */
 .neon-home{overflow-x:clip}
+
+/* Official artwork is a standalone, uncropped visual; no overlapping layers. */
+.neon-hero{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.neon-hero-visual{grid-template-columns:minmax(0,1fr);grid-template-areas:"brand" "dashboard" "wave";max-width:650px;margin-inline:auto;width:100%;gap:24px}
+.official-hero-brand{grid-area:brand;display:block;width:100%;height:auto;max-width:510px;justify-self:center;object-fit:contain;border-radius:18px;border:1px solid #16445b;box-shadow:0 15px 48px #0006}
+.neon-hero-visual .neon-dashboard{animation:none;max-width:510px;justify-self:center}
+@media(max-width:850px){.neon-hero{grid-template-columns:minmax(0,1fr)}.neon-hero-visual{grid-template-areas:"brand" "dashboard" "wave"}}
