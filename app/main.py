@@ -1286,7 +1286,16 @@ async def tenant_campaign(request:Request,public_id:str):
     return response
 
 def social_origin(request):
-    if request.headers.get("origin")!="https://www.vayrai.com":raise HTTPException(403,"Open the secure www.vayrai.com customer portal to continue.")
+    # no-referrer on the private portal can cause native form POSTs to have
+    # Origin: null. Fetch Metadata is browser-controlled; only same-origin
+    # navigation may use this fallback. Each handler still checks its private
+    # form token and customer entitlement before acting.
+    origin=request.headers.get("origin")
+    site=request.headers.get("sec-fetch-site")
+    if request.url.hostname=="www.vayrai.com" and site in (None,"same-origin") and (
+        origin=="https://www.vayrai.com" or (origin in (None,"null") and site=="same-origin")):
+        return
+    raise HTTPException(403,"Open the secure www.vayrai.com customer portal to continue.")
 
 @app.get("/portal/social",response_class=HTMLResponse)
 async def subscriber_social(request:Request,token:str=""):
