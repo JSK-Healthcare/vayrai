@@ -92,6 +92,8 @@ def test_private_workbench_http(monkeypatch,tmp_path):
         return {"id":"a"}
     monkeypatch.setattr(main,"nexus_tenant",tenant)
     with TestClient(main.app,base_url="https://www.vayrai.com") as h:
+        with main.db() as c:
+            c.execute("INSERT INTO tenants(id,email,business,plan,status,created_at) VALUES(?,?,?,?,?,?)",("a","example@example.test","Synthetic business","professional","active",main.iso()))
         assert h.get("/portal/growth-workbench").status_code==403
         assert h.get("/portal/growth-workbench",params={"token":"private-test"}).status_code==200
         fields={"token":"private-test","action":"import","source":"gsc","consent":"yes","week":week(),"currency":"","clicks":"10","impressions":"500"}
