@@ -2,7 +2,7 @@
 Durable bounded jobs; no private evidence is transmitted to providers.
 Only fixed, permission-scoped read-only external actions are executable.
 """
-import asyncio,json,os,uuid,time
+import asyncio,json,os,uuid,time,hashlib,re
 from datetime import datetime,timezone,timedelta
 import httpx
 from . import omni3,omni3_execution as execution,model_router,free_generation,global_visibility
@@ -76,11 +76,13 @@ async def infer(db,role,job):
                 if not model_router.reserve(c,m,brand_rollout=(m.provider=="openrouter")):continue
             attempted.add(m.provider)
             day=model_router.day()
+            started=time.monotonic();receipt=None
             try:
                 if m.provider=="openrouter":
                     out=await free_generation.generate(client,"omni3_agent",facts)
                     if out.get("result")!="passed_zero_cost_structured_output":raise ValueError("Unverified free output")
                     result=out["draft"];label=out.get("model") or "free router"
+                    receipt={"generation_id":out.get("provider_generation_id"),"reported_cost_usd":out.get("reported_cost_usd"),"output_sha256":out.get("output_sha256")}
                 else:
                     result=await model_router.request(m,"omni3_agent",facts,client);label=m.label
             except Exception as exc:
@@ -88,7 +90,7 @@ async def infer(db,role,job):
                 last_reason=free_generation.safe_error(exc)
                 continue
             with db() as c:model_router.outcome(c,m,True,day)
-            return {"provider":m.provider,"model":label,"output":result,"observed_at":now().isoformat()},"validated"
+            return {"provider":m.provider,"model":label,"output":result,"observed_at":now().isoformat(),"receipt":receipt,"role_id":role["id"],"attempt":job["attempts"],"duration_ms":round((time.monotonic()-started)*1000),"assignment_sha256":hashlib.sha256(json.dumps(facts,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()).hexdigest()},"validated"
     return None,last_reason
 async def scoped_action(db,role):
     # Tool arguments derive from the registered role, NEVER from model text.
@@ -124,14 +126,21 @@ def finish(db,job,result,reason,action):
 def summary(c,private=False):
     latest=c.execute("SELECT MAX(run_day) FROM growth_director_drafts WHERE channel LIKE 'os_model3_%'").fetchone()[0]
     rows=c.execute("SELECT headline,body,state FROM growth_director_drafts WHERE run_day=? AND channel LIKE 'os_model3_%' ORDER BY channel",(latest,)).fetchall() if latest else []
-    validated=0;attempts=0;external=0;passed=0;providers=set();states={};details=[]
+    validated=0;attempts=0;external=0;passed=0;providers=set();states={};details=[];receipts=set();receipt_roles=0
     for row in rows:
         d=json.loads(row["body"]);r=d.get("model_result");a=d.get("action") or {}
         states[row["state"]]=states.get(row["state"],0)+1;attempts+=int(d.get("attempts",0))
-        if r:validated+=1;providers.add(r["provider"])
+        if r:
+            validated+=1;providers.add(r["provider"])
+            proof=r.get("receipt") or {}
+            gen=proof.get("generation_id")
+            output=r.get("output")
+            digest=hashlib.sha256(json.dumps(output,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()).hexdigest()
+            if isinstance(gen,str) and re.fullmatch(r"gen-[A-Za-z0-9_-]{1,180}",gen) and gen not in receipts and proof.get("reported_cost_usd")=="0.00" and proof.get("output_sha256")==digest and r.get("role_id")==d.get("role_id") and row["state"]=="completed":
+                receipts.add(gen);receipt_roles+=1
         external+=int(a.get("external_requests",0));passed+=int(a.get("success") is True)
         if private:details.append({"role":row["headline"],"state":row["state"],"model_result":r,"last_status":d.get("last_status"),"action":a})
-    out={"round_started":str(latest) if latest else None,"jobs":len(rows),"model_powered_roles":validated,"attempts":attempts,"providers":sorted(providers),"states":states,"external_read_attempts":external,"external_read_passes":passed,"external_write_actions":0,"daily_attempt_cap":DAILY_CAP}
+    out={"round_started":str(latest) if latest else None,"jobs":len(rows),"model_powered_roles":validated,"attempts":attempts,"providers":sorted(providers),"states":states,"external_read_attempts":external,"external_read_passes":passed,"external_write_actions":0,"daily_attempt_cap":DAILY_CAP,"provider_receipt_roles":receipt_roles,"legacy_or_missing_receipt_roles":validated-receipt_roles,"registered_roles":100,"evidence_scope":"Independent provider calls; not 100 distinct model architectures or independent third-party certification."}
     if private:out["details"]=details
     return out
 def self_check():
