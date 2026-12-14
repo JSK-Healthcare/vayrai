@@ -5,6 +5,7 @@ from datetime import datetime,timezone,timedelta
 from . import nexus_intelligence,tenant_autopilot,omni2,business_ops,growth_scorecard,workforce
 
 KINDS={"assessment":"Full imported assessment","audit":"Observed public website diagnostic","commerce":"Commerce aggregate import","email":"Opt-in email aggregate import"}
+KINDS.update({"growth-ga4":"Google Analytics 4 aggregate evidence","growth-gsc":"Search Console aggregate evidence","growth-shopify":"Shopify aggregate evidence","growth-woocommerce":"WooCommerce aggregate evidence","growth-crm":"CRM aggregate evidence","growth-campaign":"Campaign economics aggregate evidence"})
 def ident(t,k):return hashlib.sha256(("enterprise-evidence-v1:"+t+":"+k).encode()).hexdigest()[:32]
 def save(c,t,k,body):
     if k not in KINDS or not isinstance(body,str) or not 1<=len(body)<=24000:raise ValueError("Invalid evidence")
