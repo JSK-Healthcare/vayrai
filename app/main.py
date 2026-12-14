@@ -218,6 +218,8 @@ from . import global_visibility, omni3, omni3_execution, omni3_models, omni3_int
 
 @asynccontextmanager
 async def visibility_lifespan(app_instance):
+    from . import homepage_video
+    await asyncio.to_thread(homepage_video.prepare)
     async with lifespan(app_instance):
         tasks=[]
         if os.getenv("APP_ENV")=="production" and os.getenv("GLOBAL_VISIBILITY_ENABLED","true")=="true":
@@ -256,6 +258,15 @@ async def visibility_lifespan(app_instance):
             if tasks:await asyncio.gather(*tasks,return_exceptions=True)
 
 app = FastAPI(title="VAYRAI — Self-Service Growth Automation", docs_url=None, redoc_url=None, lifespan=visibility_lifespan)
+@app.api_route("/static/vayrai-homepage-intro.mp4", methods=["GET","HEAD"], include_in_schema=False)
+async def homepage_intro_media():
+    from . import homepage_video
+    from fastapi.responses import FileResponse
+    if not homepage_video.ready():
+        raise HTTPException(404, "Introduction video unavailable")
+    return FileResponse(homepage_video.FILE, media_type="video/mp4",
+                        headers={"Cache-Control":"public, max-age=86400","X-Content-Type-Options":"nosniff"})
+
 app.mount('/static',StaticFiles(directory=str(BASE/'static')),name='static')
 
 @app.middleware("http")
@@ -2335,9 +2346,11 @@ ASSESSMENT_LABELS={"industry":"What kind of business do you run?","goal":"What w
 
 @app.get("/",response_class=HTMLResponse)
 async def welcome_home(request:Request):
+    from . import homepage_video
+    context = {"services":SERVICES, "homepage_video_ready":homepage_video.ready()}
     if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true":
-        return page("welcome.html",request,services=SERVICES,variant="A")
-    return tracked_landing(request,"welcome.html",services=SERVICES)
+        return page("welcome.html",request,variant="A",**context)
+    return tracked_landing(request,"welcome.html",**context)
 
 @app.get("/assessment",response_class=HTMLResponse)
 async def free_assessment(request:Request):
