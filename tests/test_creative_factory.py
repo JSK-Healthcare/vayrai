@@ -57,3 +57,29 @@ def test_summary_does_not_double_count_receipts():
         c.execute("INSERT INTO growth_director_drafts VALUES(?,?,?,?,?)",("2026-12-14","os_model3_"+rid,rid,json.dumps({"role_id":rid,"model_result":result}),"completed"))
     s=om.summary(c)
     assert s["model_powered_roles"]==3 and s["provider_receipt_roles"]==1 and s["legacy_or_missing_receipt_roles"]==2
+
+def test_upgrade_preserves_local_pack_and_quota(monkeypatch,tmp_path):
+    from app import brand_media,autonomy,commercial_growth
+    from datetime import datetime,timezone
+    d=datetime.now(timezone.utc).date().isoformat()
+    directory=tmp_path/d;directory.mkdir()
+    original=directory/"creative-pack.zip"
+    with zipfile.ZipFile(original,"w") as z:z.writestr("manifest.json",json.dumps({"image_background":"local graphics"}))
+    old=original.read_bytes();calls=[]
+    monkeypatch.setattr(brand_media,"root",lambda:tmp_path)
+    monkeypatch.setattr(nm,"ready",lambda:True)
+    monkeypatch.setattr(cf,"enabled",lambda:True)
+    monkeypatch.setattr(autonomy,"emergency_stopped",lambda c:False)
+    monkeypatch.setattr(commercial_growth,"reserve_once",lambda c,k:True)
+    @contextmanager
+    def db():yield None
+    async def image(db):
+        calls.append("neural");return Image.new("RGB",(256,256))
+    async def sleep(n):pass
+    monkeypatch.setattr(nm,"generate",image)
+    monkeypatch.setattr(asyncio,"sleep",sleep)
+    monkeypatch.setattr(cf,"render",lambda p,b,s:(b"fixture archive",{"image_background":s}))
+    asyncio.run(cf.verify_neural_upgrade(db))
+    asyncio.run(cf.verify_neural_upgrade(db))
+    assert calls==["neural"] and original.read_bytes()==old
+    assert (directory/"neural-creative-pack.zip").read_bytes()==b"fixture archive"
