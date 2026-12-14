@@ -51,10 +51,10 @@ def scene(size,brand,headline,sub,style=0,official=False,background=None):
         txt,f=lines(d,brand,w-2*pad-30,max(24,w//23),2)
         d.multiline_text((pad+15,pad+18),"\n".join(txt),font=f,fill="#45ebde",spacing=4)
     d.rounded_rectangle((pad+12,int(h*.34),w-pad-12,int(h*.79)),radius=18,fill="#08182c")
-    txt,f=lines(d,headline,w-2*pad-56,max(34,w//15),3)
+    txt,f=lines(d,headline,w-2*pad-56,min(max(34,w//15),max(24,h//14)),3)
     y=int(h*.37);d.multiline_text((pad+28,y),"\n".join(txt),font=f,fill="#f4fbff",spacing=5)
     y+=len(txt)*(f.size+7)+18
-    txt,f=lines(d,sub,w-2*pad-56,max(20,w//27),3)
+    txt,f=lines(d,sub,w-2*pad-56,min(max(20,w//27),max(18,h//25)),3)
     if y+len(txt)*(f.size+5)>int(h*.79):raise ValueError("Creative copy exceeds layout")
     d.multiline_text((pad+28,y),"\n".join(txt),font=f,fill="#bddce4",spacing=5)
     d.rounded_rectangle((pad+25,int(h*.84),w-pad-25,int(h*.86)),radius=4,fill="#1bd9cc")
