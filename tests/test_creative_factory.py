@@ -83,3 +83,33 @@ def test_upgrade_preserves_local_pack_and_quota(monkeypatch,tmp_path):
     asyncio.run(cf.verify_neural_upgrade(db))
     assert calls==["neural"] and original.read_bytes()==old
     assert (directory/"neural-creative-pack.zip").read_bytes()==b"fixture archive"
+
+def test_cloudflare_brand_only_route(monkeypatch):
+    from app import omni3,omni3_execution
+    for k,v in {"AI_ENABLED":"false","OMNI3_CF_BRAND_INFERENCE_ENABLED":"true","CREATIVE_CF_FREE_ONLY_CONFIRMED":"true","MODEL_CLOUDFLARE_TERMS_REVIEWED":"true","PRIVACY_TERMS_APPROVED":"true","NEXUS_DURABLE_STORAGE_VERIFIED":"true","NEXUS_PUBLIC_DEMO_ONLY":"false","CLOUDFLARE_ACCOUNT_ID":"a"*32,"CLOUDFLARE_AI_TOKEN":"synthetic-token"}.items():
+        monkeypatch.setenv(k,v)
+    assert not model_router.gate()
+    assert model_router.cloudflare_brand_ready()
+    assert om.daily_cap()==15
+    role=omni3.catalog()[0]
+    facts={"role":role["id"],"role_name":role["name"],"department":role["department"],"assignment":role["action"],"evidence":"missing","risk":omni3_execution.risk(role)}
+    calls=[]
+    def provider(r):
+        calls.append(r.url.host)
+        assert r.url.host=="api.cloudflare.com"
+        assert r.headers["Authorization"]=="Bearer synthetic-token"
+        payload=json.loads(r.content)
+        assert payload["model"]==model_router.MODELS["cloudflare"].model and payload["max_tokens"]==1000
+        assert payload["response_format"]=={"type":"json_object"} and "tools" not in payload
+        assert json.loads(payload["messages"][1]["content"])==facts
+        return httpx.Response(200,json={"id":"cf-test-receipt","choices":[{"finish_reason":"stop","message":{"content":json.dumps({k:"Draft" for k in model_router.KEYS})}}]})
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(provider)) as c:
+            with pytest.raises(ValueError):await model_router.cloudflare_brand_request({**facts,"private":"forbidden"},c)
+            result=await model_router.cloudflare_brand_request(facts,c)
+            assert result["provider_request_id"]=="cf-test-receipt"
+            assert result["output"]["summary"]=="Draft"
+            monkeypatch.setenv("CREATIVE_CF_FREE_ONLY_CONFIRMED","false")
+            with pytest.raises(ValueError):await model_router.cloudflare_brand_request(facts,c)
+    asyncio.run(run())
+    assert calls==["api.cloudflare.com"] and om.daily_cap()==12
