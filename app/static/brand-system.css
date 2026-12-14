@@ -61,3 +61,26 @@ footer .social-items a{margin:0}
 @media(max-width:900px){nav.site-nav{flex-wrap:wrap;justify-content:space-between}.site-nav .navlinks{justify-content:flex-start;gap:12px 16px}.site-nav .brand-lockup{margin-right:auto}main .split{grid-template-columns:1fr}}
 @media(max-width:580px){nav.site-nav{padding:16px var(--va-gutter);align-items:flex-start}.brand-lockup img{width:40px;height:40px}.brand-lockup .brand-name{font-size:1.35rem}.site-nav .navlinks{justify-content:flex-start;gap:12px;font-size:.83rem}.site-nav .tools-menu{position:fixed;left:var(--va-gutter);right:var(--va-gutter);top:auto;width:auto;max-width:none;z-index:100}.site-nav .nav-cta{white-space:normal}main#main-content{padding-top:22px}main .card{padding:20px}main .cards{grid-template-columns:1fr}main .card form button{justify-self:stretch}main .assessment-card{padding:20px}body:has(.neon-home) .neon-home .neon-section{padding-top:34px}footer .social-footer{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
+
+/* Permanent VAYRAI master-brand identity, 2026-12-14. Keep semantic
+   success/warning colours and third-party channel marks intact. */
+:root{--va-navy:#04121f;--va-deep:#020d18;--va-surface:#0a2234;--va-cyan:#00dce8;--va-cyan-light:#6af8ff;--va-white:#f5fbff;--va-muted:#b9d3e1;--mint:#00dce8;--turquoise:#00dce8;--teal:#0e9fb6;--royal:#1986db;--text:#f5fbff;--muted:#b9d3e1}
+body:not(:has(.assessment)):not(:has(.welcome:not(.neon-home))){background:radial-gradient(ellipse at 90% 0,#092d49,var(--va-navy) 55%),var(--va-deep)}
+.brand-lockup .brand-name span{color:var(--va-cyan)}
+.brand-lockup .brand-tagline{color:var(--va-muted)}
+.brand-lockup img[src$="vayrai-brand-mark.png"]{border-radius:9px;object-fit:contain;background:var(--va-navy)}
+body:has(.assessment) .brand-lockup .brand-name span,body:has(.welcome:not(.neon-home)) .brand-lockup .brand-name span{color:#087987}
+body:has(.assessment) .brand-lockup .brand-tagline,body:has(.welcome:not(.neon-home)) .brand-lockup .brand-tagline{color:#506e7a}
+body:not(:has(.assessment)):not(:has(.welcome:not(.neon-home))) .button:not(.alt),body:not(:has(.assessment)):not(:has(.welcome:not(.neon-home))) main button:not(.alt){background:linear-gradient(110deg,#69f5ff,var(--va-cyan));color:#031624}
+.neon-home .neon-solution.neon-marketing{background:linear-gradient(145deg,#103146,#071725);border-color:#257b91}
+.neon-home .neon-solution .neon-icon,.neon-home .neon-feature .neon-icon,.neon-home .neon-agent-row a .neon-icon{color:var(--va-cyan-light)}
+.brand-master-artwork{margin:0;min-width:0;width:min(100%,620px);justify-self:center;position:relative;isolation:isolate}
+.brand-master-artwork img{display:block;width:100%;height:auto;aspect-ratio:1;object-fit:contain;border-radius:clamp(12px,2vw,24px);border:1px solid #17546a;box-shadow:0 16px 45px #0005,0 0 20px #00dce81a}
+.neon-home .neon-hero:has(.brand-master-artwork){gap:clamp(22px,4vw,60px);grid-template-columns:minmax(0,1fr) minmax(0,1.1fr)}
+.brand-workspace-preview{display:grid;grid-template-columns:minmax(0,.75fr) minmax(0,1.25fr);align-items:center;gap:clamp(20px,3vw,40px);padding:clamp(24px,4vw,44px);margin:0 0 30px;border:1px solid #225a71;border-radius:20px;background:#071c2b}
+.brand-workspace-preview .neon-hero-visual{display:grid;grid-template-columns:minmax(0,1fr) minmax(75px,.3fr);gap:12px;align-items:center;min-height:0;overflow:hidden}
+.brand-workspace-preview .neon-dashboard{position:relative;top:auto;left:auto;width:100%;transform:none;animation:none;grid-column:1;grid-row:1;min-width:0;box-shadow:0 0 15px #00dce830}
+.brand-workspace-preview .neon-face{position:relative;top:auto;right:auto;width:100%;height:auto;aspect-ratio:160/226;object-fit:contain;grid-column:2;grid-row:1;mask-image:none;border-radius:10px;filter:none}
+.brand-workspace-preview .aurora-orbit{display:none}
+@media(max-width:850px){.neon-home .neon-hero:has(.brand-master-artwork),.brand-workspace-preview{grid-template-columns:1fr}.brand-master-artwork{max-width:540px}.brand-workspace-preview .neon-hero-visual{width:100%;max-width:620px;justify-self:center}}
+@media(max-width:480px){.brand-workspace-preview{padding:16px}.brand-workspace-preview .neon-hero-visual{grid-template-columns:1fr}.brand-workspace-preview .neon-face{display:none}}

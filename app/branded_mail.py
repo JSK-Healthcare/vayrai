@@ -1,13 +1,23 @@
 """One common, privacy-preserving branded mail layout for VAYRAI SMTP messages."""
 import html,io,re
 from functools import lru_cache
+from pathlib import Path
 from email.message import EmailMessage
 from email.utils import parseaddr,formataddr
 from PIL import Image,ImageDraw
 
 @lru_cache(maxsize=1)
 def logo_png():
-    # Rasterise the existing VAYRAI mark's geometry for email clients that block SVG.
+    # The approved artwork is served from the same repository-owned brand assets.
+    approved=Path(__file__).resolve().parent/"static"/"vayrai-brand-mark.png"
+    if approved.is_file():
+        with Image.open(approved) as source:
+            image=source.convert("RGBA")
+            image.thumbnail((192,192),Image.Resampling.LANCZOS)
+            out=io.BytesIO()
+            image.save(out,format="PNG")
+            return out.getvalue()
+    # Rasterise the fallback mark for email clients that block SVG.
     scale=3
     image=Image.new("RGBA",(96*scale,96*scale))
     def point(x,y):return (round(x*scale),round(y*scale))
@@ -46,10 +56,10 @@ def build(sender,dest,subject,content):
     markup=f"""<!doctype html><html lang="en"><body style="margin:0;background:#eef3f6;font-family:Arial,sans-serif;color:#183341">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#eef3f6"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:620px;background:#fff;border:1px solid #dce6ec;border-radius:16px;overflow:hidden">
-<tr><td style="background:#071a2c;padding:25px 30px"><table role="presentation" cellspacing="0" cellpadding="0"><tr><td style="padding-right:12px"><img src="cid:vayrai-logo" width="48" height="48" alt="VAYRAI" style="display:block"></td><td><span style="font-size:25px;font-weight:bold;letter-spacing:2px;color:#fff">VAYR<span style="color:#35dfb3">AI</span></span><br><span style="color:#b6d6df;font-size:12px">AI-powered business growth</span></td></tr></table></td></tr>
-<tr><td style="height:4px;background:#35dfb3"></td></tr>
+<tr><td style="background:#071a2c;padding:25px 30px"><table role="presentation" cellspacing="0" cellpadding="0"><tr><td style="padding-right:12px"><img src="cid:vayrai-logo" width="48" height="48" alt="VAYRAI" style="display:block"></td><td><span style="font-size:25px;font-weight:bold;letter-spacing:2px;color:#fff">V<span style="color:#00dce8">A</span>YR<span style="color:#00dce8">A</span>I</span><br><span style="color:#b6d6df;font-size:12px">AI-powered business growth</span></td></tr></table></td></tr>
+<tr><td style="height:4px;background:#00dce8"></td></tr>
 <tr><td style="padding:30px;font-size:15px;line-height:1.75"><h1 style="font-size:23px;line-height:1.3;color:#102e3c;margin:0 0 20px">{title}</h1>{action}{body}</td></tr>
-<tr><td style="padding:22px 30px;background:#f1f7f8;color:#4b6573;font-size:12px;line-height:1.6"><strong>VAYRAI · Your growth. Automated.</strong><br><a href="https://www.vayrai.com" style="color:#087c76">www.vayrai.com</a> · <a href="mailto:support@vayrai.com" style="color:#087c76">support@vayrai.com</a><br>Private access links are confidential. No tracking pixel is included.</td></tr></table></td></tr></table></body></html>"""
+<tr><td style="padding:22px 30px;background:#f1f7f8;color:#4b6573;font-size:12px;line-height:1.6"><strong>VAYRAI · AI-powered business growth</strong><br><a href="https://www.vayrai.com" style="color:#087c76">www.vayrai.com</a> · <a href="mailto:support@vayrai.com" style="color:#087c76">support@vayrai.com</a><br>Private access links are confidential. No tracking pixel is included.</td></tr></table></td></tr></table></body></html>"""
     msg.add_alternative(markup,subtype="html")
     msg.get_payload()[-1].add_related(logo_png(),maintype="image",subtype="png",cid="<vayrai-logo>",disposition="inline",filename="vayrai-logo.png")
     return msg
