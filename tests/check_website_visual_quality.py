@@ -65,9 +65,16 @@ with sync_playwright() as p:
                 if route=="/":
                     artwork=page.locator(".cinematic-stage .cinematic-intro")
                     artwork.wait_for(state="visible",timeout=4000)
-                    artwork.evaluate("(img) => img.decode()")
-                    assert artwork.evaluate("(img) => img.naturalWidth > 0 && img.currentSrc.endsWith('vayrai-orbital-v.svg')"),"Reduced-motion artwork unavailable"
-                    assert artwork.get_attribute("src").endswith("vayrai-cinematic-intro.gif")
+                    if artwork.evaluate("(el) => el.tagName")== "VIDEO":
+                        assert artwork.locator("source").get_attribute("src")=="/static/vayrai-homepage-intro.mp4"
+                        assert artwork.locator("track[kind=captions]").count()==1
+                        assert artwork.evaluate("(v) => v.controls && v.muted && v.playsInline"),"Video accessibility controls missing"
+                        with httpx.Client(timeout=15,follow_redirects=False,trust_env=False) as h:
+                            with h.stream("GET",BASE+"/static/vayrai-homepage-intro.mp4",headers={"Range":"bytes=0-1023"}) as media:
+                                assert media.status_code in (200,206) and "video/mp4" in media.headers.get("content-type",""),"Video delivery unavailable"
+                    else:
+                        artwork.evaluate("(img) => img.decode()")
+                        assert artwork.evaluate("(img) => img.naturalWidth > 0 && img.currentSrc.endsWith('vayrai-orbital-v.svg')"),"Reduced-motion or fallback artwork unavailable"
                     boxes=[page.locator(sel).bounding_box() for sel in (".neon-hero-copy",".cinematic-stage")]
                     for a in boxes:
                         assert a and a["width"]>0 and a["height"]>0
