@@ -66,3 +66,28 @@ def test_private_test_gate(monkeypatch):
     with pytest.raises(ValueError):yt.start("other-tenant")
     monkeypatch.setenv("YOUTUBE_PRIVATE_TEST_ENABLED","false")
     assert not yt.ready(yt.pilot_access.ID)
+
+
+@pytest.mark.parametrize("origin,site,host,allowed",[
+    ("https://www.vayrai.com","same-origin","www.vayrai.com",True),
+    ("null","same-origin","www.vayrai.com",True),
+    (None,"same-origin","www.vayrai.com",True),
+    ("null","cross-site","www.vayrai.com",False),
+    ("null","same-site","www.vayrai.com",False),
+    ("null",None,"www.vayrai.com",False),
+    ("https://evil.example","same-origin","www.vayrai.com",False),
+    ("https://www.vayrai.com","cross-site","www.vayrai.com",False),
+    ("https://www.vayrai.com","same-origin","vayrai.com",False),
+])
+def test_social_form_origin(origin,site,host,allowed):
+    from app.main import social_origin
+    from starlette.requests import Request
+    from fastapi import HTTPException
+    headers=[(b"host",host.encode())]
+    if origin is not None:headers.append((b"origin",origin.encode()))
+    if site is not None:headers.append((b"sec-fetch-site",site.encode()))
+    r=Request({"type":"http","scheme":"https","method":"POST","path":"/portal/social/youtube/start","headers":headers,"server":(host,443)})
+    if allowed:social_origin(r)
+    else:
+        with pytest.raises(HTTPException) as exc:social_origin(r)
+        assert exc.value.status_code==403
