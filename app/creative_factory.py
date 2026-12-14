@@ -103,3 +103,30 @@ def private_plan(c,t,post):
     if not r:raise ValueError("Unknown private draft")
     return plan(t["business"],r["topic"],r["audience"])
 def brand_plan():return plan("VAYRAI","AI-powered business growth","Business leaders",True)
+
+async def daily(db,day):
+    """One private public-brand production pack per day; safe local fallback."""
+    import asyncio
+    from . import brand_media,neural_media,autonomy,commercial_growth
+    from datetime import date
+    if not enabled() or date.fromisoformat(day).isoformat()!=day: return None
+    dest=brand_media.root()/day
+    dest.mkdir(parents=True,exist_ok=True)
+    target=dest/"creative-pack.zip"
+    if target.is_file():return None
+    with db() as c:
+        if autonomy.emergency_stopped(c) or not commercial_growth.reserve_once(c,"creative:brand-pack:"+day):return None
+    bg=None;source=None
+    if neural_media.ready():
+        try:bg=await neural_media.generate(db);source=neural_media.MODEL
+        except (ValueError,OSError,RuntimeError,TimeoutError, __import__("httpx").HTTPError):
+            print("VAYRAI_CREATIVE neural_background_unavailable",flush=True)
+    data,manifest=await asyncio.to_thread(render,brand_plan(),bg,source)
+    with db() as c:
+        if autonomy.emergency_stopped(c):return None
+    with tempfile.NamedTemporaryFile(dir=dest,delete=False) as f:
+        tmp=Path(f.name);f.write(data)
+    try:os.replace(tmp,target)
+    finally:tmp.unlink(missing_ok=True)
+    for p in sorted(brand_media.root().glob("????-??-??/creative-pack.zip"),reverse=True)[7:]:p.unlink(missing_ok=True)
+    return manifest
