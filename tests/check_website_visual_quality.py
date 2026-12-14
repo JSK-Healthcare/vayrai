@@ -59,7 +59,11 @@ with sync_playwright() as p:
                 assert page.locator("link[href*='brand-system.css']").count()==1,"missing design system"
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"),"horizontal overflow"
                 if route=="/":
-                    boxes=[page.locator(s).bounding_box() for s in (".neon-dashboard",".neon-face",".aurora-orbit")]
+                    artwork=page.locator(".official-hero-brand")
+                    artwork.wait_for(state="visible",timeout=4000)
+                    artwork.evaluate("(img) => img.decode()")
+                    assert artwork.evaluate("(img) => img.naturalWidth > 0 && img.src.includes('vayrai-official-brand.webp')"),"official brand artwork unavailable"
+                    boxes=[page.locator(s).bounding_box() for s in (".neon-dashboard",".official-hero-brand",".aurora-orbit")]
                     for i,a in enumerate(boxes):
                         assert a and a["width"]>0 and a["height"]>0
                         assert a["x"]>=-1 and a["x"]+a["width"]<=width+2
