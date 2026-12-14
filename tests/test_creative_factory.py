@@ -1,0 +1,59 @@
+import io,json,zipfile,sqlite3,hashlib,base64,asyncio
+from contextlib import contextmanager
+import pytest,httpx
+from PIL import Image
+from app import creative_factory as cf,neural_media as nm,omni3_models as om,free_generation as fg,model_router
+
+def test_actual_media_pack():
+    p=cf.plan("Example Business","A practical guide to better customer enquiries","Business owners")
+    data,m=cf.render(p)
+    assert m["duration_seconds"]==6 and m["review_required"] and not m["external_publication"]
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        for name,size in cf.SIZES.items():
+            b=z.read(name+".png")
+            with Image.open(io.BytesIO(b)) as im:assert im.size==size and im.format=="PNG"
+            assert hashlib.sha256(b).hexdigest()==m["assets"][name+".png"]["sha256"]
+        b=z.read("vertical-motion.mp4")
+        assert b"ftyp" in b[:64] and len(b)>1024
+        assert json.loads(z.read("manifest.json"))["image_background"]=="local graphics"
+
+def test_private_plan_isolation():
+    c=sqlite3.connect(":memory:");c.row_factory=sqlite3.Row
+    c.execute("CREATE TABLE studio_posts(id TEXT,tenant_id TEXT,topic TEXT,audience TEXT,state TEXT)")
+    post="a"*32
+    c.execute("INSERT INTO studio_posts VALUES(?,?,?,?,?)",(post,"a","A guide","Owners","draft"))
+    assert cf.private_plan(c,{"id":"a","business":"Example"},post)["topic"]=="A guide"
+    with pytest.raises(ValueError):cf.private_plan(c,{"id":"b","business":"Other"},post)
+    with pytest.raises(ValueError):cf.private_plan(c,{"id":"a","business":"Example"},"../test")
+
+def test_neural_image_approval_and_decode(monkeypatch):
+    monkeypatch.delenv("CREATIVE_NEURAL_IMAGE_ENABLED",raising=False)
+    assert not nm.ready()
+    @contextmanager
+    def db():raise AssertionError("No quota or network while disabled");yield None
+    with pytest.raises(ValueError):asyncio.run(nm.generate(db))
+    b=io.BytesIO();Image.new("RGB",(256,256)).save(b,format="PNG")
+    im=nm.decode({"success":True,"result":{"image":base64.b64encode(b.getvalue()).decode()}})
+    assert im.size==(256,256)
+    with pytest.raises(ValueError):nm.decode({"success":True,"result":{"image":"bad"}})
+
+def test_receipt_generation(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY","test-key")
+    def provider(r):
+        if r.url.path.endswith("/key"):return httpx.Response(200,json={"data":{"is_free_tier":True}})
+        return httpx.Response(200,json={"id":"gen-test-1","model":"test-model","usage":{"cost":0},"choices":[{"finish_reason":"stop","message":{"content":json.dumps({k:"draft" for k in model_router.KEYS})}}]})
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(provider)) as c:
+            return await fg.generate(c,"marketing",{"channel":"website","topic":"free assessment"})
+    r=asyncio.run(run())
+    assert r["provider_generation_id"]=="gen-test-1" and r["reported_cost_usd"]=="0.00" and len(r["output_sha256"])==64
+
+def test_summary_does_not_double_count_receipts():
+    c=sqlite3.connect(":memory:");c.row_factory=sqlite3.Row
+    c.execute("CREATE TABLE growth_director_drafts(run_day TEXT,channel TEXT,headline TEXT,body TEXT,state TEXT)")
+    output={"summary":"draft"};digest=hashlib.sha256(json.dumps(output,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()).hexdigest()
+    for i in range(3):
+        rid="role"+str(i);result={"provider":"openrouter","output":output,"role_id":rid,"receipt":{"generation_id":"gen-test","reported_cost_usd":"0.00","output_sha256":digest}} if i<2 else {"provider":"openrouter","output":output}
+        c.execute("INSERT INTO growth_director_drafts VALUES(?,?,?,?,?)",("2026-12-14","os_model3_"+rid,rid,json.dumps({"role_id":rid,"model_result":result}),"completed"))
+    s=om.summary(c)
+    assert s["model_powered_roles"]==3 and s["provider_receipt_roles"]==1 and s["legacy_or_missing_receipt_roles"]==2
