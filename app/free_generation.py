@@ -1,7 +1,7 @@
 """Bounded OpenRouter generation for synthetic public business examples only.
 No arbitrary prompts, customer records, external tools, or paid model selection.
 """
-import json, os, re
+import json, os, re, hashlib
 from decimal import Decimal, InvalidOperation
 import httpx
 from . import model_router
@@ -83,7 +83,9 @@ async def generate(c,task,answers,plain=False):
     # Display only a short, safe provider-reported model identifier, not credentials or raw metadata.
     if not isinstance(model,str) or not re.fullmatch(r"[A-Za-z0-9._:/-]{1,160}",model):
         model=None
-    return {"result":"passed_zero_cost_structured_output","draft":d,"model":model,"reported_cost_usd":"0.00"}
+    ident=data.get("id")
+    receipt=ident if isinstance(ident,str) and re.fullmatch(r"gen-[A-Za-z0-9_-]{1,180}",ident) else None
+    return {"result":"passed_zero_cost_structured_output","draft":d,"model":model,"reported_cost_usd":"0.00","provider_generation_id":receipt,"output_sha256":hashlib.sha256(json.dumps(d,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()).hexdigest()}
 
 def safe_error(e):
     if isinstance(e,ProbeError):return str(e)
