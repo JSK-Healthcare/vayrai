@@ -301,6 +301,15 @@ async def security_headers(request: Request, call_next):
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 templates = Jinja2Templates(directory=str(BASE / "templates"))
+# Repository-owned master identity. Missing binary assets keep the current mark
+# and homepage layout usable until the approved artwork is committed.
+templates.env.globals.update(
+    brand_slogan="AI-powered business growth",
+    brand_artwork_available=(BASE / "static" / "vayrai-brand.webp").is_file(),
+    brand_mark_path=("/static/vayrai-brand-mark.png"
+        if (BASE / "static" / "vayrai-brand-mark.png").is_file()
+        else "/static/vayrai-mark.svg"),
+)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tenants (
