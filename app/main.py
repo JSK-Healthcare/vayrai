@@ -258,7 +258,7 @@ async def security_headers(request: Request, call_next):
         # Signed webhooks stay available if new checkout is paused.
         allowed_posts={"/subscribe","/checkout/resume","/paypal/webhook","/portal/access",
                        "/portal/workforce/action","/internal/workforce/tick",
-                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/onboarding","/portal/onboarding/activate","/portal/evidence","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage","/portal/social/instagram/verify","/portal/social/youtube/start","/portal/social/youtube/remove","/portal/social/threads/start","/portal/social/threads/remove"}
+                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/onboarding","/portal/onboarding/activate","/portal/evidence","/portal/growth-workbench","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage","/portal/social/instagram/verify","/portal/social/youtube/start","/portal/social/youtube/remove","/portal/social/threads/start","/portal/social/threads/remove"}
         if omni2.enabled():
             allowed_posts.update({"/portal/nexus/knowledge","/portal/omni/action","/portal/growth","/portal/operations","/portal/studio/draft","/portal/studio/review","/portal/studio/local-pack","/portal/nexus/action","/portal/omni2/intake"})
             if os.getenv("OMNI2_CRM_INTAKE_ENABLED")=="true" and re.fullmatch(r"/lead/[A-Za-z0-9_-]{12,64}",request.url.path):allowed_posts.add(request.url.path)
@@ -1203,6 +1203,50 @@ async def tenant_activate(request:Request,token:str=Form(...),confirm:str=Form("
         with db() as c:plugplay.activate(c,t["id"])
     except ValueError as exc:raise HTTPException(409,str(exc))
     return RedirectResponse("/portal/onboarding?token="+quote(token)+"&activated=1",status_code=303)
+
+@app.get("/portal/growth-workbench",response_class=HTMLResponse)
+async def growth_workbench_page(request:Request,token:str=""):
+    from . import growth_workbench as gw
+    t=nexus_tenant(token)
+    if request.url.hostname!="www.vayrai.com":
+        return RedirectResponse("https://www.vayrai.com/portal/growth-workbench?token="+quote(token),status_code=303)
+    with db() as c:
+        if not gw.eligible(c,t["id"]):raise HTTPException(403,"Workspace unavailable")
+        result=gw.dashboard(c,t["id"])
+    return page("growth_workbench.html",request,token=token,result=result,sources=gw.SOURCES,markets=gw.MARKETS,currencies=sorted(gw.CURRENCIES),last_week=(growth_scorecard.week_start()-timedelta(days=7)).isoformat(),local=None,quality=None)
+
+@app.post("/portal/growth-workbench",response_class=HTMLResponse)
+async def growth_workbench_action(request:Request,token:str=Form(...),action:str=Form(...)):
+    from . import growth_workbench as gw
+    social_origin(request);throttle(request,"growth-workbench",12)
+    t=nexus_tenant(token)
+    data=await request.form()
+    if any(len(data.getlist(k))!=1 for k in data):raise HTTPException(422,"Duplicate fields")
+    local=quality=None
+    try:
+        with db() as c:
+            if not gw.eligible(c,t["id"]):raise ValueError("Workspace unavailable")
+            if action in ("import","remove"):
+                if data.get("consent")!="yes":raise ValueError("Explicit consent required")
+                source=str(data.get("source",""))
+                if source not in gw.SOURCES:raise ValueError("Invalid source")
+                if action=="import":
+                    fields=gw.SOURCES[source][1]
+                    if set(data)!={"token","action","consent","source","week","currency",*fields}:raise ValueError("Invalid fields")
+                    vals={k:int(str(data[k])) for k in fields}
+                    gw.save(c,t["id"],source,str(data["week"]),str(data["currency"]),vals,True)
+                else:
+                    if set(data)!={"token","action","consent","source"}:raise ValueError("Invalid fields")
+                    gw.remove(c,t["id"],source)
+                return RedirectResponse("/portal/growth-workbench?token="+quote(token),status_code=303)
+            elif action=="creative":
+                if set(data)!={"token","action","market","caption","alt"}:raise ValueError("Invalid fields")
+                local=gw.localize(str(data["market"]))
+                quality=gw.creative_review(str(data["caption"]),str(data["alt"]),str(data["market"]))
+            else:raise ValueError("Invalid operation")
+            result=gw.dashboard(c,t["id"])
+    except (ValueError,TypeError,KeyError,OverflowError):raise HTTPException(422,"Invalid or unavailable growth workbench operation") from None
+    return page("growth_workbench.html",request,token=token,result=result,sources=gw.SOURCES,markets=gw.MARKETS,currencies=sorted(gw.CURRENCIES),last_week=(growth_scorecard.week_start()-timedelta(days=7)).isoformat(),local=local,quality=quality)
 
 @app.get("/portal/evidence",response_class=HTMLResponse)
 async def tenant_evidence(request:Request,token:str=""):
