@@ -10,11 +10,11 @@ from urllib.parse import urlsplit
 import tempfile
 import httpx
 
-SIZE = 8548151
-SHA256 = "d1e29db60c5900539f332acf00df013e9647f149e0bea456c8385f1da1b07431"
-SOURCE_PATH = "/aws_pacific/avatar_tmp/66cbd412d7714437b9e20a7e5eb50dee/39d126fe52606bc8ac8eb3fa6ad6f5d1.mp4"
+SIZE = 8573312
+SHA256 = "957b47b31767d8858c12a13d2b9515ad55f57095bd273c203bdd83831076798b"
+SOURCE_PATH = "/aws_pacific/avatar_tmp/66cbd412d7714437b9e20a7e5eb50dee/605ae9bd82f00ba6ed44e95e9d6ebafb.mp4"
 PUBLIC_PATH = "/static/vayrai-homepage-intro.mp4"
-FILE = Path("/var/data/vayrai-public-media") / "vayrai-homepage-intro.mp4"
+FILE = Path("/var/data/vayrai-public-media") / "vayrai-homepage-intro-v2.mp4"
 _verified = False
 
 def ready():
