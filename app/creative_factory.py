@@ -130,3 +130,37 @@ async def daily(db,day):
     finally:tmp.unlink(missing_ok=True)
     for p in sorted(brand_media.root().glob("????-??-??/creative-pack.zip"),reverse=True)[7:]:p.unlink(missing_ok=True)
     return manifest
+
+async def verify_neural_upgrade(db):
+    """Once per UTC day, verify neural media if today's local pack predates activation.
+    Retain original pack and use the same durable neural request allowance.
+    """
+    import asyncio
+    from datetime import datetime,timezone
+    from . import brand_media,neural_media,autonomy,commercial_growth
+    await asyncio.sleep(15)
+    if not enabled() or not neural_media.ready():return
+    day=datetime.now(timezone.utc).date().isoformat()
+    dest=brand_media.root()/day
+    original=dest/"creative-pack.zip"
+    target=dest/"neural-creative-pack.zip"
+    if not original.is_file() or target.is_file():return
+    try:
+        with zipfile.ZipFile(original) as z:
+            with z.open("manifest.json") as f:
+                info=json.loads(f.read(32768))
+        if info.get("image_background")!="local graphics":return
+        with db() as c:
+            if autonomy.emergency_stopped(c) or not commercial_growth.reserve_once(c,"creative:upgrade:"+day):return
+        bg=await neural_media.generate(db)
+        data,manifest=await asyncio.to_thread(render,brand_plan(),bg,neural_media.MODEL)
+        with db() as c:
+            if autonomy.emergency_stopped(c):return
+        with tempfile.NamedTemporaryFile(dir=dest,delete=False) as f:
+            tmp=Path(f.name);f.write(data)
+        try:os.replace(tmp,target)
+        finally:tmp.unlink(missing_ok=True)
+        for p in sorted(brand_media.root().glob("????-??-??/neural-creative-pack.zip"),reverse=True)[7:]:p.unlink(missing_ok=True)
+        print("VAYRAI_NEURAL_MEDIA "+json.dumps({"status":"validated","background_dimensions":bg.size,"manifest":manifest},sort_keys=True),flush=True)
+    except Exception as exc:
+        print("VAYRAI_NEURAL_MEDIA status=not_verified reason="+type(exc).__name__,flush=True)
