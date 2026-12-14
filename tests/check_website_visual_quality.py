@@ -52,23 +52,28 @@ with sync_playwright() as p:
                 page.evaluate("document.fonts.ready")
                 header=page.locator("nav.site-nav .brand-lockup img")
                 footer=page.locator("footer .brand-lockup img")
-                for logo in (header,footer):
-                    logo.wait_for(state="visible",timeout=4000)
-                    logo.evaluate("(img) => img.decode()")
-                    assert logo.evaluate("(img) => img.complete && img.naturalWidth > 0"),"logo unavailable"
+                for lockup in (header,footer):
+                    assert lockup.count()==2,"Expected orbital mark and wordmark"
+                    for logo in lockup.all():
+                        logo.wait_for(state="visible",timeout=4000)
+                        logo.evaluate("(img) => img.decode()")
+                        assert logo.evaluate("(img) => img.complete && img.naturalWidth > 0"),"logo unavailable"
+                    assert lockup.nth(0).get_attribute("src").endswith("vayrai-orbital-v.svg")
+                    assert lockup.nth(1).get_attribute("src").endswith("vayrai-wordmark.svg")
                 assert page.locator("link[href*='brand-system.css']").count()==1,"missing design system"
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"),"horizontal overflow"
                 if route=="/":
-                    artwork=page.locator(".official-hero-brand")
+                    artwork=page.locator(".cinematic-stage .cinematic-intro")
                     artwork.wait_for(state="visible",timeout=4000)
                     artwork.evaluate("(img) => img.decode()")
-                    assert artwork.evaluate("(img) => img.naturalWidth > 0 && img.src.includes('vayrai-official-brand.webp')"),"official brand artwork unavailable"
-                    boxes=[page.locator(s).bounding_box() for s in (".neon-dashboard",".official-hero-brand",".aurora-orbit")]
-                    for i,a in enumerate(boxes):
+                    assert artwork.evaluate("(img) => img.naturalWidth > 0 && img.currentSrc.endsWith('vayrai-orbital-v.svg')"),"Reduced-motion artwork unavailable"
+                    assert artwork.get_attribute("src").endswith("vayrai-cinematic-intro.gif")
+                    boxes=[page.locator(sel).bounding_box() for sel in (".neon-hero-copy",".cinematic-stage")]
+                    for a in boxes:
                         assert a and a["width"]>0 and a["height"]>0
                         assert a["x"]>=-1 and a["x"]+a["width"]<=width+2
-                        for b in boxes[i+1:]:
-                            assert b and (a["x"]+a["width"]<=b["x"] or b["x"]+b["width"]<=a["x"] or a["y"]+a["height"]<=b["y"] or b["y"]+b["height"]<=a["y"]),"hero overlap"
+                    a,b=boxes
+                    assert a["x"]+a["width"]<=b["x"]+2 or b["x"]+b["width"]<=a["x"]+2 or a["y"]+a["height"]<=b["y"]+2 or b["y"]+b["height"]<=a["y"]+2,"hero overlap"
                 if route in ("/","/assessment","/subscription","/portal/access","/omni4"):
                     page.screenshot(path=str(out/f'{route.strip("/").replace("/","-") or "home"}-{width}.png'),full_page=True,timeout=15000)
                 print(f"PASS {route} {width}",flush=True)
