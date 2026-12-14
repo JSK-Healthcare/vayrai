@@ -1155,7 +1155,7 @@ async def tenant_onboarding(request:Request,token:str="",saved:str=""):
         data=tenant_social.listing(t["id"])
         more=tenant_social_extra.listing(t["id"]) if tenant_social.enabled() else {"accounts":[],"jobs":[]}
         from . import youtube_identity,threads_identity
-        providers=social_connections.catalog(data,more,social_connections.instagram_records(t["id"]),youtube_identity.listing(t["id"]),threads_identity.listing(t["id"]))
+        providers=social_connections.catalog(data,more,social_connections.instagram_records(t["id"]),youtube_identity.listing(t["id"]),threads_identity.listing(t["id"]),tenant_id=t["id"])
         connected=sum(p["connected"] for p in providers)
     except Exception:
         social_unavailable=True
@@ -1304,7 +1304,7 @@ async def subscriber_social(request:Request,token:str=""):
     from . import youtube_identity,threads_identity
     youtube=youtube_identity.listing(t["id"])
     threads=threads_identity.listing(t["id"])
-    response=page("tenant_social.html",request,token=token,configured=tenant_social.configured(),data=data,extra=more,bsky_ready=extra.bsky_ready(),li_ready=extra.li_ready(),providers=social_connections.catalog(data,more,instagram,youtube,threads),threads=threads,threads_ready=threads_identity.ready(),instagram=instagram,youtube=youtube,youtube_ready=youtube_identity.ready(),instagram_status=request.query_params.get("instagram_status",""))
+    response=page("tenant_social.html",request,token=token,configured=tenant_social.configured(),data=data,extra=more,bsky_ready=extra.bsky_ready(),li_ready=extra.li_ready(),providers=social_connections.catalog(data,more,instagram,youtube,threads,tenant_id=t["id"]),threads=threads,threads_ready=threads_identity.ready(),instagram=instagram,youtube=youtube,youtube_ready=youtube_identity.ready(t["id"]),instagram_status=request.query_params.get("instagram_status",""))
     response.headers["Cache-Control"]="private, no-store"
     response.headers["X-Robots-Tag"]="noindex, nofollow"
     response.headers["Referrer-Policy"]="no-referrer"
@@ -1375,10 +1375,11 @@ async def subscriber_youtube_callback(request:Request,state:str="",code:str="",e
         if error:raise ValueError("Authorisation declined")
         with db() as c:
             if not tenant_autopilot_eligible(c,t):raise ValueError("Account inactive")
-        channels=await yt.exchange(code,verifier)
+        channels=await yt.exchange(code,verifier,t)
         with db() as c:
             if not tenant_autopilot_eligible(c,t):raise ValueError("Account inactive")
         yt.save(t,channels)
+        print("VAYRAI_YOUTUBE identity_check=passed channels="+str(len(channels)),flush=True)
         message="YouTube channel identity verified for 24 hours. Return to your private customer workspace to see the result. No video was uploaded and no access token was retained."
     except Exception as exc:
         print("VAYRAI_YOUTUBE identity_check="+type(exc).__name__,flush=True)
