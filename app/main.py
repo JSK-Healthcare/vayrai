@@ -226,6 +226,9 @@ async def visibility_lifespan(app_instance):
             tasks.append(asyncio.create_task(omni3.loop(db,global_visibility.snapshot)))
             if omni3_execution.enabled():tasks.append(asyncio.create_task(omni3_execution.loop(db)))
             if omni3_models.enabled():tasks.append(asyncio.create_task(omni3_models.loop(db)))
+            if nextgen.flag("NEXTGEN_MEDIA_ENABLED"):
+                from . import creative_factory
+                tasks.append(asyncio.create_task(creative_factory.verify_neural_upgrade(db)))
             tasks.append(asyncio.create_task(omni3_integrations.loop(db,PP_MODE,SITE,paypal_plan_contract_valid)))
             if omni4.enabled():tasks.append(asyncio.create_task(omni4.loop(db)))
             if jsk_pilot.enabled():tasks.append(asyncio.create_task(jsk_pilot.loop(db)))
@@ -2635,11 +2638,11 @@ async def international_campaign(request:Request,language:str):
 @app.get("/internal/commercial/assets/{day}/{kind}")
 async def commercial_asset(request:Request,day:str,kind:str):
     if not owner_console.valid(request.headers.get("x-vayrai-dashboard-token","")):require_autonomy_access(request)
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}",day) or kind not in ("png","mp4","zip"):raise HTTPException(404,"Asset not available")
-    path=brand_media.root()/day/("creative-pack.zip" if kind=="zip" else "campaign."+kind)
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}",day) or kind not in ("png","mp4","zip","neural-zip"):raise HTTPException(404,"Asset not available")
+    path=brand_media.root()/day/("neural-creative-pack.zip" if kind=="neural-zip" else "creative-pack.zip" if kind=="zip" else "campaign."+kind)
     if not path.is_file():raise HTTPException(404,"Asset not available")
     from fastapi.responses import FileResponse
-    return FileResponse(path,media_type={"png":"image/png","mp4":"video/mp4","zip":"application/zip"}[kind],filename="vayrai-"+day+"."+kind,headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex"})
+    return FileResponse(path,media_type={"png":"image/png","mp4":"video/mp4","zip":"application/zip","neural-zip":"application/zip"}[kind],filename="vayrai-"+day+"."+kind,headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex"})
 
 @app.get("/omni4",response_class=HTMLResponse)
 async def omni4_public(request:Request):
