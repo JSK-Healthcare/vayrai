@@ -1265,7 +1265,7 @@ async def tenant_evidence(request:Request,token:str=""):
 async def tenant_evidence_action(request:Request,token:str=Form(...),action:str=Form(...),consent:str=Form(""),report:str=Form(""),website:str=Form(""),week:str=Form(""),currency:str=Form(""),orders:str=Form(""),revenue_cents:str=Form(""),refund_cents:str=Form(""),delivered:str=Form(""),clicks:str=Form(""),unsubscribes:str=Form("")):
     from . import enterprise_evidence as ev
     t=nexus_tenant(token)
-    if request.headers.get("origin") not in (SITE,"https://www.vayrai.com","https://vayrai.com"):raise HTTPException(403,"Same-site request required")
+    if not public_audit_origin(request):raise HTTPException(403,"Same-site request required")
     if consent!="yes":raise HTTPException(422,"Explicit consent required")
     throttle(request,"enterprise-evidence",8)
     try:
@@ -2708,10 +2708,17 @@ async def website_audit_page(request:Request):
     if not omni2.enabled():raise HTTPException(404,"Not available")
     return page("website_audit.html",request,ready=omni2.audit_ready(),reports=[])
 
+def public_audit_origin(request):
+    origin=request.headers.get("origin")
+    site=request.headers.get("sec-fetch-site")
+    if site not in (None,"same-origin"):return False
+    if origin in {SITE,"https://www.vayrai.com","https://vayrai.com"}:return True
+    return origin in (None,"null") and site=="same-origin" and request.url.hostname in ("www.vayrai.com","vayrai.com")
+
 @app.post("/website-audit",response_class=HTMLResponse)
 async def website_audit_run(request:Request,website:str=Form(...),competitor:str=Form(""),consent:str=Form(""),format:str=Form("")):
     if not omni2.audit_ready():raise HTTPException(503,"Live diagnostic unavailable")
-    if request.headers.get("origin") not in {SITE,"https://www.vayrai.com","https://vayrai.com"}:raise HTTPException(403,"Same-site request required")
+    if not public_audit_origin(request):raise HTTPException(403,"Same-site request required")
     if consent!="yes":raise HTTPException(422,"Explicit consent required")
     try:
         urls=[omni2.canonical(website)]
