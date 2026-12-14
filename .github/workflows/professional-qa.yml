@@ -20,13 +20,13 @@ jobs:
       - name: Compile application
         run: python -m compileall -q app scripts
       - name: Membership, database, billing, social and MIME regressions
-        run: python -m pytest -q tests/test_professional_membership_upgrade.py tests/test_postgres_stage.py tests/test_commercial_lifecycle_priority1.py tests/test_professional_billing.py tests/test_commercial_checkout_gates.py tests/test_paypal_sandbox.py tests/test_universal_social_connections.py tests/test_youtube_identity.py tests/test_launch_expansion.py
+        run: python -m pytest -q tests/test_professional_membership_upgrade.py tests/test_postgres_stage.py tests/test_commercial_lifecycle_priority1.py tests/test_professional_billing.py tests/test_commercial_checkout_gates.py tests/test_paypal_sandbox.py tests/test_universal_social_connections.py tests/test_youtube_identity.py tests/test_launch_expansion.py tests/test_omni2.py tests/test_growth_workbench.py
         env:
           BILLING_CHECKOUT_ENABLED: 'false'
           PAYPAL_MODE: sandbox
           AUTONOMY_ENABLED: 'false'
           CONTENT_AUTOPUBLISH_ENABLED: 'false'
-      - name: Verify browser scripts and privacy-preserving social origin gate
+      - name: Verify browser scripts and growth-workbench regression gate
         run: |
           node --check app/static/assessment-pro.js
           node --check app/static/assessment-transfer.js
