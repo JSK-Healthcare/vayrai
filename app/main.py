@@ -260,7 +260,7 @@ async def security_headers(request: Request, call_next):
                        "/portal/workforce/action","/internal/workforce/tick",
                        "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/onboarding","/portal/onboarding/activate","/portal/evidence","/portal/growth-workbench","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage","/portal/social/instagram/verify","/portal/social/youtube/start","/portal/social/youtube/remove","/portal/social/threads/start","/portal/social/threads/remove"}
         if omni2.enabled():
-            allowed_posts.update({"/portal/nexus/knowledge","/portal/omni/action","/portal/growth","/portal/operations","/portal/studio/draft","/portal/studio/review","/portal/studio/local-pack","/portal/nexus/action","/portal/omni2/intake"})
+            allowed_posts.update({"/portal/nexus/knowledge","/portal/omni/action","/portal/growth","/portal/operations","/portal/studio/draft","/portal/studio/review","/portal/studio/local-pack","/portal/studio/render-media","/portal/nexus/action","/portal/omni2/intake"})
             if os.getenv("OMNI2_CRM_INTAKE_ENABLED")=="true" and re.fullmatch(r"/lead/[A-Za-z0-9_-]{12,64}",request.url.path):allowed_posts.add(request.url.path)
         if request.method not in ("GET","HEAD") and not (request.method=="POST" and request.url.path in allowed_posts):
             return JSONResponse({"detail":"This operation is not enabled for the initial commercial release"},status_code=403)
@@ -1603,6 +1603,24 @@ async def portal_studio_local_pack(request:Request,token:str=Form(...),post_id:s
         with db() as c:studio_export.local_pack(c,t,post_id)
     except ValueError as exc:raise HTTPException(422,str(exc)) from None
     return RedirectResponse("/portal/studio?token="+quote(token),status_code=303)
+
+@app.post("/portal/studio/render-media")
+async def portal_render_media(request:Request,token:str=Form(...),post_id:str=Form(...),consent:str=Form("")):
+    from . import creative_factory as cf
+    from fastapi.responses import Response
+    social_origin(request)
+    t=nexus_tenant(token)
+    if not cf.enabled() or consent!="yes":raise HTTPException(403,"Private creative rendering requires consent")
+    throttle(request,"studio-render",3)
+    try:
+        with db() as c:p=cf.private_plan(c,t,post_id)
+        archive,manifest=await asyncio.to_thread(cf.render,p)
+        # Recheck the active subscription and draft after a potentially long render.
+        t=nexus_tenant(token)
+        with db() as c:current=cf.private_plan(c,t,post_id)
+        if current!=p:raise ValueError("Draft changed")
+    except (ValueError,RuntimeError,TimeoutError,OSError, __import__("subprocess").SubprocessError):raise HTTPException(422,"Private media could not be rendered; review text length and retry later") from None
+    return Response(content=archive,media_type="application/zip",headers={"Content-Disposition":'attachment; filename="vayrai-creative-pack.zip"',"Cache-Control":"private, no-store"})
 
 @app.get("/portal/studio/calendar.csv")
 async def portal_studio_calendar(request:Request,token:str=""):
