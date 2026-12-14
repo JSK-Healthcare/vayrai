@@ -139,3 +139,13 @@ body:has(.neon-home) footer{max-width:1320px;padding:34px clamp(18px,4vw,58px);c
 .neon-home .cinematic-stage .homepage-intro-video{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:contain;background:#061322;max-width:100%;border:0;border-radius:0;box-shadow:none}
 .neon-home .cinematic-stage .homepage-intro-fallback{width:100%;height:auto;aspect-ratio:16/9;object-fit:contain;background:#061322;padding:clamp(16px,4vw,40px);box-sizing:border-box}
 .neon-home .homepage-video-caption{font-size:.82rem;line-height:1.55;color:#b9d2e1;margin:10px 0 0;text-align:center}
+
+/* Edge-to-edge ambassador presentation — no decorative video frame. */
+body:has(.neon-home){background:#061322}
+body:has(.neon-home) .site-nav{background:#061322}
+body:has(.neon-home) .neon-home .neon-hero{grid-template-columns:minmax(0,.79fr) minmax(0,1.21fr);gap:clamp(24px,3vw,46px);align-items:center}
+.neon-home .neon-hero-visual{width:100%;max-width:none;margin:0;min-width:0;justify-self:stretch;align-self:center}
+.neon-home .neon-hero-visual .cinematic-stage{border:0;border-radius:0;box-shadow:none;background:transparent;overflow:visible;padding:0;margin:0}
+.neon-home .cinematic-stage .homepage-intro-video{display:block;width:100%;height:auto;max-width:none;aspect-ratio:16/9;object-fit:contain;border:0;border-radius:0;box-shadow:none;background:#061322}
+.neon-home .homepage-video-caption{text-align:right;margin:9px 0 0;font-size:.8rem;color:#b9d2e1}
+@media(max-width:800px){body:has(.neon-home) .neon-home .neon-hero{grid-template-columns:minmax(0,1fr);gap:26px}.neon-home .neon-hero-visual{width:100%;max-width:none;margin:0}.neon-home .homepage-video-caption{text-align:center}}
