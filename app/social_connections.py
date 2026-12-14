@@ -72,9 +72,9 @@ async def verify_instagram(t,page):
           ON CONFLICT(tenant,page) DO UPDATE SET token_digest=excluded.token_digest,evidence=excluded.evidence,observed=excluded.observed""",
           (t,page,digest(blob),base.encode(t,"instagram-identity:"+page,{"id":ident,"username":name}),base.stamp()))
 
-def catalog(data,more,instagram,youtube=(),threads=()):
+def catalog(data,more,instagram,youtube=(),threads=(),tenant_id=None):
     from . import youtube_identity,threads_identity
-    readiness={"Facebook":base.configured(),"LinkedIn":extra.li_ready(),"Bluesky":extra.bsky_ready(),"Instagram":base.configured(),"YouTube":youtube_identity.ready(),"Threads":threads_identity.ready()}
+    readiness={"Facebook":base.configured(),"LinkedIn":extra.li_ready(),"Bluesky":extra.bsky_ready(),"Instagram":base.configured(),"YouTube":youtube_identity.ready(tenant_id),"Threads":threads_identity.ready()}
     rows=[]
     for item in social.directory():
         name=item["name"]
@@ -86,7 +86,7 @@ def catalog(data,more,instagram,youtube=(),threads=()):
         ready=bool(readiness.get(name))
         if name=="Instagram":
             status=(f"{n} identity verified (read-only)" if n else "Ready for linked account verification" if ready else "Awaiting Meta configuration")
-        elif name=="YouTube":status=f"{n} channel identity verified (read-only, expires in 24h)" if n else "Ready for channel verification" if ready else "Awaiting Google OAuth approval and configuration"
+        elif name=="YouTube":status=f"{n} channel identity verified (read-only, expires in 24h)" if n else ("Ready for private test" if not youtube_identity.ready() else "Ready for channel verification") if ready else "Awaiting Google OAuth approval and configuration"
         elif name=="Threads":status=f"{n} identity verified (read-only, expires in 24h)" if n else "Ready for profile verification" if ready else "Awaiting Threads OAuth approval and configuration"
         elif n:status=f"{n} connected destination(s)" if ready else f"{n} stored destination(s); provider unavailable"
         elif ready:status="Ready to connect"
