@@ -52,3 +52,17 @@ def test_identity_flow_is_scoped_and_one_use(monkeypatch):
     yt.save(tenant,channels);yt.remove(tenant);assert yt.listing(tenant)==[]
     monkeypatch.setenv("YOUTUBE_IDENTITY_APPROVED","false")
     assert not yt.ready()
+
+
+def test_private_test_gate(monkeypatch):
+    monkeypatch.setattr(yt.base,"enabled",lambda:True)
+    monkeypatch.setattr(yt.pilot_access,"enabled",lambda:True)
+    monkeypatch.setenv("YOUTUBE_CLIENT_ID","123456789-example.apps.googleusercontent.com")
+    monkeypatch.setenv("YOUTUBE_CLIENT_SECRET","test-not-real-secret")
+    monkeypatch.setenv("YOUTUBE_IDENTITY_APPROVED","false")
+    monkeypatch.setenv("YOUTUBE_PRIVATE_TEST_ENABLED","true")
+    assert yt.ready(yt.pilot_access.ID)
+    assert not yt.ready("other-tenant") and not yt.ready()
+    with pytest.raises(ValueError):yt.start("other-tenant")
+    monkeypatch.setenv("YOUTUBE_PRIVATE_TEST_ENABLED","false")
+    assert not yt.ready(yt.pilot_access.ID)
