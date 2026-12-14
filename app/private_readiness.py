@@ -12,7 +12,7 @@ import httpx
 ROUTES=("/portal","/portal/onboarding","/portal/evidence","/portal/autopilot",
         "/portal/social","/portal/studio","/portal/nexus","/portal/nexus/intelligence",
         "/portal/omni","/portal/workforce","/portal/omni4","/portal/omni3",
-        "/portal/omni2","/portal/growth","/portal/operations")
+        "/portal/omni2","/portal/growth","/portal/operations","/portal/growth-workbench")
 
 def log(**d):
     print("VAYRAI_PRIVATE_READINESS "+json.dumps(d,sort_keys=True),flush=True)
