@@ -149,6 +149,10 @@ async def lifespan(_app):
                         if media_allowed and nextgen.flag("NEXTGEN_MEDIA_ENABLED"):
                             await asyncio.to_thread(brand_media.daily,nextgen.day())
                             print("VAYRAI_BRAND_MEDIA png=true mp4=true",flush=True)
+                        if nextgen.flag("NEXTGEN_MEDIA_ENABLED"):
+                            from . import creative_factory
+                            manifest=await creative_factory.daily(db,nextgen.day())
+                            if manifest:print("VAYRAI_CREATIVE "+json.dumps(manifest,sort_keys=True),flush=True)
                 except Exception as exc:
                     print("VAYRAI_COMMERCIAL_GROWTH failed="+type(exc).__name__,flush=True)
                 await asyncio.sleep(3600)
@@ -2631,11 +2635,11 @@ async def international_campaign(request:Request,language:str):
 @app.get("/internal/commercial/assets/{day}/{kind}")
 async def commercial_asset(request:Request,day:str,kind:str):
     if not owner_console.valid(request.headers.get("x-vayrai-dashboard-token","")):require_autonomy_access(request)
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}",day) or kind not in ("png","mp4"):raise HTTPException(404,"Asset not available")
-    path=brand_media.root()/day/("campaign."+kind)
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}",day) or kind not in ("png","mp4","zip"):raise HTTPException(404,"Asset not available")
+    path=brand_media.root()/day/("creative-pack.zip" if kind=="zip" else "campaign."+kind)
     if not path.is_file():raise HTTPException(404,"Asset not available")
     from fastapi.responses import FileResponse
-    return FileResponse(path,media_type="image/png" if kind=="png" else "video/mp4",filename="vayrai-"+day+"."+kind,headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex"})
+    return FileResponse(path,media_type={"png":"image/png","mp4":"video/mp4","zip":"application/zip"}[kind],filename="vayrai-"+day+"."+kind,headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex"})
 
 @app.get("/omni4",response_class=HTMLResponse)
 async def omni4_public(request:Request):
