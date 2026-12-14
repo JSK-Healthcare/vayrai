@@ -9,6 +9,8 @@ from . import omni3,omni3_execution as execution,model_router,free_generation,gl
 
 PREFIX="os_model3_"
 DAILY_CAP=12
+EXPANDED_DAILY_CAP=15
+def daily_cap():return EXPANDED_DAILY_CAP if model_router.cloudflare_brand_ready() else DAILY_CAP
 OWNED_PROBES={"Technical SEO analyst":"/robots.txt","SEO strategist":"/sitemap.xml",
               "Infrastructure analyst":"/health","Reliability specialist":"/",
               "AI search discovery specialist":"/sitemap.xml"}
@@ -44,7 +46,7 @@ def claim(db):
             if not gate(c):c.execute("COMMIT");return None
             day=now().date().isoformat();key="omni3:independent:"+day
             slot=c.execute("SELECT count FROM counters WHERE key=?",(key,)).fetchone()
-            if slot and int(slot[0])>=DAILY_CAP:c.execute("COMMIT");return None
+            if slot and int(slot[0])>=daily_cap():c.execute("COMMIT");return None
             rows=c.execute("SELECT id,body,state FROM growth_director_drafts WHERE channel LIKE 'os_model3_%' AND state IN ('queued','running') ORDER BY run_day,channel LIMIT 100").fetchall()
             for row in sorted(rows,key=lambda r: (int(json.loads(r["body"]).get("attempts",0)),r["id"])):
                 d=json.loads(row["body"])
@@ -145,7 +147,7 @@ def summary(c,private=False):
                 receipts.add(gen);receipt_roles+=1
         external+=int(a.get("external_requests",0));passed+=int(a.get("success") is True)
         if private:details.append({"role":row["headline"],"state":row["state"],"model_result":r,"last_status":d.get("last_status"),"action":a})
-    out={"round_started":str(latest) if latest else None,"jobs":len(rows),"model_powered_roles":validated,"attempts":attempts,"providers":sorted(providers),"states":states,"external_read_attempts":external,"external_read_passes":passed,"external_write_actions":0,"daily_attempt_cap":DAILY_CAP,"provider_receipt_roles":receipt_roles,"legacy_or_missing_receipt_roles":validated-receipt_roles,"registered_roles":100,"evidence_scope":"Independent provider calls; not 100 distinct model architectures or independent third-party certification."}
+    out={"round_started":str(latest) if latest else None,"jobs":len(rows),"model_powered_roles":validated,"attempts":attempts,"providers":sorted(providers),"states":states,"external_read_attempts":external,"external_read_passes":passed,"external_write_actions":0,"daily_attempt_cap":daily_cap(),"provider_receipt_roles":receipt_roles,"legacy_or_missing_receipt_roles":validated-receipt_roles,"registered_roles":100,"evidence_scope":"Independent provider calls; not 100 distinct model architectures or independent third-party certification."}
     if private:out["details"]=details
     return out
 def self_check():
@@ -155,11 +157,11 @@ def self_check():
     assert all(p in ("/","/health","/robots.txt","/sitemap.xml") for p in OWNED_PROBES.values())
     for r in roles:
         model_router.facts_for("omni3_agent",{"role":r["id"],"role_name":r["name"],"department":r["department"],"assignment":r["action"],"evidence":"missing","risk":execution.risk(r)})
-    return {"registered_model_assignments":100,"daily_attempt_cap":DAILY_CAP,"scoped_read_adapters":len(OWNED_PROBES)}
+    return {"registered_model_assignments":100,"daily_attempt_cap":daily_cap(),"scoped_read_adapters":len(OWNED_PROBES)}
 async def loop(db):
     try:print("VAYRAI_MODEL3_SELF_CHECK "+json.dumps(self_check()),flush=True)
     except Exception as exc:print("VAYRAI_MODEL3_SELF_CHECK failed="+type(exc).__name__,flush=True);return
-    print("VAYRAI_MODEL3_CAPACITY "+json.dumps({"eligible_providers":sorted({m.provider for m in eligible_models()}),"router_gate":model_router.gate(),"brand_free_route":model_router.strict_brand_free(),"daily_attempt_cap":DAILY_CAP}),flush=True)
+    print("VAYRAI_MODEL3_CAPACITY "+json.dumps({"eligible_providers":sorted({m.provider for m in eligible_models()}),"router_gate":model_router.gate(),"brand_free_route":model_router.strict_brand_free(),"daily_attempt_cap":daily_cap()}),flush=True)
     await asyncio.sleep(45)
     while True:
         try:
