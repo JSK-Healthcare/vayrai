@@ -17,7 +17,8 @@ def enabled():return execution.enabled() and os.getenv("OMNI3_INDEPENDENT_MODELS
 def gate(c):return enabled() and execution.gate(c)
 def eligible_models():
     return [m for m in model_router.MODELS.values() if model_router.configured(m)
-            or (m.provider=="openrouter" and model_router.strict_brand_free())]
+            or (m.provider=="openrouter" and model_router.strict_brand_free())
+            or (m.provider=="cloudflare" and model_router.cloudflare_brand_ready())]
 def initialise(db):
     with db() as c:
         c.execute("BEGIN IMMEDIATE")
@@ -83,6 +84,10 @@ async def infer(db,role,job):
                     if out.get("result")!="passed_zero_cost_structured_output":raise ValueError("Unverified free output")
                     result=out["draft"];label=out.get("model") or "free router"
                     receipt={"generation_id":out.get("provider_generation_id"),"reported_cost_usd":out.get("reported_cost_usd"),"output_sha256":out.get("output_sha256")}
+                elif m.provider=="cloudflare" and model_router.cloudflare_brand_ready():
+                    out=await model_router.cloudflare_brand_request(facts,client)
+                    result=out["output"];label=m.label
+                    receipt={"provider_request_id":out["provider_request_id"],"cost_basis":out["cost_basis"],"output_sha256":hashlib.sha256(json.dumps(result,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()).hexdigest()}
                 else:
                     result=await model_router.request(m,"omni3_agent",facts,client);label=m.label
             except Exception as exc:
