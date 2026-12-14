@@ -1,0 +1,31 @@
+name: PageSpeed live integration check
+on:
+  push:
+    branches: [vayrai-publishing-worker]
+    paths: ['.github/workflows/pagespeed-live-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify public diagnostic through production backend
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, urllib.request, urllib.parse
+          origin="https://www.vayrai.com"
+          data=urllib.parse.urlencode({"website":"https://www.jskhealthcare.co.za","consent":"yes","format":"json"}).encode()
+          req=urllib.request.Request(origin+"/website-audit",data=data,headers={"Origin":origin,"Sec-Fetch-Site":"same-origin","Accept":"application/json","Content-Type":"application/x-www-form-urlencoded"})
+          with urllib.request.urlopen(req,timeout=90) as response:
+              result=json.loads(response.read(65536))
+          reports=result.get("reports",[])
+          assert len(reports)==1, "Unexpected report count"
+          report=reports[0]
+          safe={k:report.get(k) for k in ("url","scores","recommendations","source","note","fetched_at")}
+          print("VAYRAI_PAGESPEED_LIVE "+json.dumps(safe),flush=True)
+          scores=report.get("scores",{})
+          assert set(scores)=={"performance","accessibility","best-practices","seo"} and all(type(x)==int and 0<=x<=100 for x in scores.values()), "Live provider scores not verified"
+          PY
