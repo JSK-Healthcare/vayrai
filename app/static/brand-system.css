@@ -68,3 +68,7 @@ footer .social-items a{margin:0}
 .brand-lockup .brand-name span{color:#00d5e8}.brand-lockup .brand-tagline{color:#a2d8e2}
 footer .brand-lockup img{width:56px;height:56px}footer .brand-lockup{white-space:normal}
 @media(max-width:580px){.site-nav .brand-lockup img{width:52px;height:52px}}
+
+/* Separate orbital mark and original custom letterforms from the old poster. */
+.brand-lockup>img,.site-nav .brand-lockup>img{width:56px;height:48px;object-fit:contain;mix-blend-mode:screen;border-radius:0}.brand-lockup .brand-name .brand-wordmark{width:148px;height:auto;max-width:100%;border-radius:0;object-fit:contain}.brand-lockup .brand-tagline{font-size:.69rem;line-height:1.35}.brand-lockup .brand-copy{min-width:0}footer .brand-lockup>img{width:42px;height:38px}footer .brand-lockup .brand-name .brand-wordmark{width:125px;height:auto}body:has(.assessment) .brand-lockup .brand-wordmark{background:#061322;border-radius:3px}
+@media(max-width:580px){.site-nav .brand-lockup>img{width:46px;height:42px}.site-nav .brand-lockup .brand-name .brand-wordmark{width:130px;height:auto}}
