@@ -26,7 +26,7 @@ jobs:
           PAYPAL_MODE: sandbox
           AUTONOMY_ENABLED: 'false'
           CONTENT_AUTOPUBLISH_ENABLED: 'false'
-      - name: Verify assessment browser scripts and private OAuth gate
+      - name: Verify browser scripts and privacy-preserving social origin gate
         run: |
           node --check app/static/assessment-pro.js
           node --check app/static/assessment-transfer.js
