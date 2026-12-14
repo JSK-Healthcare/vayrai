@@ -26,7 +26,7 @@ jobs:
           PAYPAL_MODE: sandbox
           AUTONOMY_ENABLED: 'false'
           CONTENT_AUTOPUBLISH_ENABLED: 'false'
-      - name: Verify browser scripts and growth-workbench regression gate
+      - name: Verify browser scripts and growth-workbench database fixture
         run: |
           node --check app/static/assessment-pro.js
           node --check app/static/assessment-transfer.js
