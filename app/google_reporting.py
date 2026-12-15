@@ -9,8 +9,9 @@ from decimal import Decimal,InvalidOperation
 import httpx
 from . import omni2,growth_scorecard
 SCOPES={"ga4":"https://www.googleapis.com/auth/analytics.readonly","gsc":"https://www.googleapis.com/auth/webmasters.readonly"}
-def ready(kind):
-    return kind in SCOPES and os.getenv("GOOGLE_REPORTING_"+kind.upper()+"_APPROVED")=="true"
+def ready(kind,tenant=None):
+    from . import pilot_access
+    return kind in SCOPES and (os.getenv("GOOGLE_REPORTING_"+kind.upper()+"_APPROVED")=="true" or (os.getenv("GOOGLE_REPORTING_PRIVATE_TEST_ENABLED")=="true" and tenant==pilot_access.ID and pilot_access.enabled()))
 def valid_token(token):
     return isinstance(token,str) and bool(re.fullmatch(r"[A-Za-z0-9._~+/-]{20,8192}={0,2}",token))
 def period(week):
@@ -31,8 +32,8 @@ def whole(value):
     except (InvalidOperation,ValueError):raise ValueError("Invalid provider count") from None
     if not n.is_finite() or n<0 or n>10**12 or n!=n.to_integral_value():raise ValueError("Invalid provider count")
     return int(n)
-async def collect(kind,prop,week,token,scopes,client=None):
-    if not ready(kind) or not valid_token(token) or not isinstance(scopes,(set,frozenset,list,tuple)) or SCOPES[kind] not in scopes:raise ValueError("Reporting approval or consent unavailable")
+async def collect(kind,prop,week,token,scopes,client=None,tenant=None):
+    if not ready(kind,tenant) or not valid_token(token) or not isinstance(scopes,(set,frozenset,list,tuple)) or SCOPES[kind] not in scopes:raise ValueError("Reporting approval or consent unavailable")
     prop=property_id(kind,prop);bounds=period(week)
     if kind=="ga4":
         names=("sessions","engagedSessions","keyEvents")
