@@ -1251,7 +1251,7 @@ async def google_reporting_page(request:Request,token:str=""):
     if request.url.hostname!="www.vayrai.com":return RedirectResponse("https://www.vayrai.com/portal/reporting?token="+quote(token),status_code=303)
     from . import reporting_insights
     reports=ro.listing(t["id"])
-    return page("reporting.html",request,token=token,ready={k:ro.ready(t["id"],k) for k in ro.gr.SCOPES},reports=reports,insights=reporting_insights.review(reports),week=(growth_scorecard.week_start()-timedelta(days=14)).isoformat())
+    return page("reporting.html",request,token=token,ready={k:ro.ready(t["id"],k) for k in ro.gr.SCOPES},reports=reports,insights=reporting_insights.review(reports),specialists=reporting_insights.specialist_review(reports),week=(growth_scorecard.week_start()-timedelta(days=14)).isoformat())
 
 @app.post("/portal/reporting/google/start")
 async def google_reporting_start(request:Request,token:str=Form(...),kind:str=Form(...),property_id:str=Form(...),week:str=Form(...),consent:str=Form("")):
