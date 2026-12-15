@@ -1248,21 +1248,27 @@ async def google_reporting_start(request:Request,token:str=Form(...),kind:str=Fo
 async def google_reporting_callback(request:Request,state:str="",code:str="",error:str=""):
     from . import reporting_oauth as ro
     throttle(request,"reporting-callback",10)
+    stage="session"
     try:
         if request.url.hostname!="www.vayrai.com":raise ValueError("Invalid callback host")
         t,d=ro.take(state,request.cookies.get(ro.COOKIE,""))
-        if error:raise ValueError("Authorisation declined")
+        if error:raise ro.gr.ReportingFailure("oauth_declined")
+        stage="entitlement"
         with db() as c:
             if not pilot_access.eligible(c,t):raise ValueError("Account unavailable")
+        stage="provider"
         report=await ro.exchange(t,d,code)
+        stage="save"
         with db() as c:
             if not pilot_access.eligible(c,t):raise ValueError("Account unavailable")
         ro.save(t,report)
-        print("VAYRAI_GOOGLE_REPORTING status=passed source="+report["source"],flush=True)
-        message="Live aggregate report retrieved and encrypted for 24 hours. Return to your private Reporting workspace to view it. No access or refresh token retained."
+        print("VAYRAI_GOOGLE_REPORTING status=passed source="+report["source"]+" observation="+report.get("observation","metrics"),flush=True)
+        message=("Google read-only access verified, but Google returned no report rows for the selected week. No figures have been estimated." if report.get("observation")=="no_rows" else "Live aggregate report retrieved and encrypted for 24 hours.")+" Return to your private Reporting workspace. No access or refresh token retained."
     except Exception as exc:
-        print("VAYRAI_GOOGLE_REPORTING status=not_verified reason="+type(exc).__name__,flush=True)
-        message="Reporting could not be verified. Check property access, the selected completed week and Google consent, then reopen the private workspace. No missing figures have been estimated."
+        reason=exc.reason if isinstance(exc,ro.gr.ReportingFailure) else stage+"_failed"
+        print("VAYRAI_GOOGLE_REPORTING status=not_verified reason="+reason,flush=True)
+        explanations={"session_failed":"The authorisation session expired or the browser cookie was unavailable. Restart in the same browser.","oauth_declined":"Google consent was declined.","oauth_client_rejected":"Google rejected the reporting client credentials. Check the reporting OAuth client in Render.","oauth_code_rejected":"Google rejected or expired the authorisation code. Restart the consent flow.","oauth_scope_missing":"The required read-only permission was not granted.","report_permission_or_api_disabled":"Google rejected the property access or reporting API permission. Check the selected Google account, property and enabled API.","report_property_not_found":"Google could not find the selected reporting property.","report_quota":"Google reporting quota was reached.","entitlement_failed":"The private test account is not eligible."}
+        message=explanations.get(reason,"Reporting could not be verified. Reopen the private workspace and try again.")+" No missing figures have been estimated."
     response=page("message.html",request,title="Google reporting authorisation result",message=message)
     response.delete_cookie(ro.COOKIE,path="/",secure=True,httponly=True,samesite="lax")
     return response
