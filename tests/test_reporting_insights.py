@@ -15,3 +15,9 @@ def test_small_baseline_and_key_events():
     assert out["metrics"]["Key events per session"]==2
     assert "larger session baseline" in out["actions"][0]
     assert "not a customer conversion rate" in out["actions"][1]
+
+def test_all_specialist_routes_no_invented_evidence():
+    rows=ri.specialist_review([])
+    assert len(rows)==len({r["id"] for r in rows})==100
+    assert all(r["status"] in ("evidence_required","not_applicable") for r in rows)
+    assert not any(r["actions"] for r in rows)
