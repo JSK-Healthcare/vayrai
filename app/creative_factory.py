@@ -89,6 +89,12 @@ def render(p,background=None,background_source=None):
             for name,size in SIZES.items():
                 assets[name+".png"]=png(scene(size,p["brand"],*p["scenes"][0],official=p["official"],background=background))
             assets["vertical-motion.mp4"]=motion(p,work,background)
+            # Reviewable captions and accessible descriptions accompany every new pack.
+            cues=["WEBVTT",""]
+            for i,(title,sub) in enumerate(p["scenes"]):
+                cues.extend([f"00:00:{i*2:02d}.000 --> 00:00:{(i+1)*2:02d}.000",title.replace("-->","—")+" — "+sub.replace("-->","—"),""])
+            assets["motion-captions.vtt"]="\n".join(cues).encode("utf-8")
+            assets["review-brief.json"]=json.dumps({"audience":p["audience"],"topic":p["topic"],"scenes":[{"start_seconds":i*2,"end_seconds":(i+1)*2,"headline":a,"supporting_text":b} for i,(a,b) in enumerate(p["scenes"])],"image_alt_text":p["brand"]+" — "+p["topic"],"audio":"none","review_required":True,"publish":False},ensure_ascii=False,indent=2).encode("utf-8")
             manifest={"production":"local motion compositor","image_background":background_source or "local graphics","video":"three animated scenes; not neural video synthesis","duration_seconds":6,"formats":SIZES,"review_required":True,"external_publication":False,"assets":{k:{"bytes":len(v),"sha256":hashlib.sha256(v).hexdigest()} for k,v in assets.items()}}
             assets["manifest.json"]=json.dumps(manifest,indent=2).encode()
             out=io.BytesIO()
