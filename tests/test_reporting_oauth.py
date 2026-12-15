@@ -42,3 +42,18 @@ def test_reporting_private_oauth(monkeypatch):
     ro.remove(t);assert ro.listing(t)==[]
     monkeypatch.setenv("GOOGLE_REPORTING_PRIVATE_TEST_ENABLED","false")
     assert not ro.ready(t,"gsc")
+
+def test_empty_reports_and_safe_diagnostics(monkeypatch):
+    monkeypatch.setenv("GOOGLE_REPORTING_GSC_APPROVED","true")
+    week=(gs.week_start()-timedelta(days=14)).isoformat()
+    async def run():
+        for response,reason in [(httpx.Response(200,json={"responseAggregationType":"byProperty"}),None),(httpx.Response(403,json={"error":{"message":"private provider detail"}}),"report_permission_or_api_disabled")]:
+            async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r:response)) as h:
+                if reason:
+                    with pytest.raises(gr.ReportingFailure) as exc:
+                        await gr.collect("gsc","sc-domain:example.com",week,"synthetic_token_123456789",[gr.SCOPES["gsc"]],client=h)
+                    assert str(exc.value)==reason
+                else:
+                    out=await gr.collect("gsc","sc-domain:example.com",week,"synthetic_token_123456789",[gr.SCOPES["gsc"]],client=h)
+                    assert out["observation"]=="no_rows" and out["values"]=={}
+    asyncio.run(run())
