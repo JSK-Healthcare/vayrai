@@ -32,10 +32,11 @@ def test_reporting_private_oauth(monkeypatch):
             assert "code_verifier" in r.content.decode()
             return httpx.Response(200,json={"access_token":"synthetic_access_token_123456789","scope":gr.SCOPES["gsc"]})
         assert r.headers["Authorization"]=="Bearer synthetic_access_token_123456789"
+        if r.method=="GET":return httpx.Response(200,json={"siteEntry":[{"siteUrl":"sc-domain:example.com","permissionLevel":"siteOwner"},{"siteUrl":"sc-domain:unrelated.com","permissionLevel":"siteOwner"}]})
         return httpx.Response(200,json={"rows":[{"clicks":5,"impressions":100}]})
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(mock)) as h:return await ro.exchange(t,d,"test-code",h)
-    report=asyncio.run(run());ro.save(t,report)
+    report=asyncio.run(run());assert report["property_permission"]=="siteOwner" and "unrelated.com" not in str(report);ro.save(t,report)
     assert ro.listing(t)[0]["values"]=={"clicks":5,"impressions":100}
     assert ro.listing("other")==[]
     assert b"synthetic_access_token" not in c.execute("SELECT payload FROM reporting_evidence").fetchone()[0]
@@ -56,4 +57,19 @@ def test_empty_reports_and_safe_diagnostics(monkeypatch):
                 else:
                     out=await gr.collect("gsc","sc-domain:example.com",week,"synthetic_token_123456789",[gr.SCOPES["gsc"]],client=h)
                     assert out["observation"]=="no_rows" and out["values"]=={}
+    asyncio.run(run())
+
+@pytest.mark.parametrize("response,reason",[
+    ({"siteEntry":[{"siteUrl":"sc-domain:example.com","permissionLevel":"siteUnverifiedUser"}]},"report_property_not_granted"),
+    ({"siteEntry":[{"siteUrl":"sc-domain:other.com","permissionLevel":"siteOwner"}]},"report_property_not_granted"),
+    ({"error":{"details":[{"reason":"SERVICE_DISABLED","metadata":{"consumer":"private-project"}}]}},"report_api_disabled_for_client"),
+    ({"error":{"details":[{"reason":"ACCESS_TOKEN_SCOPE_INSUFFICIENT"}]}},"report_scope_denied")
+])
+def test_property_discovery_denials(monkeypatch,response,reason):
+    monkeypatch.setenv("GOOGLE_REPORTING_GSC_APPROVED","true")
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r:httpx.Response(403 if "error" in response else 200,json=response))) as h:
+            with pytest.raises(gr.ReportingFailure) as exc:
+                await gr.discover_gsc("sc-domain:example.com","synthetic_token_123456789",[gr.SCOPES["gsc"]],h)
+            assert str(exc.value)==reason
     asyncio.run(run())
