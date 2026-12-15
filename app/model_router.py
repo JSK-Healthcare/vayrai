@@ -78,25 +78,40 @@ def cloudflare_brand_ready():
             and flag("NEXUS_DURABLE_STORAGE_VERIFIED") and not flag("NEXUS_PUBLIC_DEMO_ONLY")
             and bool(re.fullmatch(r"[a-fA-F0-9]{32}",os.getenv("CLOUDFLARE_ACCOUNT_ID","")))
             and bool(os.getenv("CLOUDFLARE_AI_TOKEN")))
+class CloudflareInferenceError(ValueError):
+    def __init__(self,reason):
+        self.reason=reason
+        super().__init__(reason)
+
 async def cloudflare_brand_request(facts,c):
-    if not cloudflare_brand_ready():raise ValueError("Cloudflare brand-only inference unavailable")
+    if not cloudflare_brand_ready():raise CloudflareInferenceError("configuration_unavailable")
     facts=facts_for("omni3_agent",facts)
     m=MODELS["cloudflare"]
-    url=m.url.format(account=os.environ["CLOUDFLARE_ACCOUNT_ID"])
-    payload={"model":m.model,"messages":[{"role":"system","content":instructions("omni3_agent")},{"role":"user","content":json.dumps(facts,ensure_ascii=False)}],
-             "temperature":0.2,"max_tokens":1000,"stream":False,"response_format":{"type":"json_object"}}
-    async with c.stream("POST",url,headers={"Authorization":"Bearer "+os.environ[m.key]},json=payload,follow_redirects=False) as r:
-        r.raise_for_status()
+    # Use the documented native REST endpoint and explicit structured schema.
+    url="https://api.cloudflare.com/client/v4/accounts/"+os.environ["CLOUDFLARE_ACCOUNT_ID"]+"/ai/run/"+m.model
+    schema={"type":"object","properties":{k:{"type":"string","minLength":1,"maxLength":1000} for k in KEYS},"required":list(KEYS),"additionalProperties":False}
+    payload={"messages":[{"role":"system","content":instructions("omni3_agent")+" Keep each field concise, at most 500 characters. Return JSON only."},{"role":"user","content":json.dumps(facts,ensure_ascii=False)}],
+             "temperature":0.2,"max_tokens":1000,"stream":False,"response_format":{"type":"json_schema","json_schema":schema}}
+    async with c.stream("POST",url,headers={"Authorization":"Bearer "+os.environ[m.key],"Accept":"application/json"},json=payload,follow_redirects=False) as r:
+        if r.status_code!=200:raise CloudflareInferenceError("http_"+str(r.status_code))
+        ray=r.headers.get("cf-ray")
         raw=bytearray()
         async for chunk in r.aiter_bytes():
             raw.extend(chunk)
-            if len(raw)>128000:raise ValueError("Oversized provider response")
-    data=json.loads(raw);choice=data["choices"][0]
-    if choice.get("finish_reason") not in (None,"stop"):raise ValueError("Incomplete generation")
-    output=validate(choice["message"]["content"])
-    ident=data.get("id")
+            if len(raw)>128000:raise CloudflareInferenceError("response_too_large")
+    try:data=json.loads(raw)
+    except ValueError:raise CloudflareInferenceError("invalid_json_envelope") from None
+    if not isinstance(data,dict) or data.get("success") is not True:raise CloudflareInferenceError("provider_rejected")
+    result=data.get("result")
+    if not isinstance(result,dict) or result.get("tool_calls"):raise CloudflareInferenceError("unexpected_result")
+    content=result.get("response")
+    if isinstance(content,dict):content=json.dumps(content,ensure_ascii=False)
+    try:output=validate(content)
+    except ValueError:raise CloudflareInferenceError("invalid_output_schema") from None
+    ident=result.get("id") or data.get("id")
     if not isinstance(ident,str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,180}",ident):ident=None
-    return {"output":output,"provider_request_id":ident,"cost_basis":"Workers Free plan; no per-response monetary receipt"}
+    if not isinstance(ray,str) or not re.fullmatch(r"[a-zA-Z0-9-]{1,100}",ray):ray=None
+    return {"output":output,"provider_request_id":ident,"transport_ray_id":ray,"cost_basis":"Workers Free plan; no per-response monetary receipt"}
 def reserve(c,m,brand_rollout=False):
     # Total attempts, including failures, are counted atomically; all models
     # sharing a provider share one cap. Two failures open that day's circuit.
