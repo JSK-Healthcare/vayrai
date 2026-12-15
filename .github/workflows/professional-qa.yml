@@ -26,7 +26,7 @@ jobs:
           PAYPAL_MODE: sandbox
           AUTONOMY_ENABLED: 'false'
           CONTENT_AUTOPUBLISH_ENABLED: 'false'
-      - name: Verify browser scripts and concurrent growth workstreams
+      - name: Verify browser scripts and concurrent eight-priority release
         run: |
           node --check app/static/assessment-pro.js
           node --check app/static/assessment-transfer.js
