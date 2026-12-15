@@ -116,3 +116,25 @@ def test_cloudflare_brand_only_route(monkeypatch):
             with pytest.raises(ValueError):await model_router.cloudflare_brand_request(facts,c)
     asyncio.run(run())
     assert calls==["api.cloudflare.com"] and om.daily_cap()==12
+
+def test_cloudflare_probe_shares_quota_and_is_not_role_completion(monkeypatch):
+    c=sqlite3.connect(":memory:",isolation_level=None)
+    c.execute("CREATE TABLE counters(key TEXT PRIMARY KEY,count INTEGER)")
+    model_router.init(c)
+    monkeypatch.setattr(om,"gate",lambda db:True)
+    monkeypatch.setattr(model_router,"cloudflare_brand_ready",lambda:True)
+    @contextmanager
+    def db():yield c
+    calls=[]
+    async def generate(facts,client):
+        calls.append(facts["role"])
+        return {"output":{k:"Draft" for k in model_router.KEYS},"provider_request_id":"cf-probe-test","cost_basis":"Workers Free plan; no per-response monetary receipt"}
+    monkeypatch.setattr(model_router,"cloudflare_brand_request",generate)
+    async def run():
+        r=await om.verify_cloudflare(db,object())
+        assert r["status"]=="validated" and r["specialist_completion"] is False
+        assert len(r["output_sha256"])==64
+        assert (await om.verify_cloudflare(db,object()))["status"]=="already_observed_today"
+    asyncio.run(run())
+    assert len(calls)==1
+    assert c.execute("SELECT attempts,successes FROM model_attempts WHERE provider='cloudflare'").fetchone()==(1,1)
