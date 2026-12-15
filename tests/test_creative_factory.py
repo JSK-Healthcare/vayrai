@@ -16,6 +16,9 @@ def test_actual_media_pack():
         b=z.read("vertical-motion.mp4")
         assert b"ftyp" in b[:64] and len(b)>1024
         assert json.loads(z.read("manifest.json"))["image_background"]=="local graphics"
+        assert z.read("motion-captions.vtt").startswith(b"WEBVTT")
+        brief=json.loads(z.read("review-brief.json"));assert len(brief["scenes"])==3 and not brief["publish"]
+        for name,record in m["assets"].items():assert hashlib.sha256(z.read(name)).hexdigest()==record["sha256"]
 
 def test_private_plan_isolation():
     c=sqlite3.connect(":memory:");c.row_factory=sqlite3.Row
