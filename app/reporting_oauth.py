@@ -59,8 +59,9 @@ async def exchange(t,d,code,client=None):
         except ValueError:raise gr.ReportingFailure("oauth_token_exchange_failed") from None
         token=data.get("access_token");scopes=str(data.get("scope","")).split()
         if not gr.valid_token(token) or gr.SCOPES[d["kind"]] not in scopes:raise gr.ReportingFailure("oauth_scope_missing")
+        permission=await gr.discover_gsc(d["property"],token,scopes,h,tenant=t) if d["kind"]=="gsc" else None
         report=await gr.collect(d["kind"],d["property"],d["week"],token,scopes,client=h,tenant=t)
-        return {**report,"property":d["property"],"observed":base.stamp()}
+        return {**report,"property":d["property"],"observed":base.stamp(),**({"property_permission":permission} if permission else {})}
     if client is not None:return await run(client)
     async with httpx.AsyncClient(timeout=25,follow_redirects=False,trust_env=False) as h:return await run(h)
 def save(t,report):
