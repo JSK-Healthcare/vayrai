@@ -276,7 +276,7 @@ async def security_headers(request: Request, call_next):
         # Signed webhooks stay available if new checkout is paused.
         allowed_posts={"/subscribe","/checkout/resume","/paypal/webhook","/portal/access",
                        "/portal/workforce/action","/internal/workforce/tick",
-                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/onboarding","/portal/onboarding/activate","/portal/evidence","/portal/growth-workbench","/portal/reporting/google/start","/portal/reporting/remove","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage","/portal/social/instagram/verify","/portal/social/youtube/start","/portal/social/youtube/remove","/portal/social/threads/start","/portal/social/threads/remove"}
+                       "/portal/pause","/preferences/analytics","/preferences/ga4","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/onboarding","/portal/onboarding/activate","/portal/evidence","/portal/growth-workbench","/portal/reporting/google/start","/portal/reporting/remove","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage","/portal/social/instagram/verify","/portal/social/youtube/start","/portal/social/youtube/remove","/portal/social/threads/start","/portal/social/threads/remove"}
         if omni2.enabled():
             allowed_posts.update({"/portal/nexus/knowledge","/portal/omni/action","/portal/growth","/portal/operations","/portal/studio/draft","/portal/studio/review","/portal/studio/local-pack","/portal/studio/render-media","/portal/nexus/action","/portal/omni2/intake"})
             if os.getenv("OMNI2_CRM_INTAKE_ENABLED")=="true" and re.fullmatch(r"/lead/[A-Za-z0-9_-]{12,64}",request.url.path):allowed_posts.add(request.url.path)
@@ -313,6 +313,10 @@ async def security_headers(request: Request, call_next):
     if request.url.path.startswith(("/portal","/paypal","/optin","/internal","/customer-assistant","/intelligence/live","/intelligence/try","/checkout","/subscribe","/owner","/newsletter/confirm","/website-audit","/lead/")):
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
+    from . import ga4_public
+    if ga4_public.measurement_id() and ga4_public.eligible(request):
+        response.headers["Cache-Control"]="private, no-store"
+        if ga4_public.tag(request):response.headers["Content-Security-Policy"]=ga4_public.policy(response.headers["Content-Security-Policy"])
     if request.url.path=="/subscription":
         response.headers["Cache-Control"]="no-store"
     if os.getenv("APP_ENV") == "production":
@@ -561,8 +565,10 @@ def service_enabled(t):
 
 
 def page(name, request, **context):
+    from . import ga4_public
     return templates.TemplateResponse(request, name, {
         "request":request, "site":SITE, "google_verification":os.getenv("GOOGLE_SITE_VERIFICATION","") if re.fullmatch(r"[A-Za-z0-9_-]{10,200}",os.getenv("GOOGLE_SITE_VERIFICATION","")) else "", "bing_verification":os.getenv("BING_SITE_VERIFICATION","") if re.fullmatch(r"[A-Za-z0-9_-]{10,200}",os.getenv("BING_SITE_VERIFICATION","")) else "", "canonical_origin":public_marketing_origin(), "canonical_eligible":global_visibility.eligible(request.url.path), "market_options":markets.country_options(), "owner_managed_global":os.getenv("PAID_MARKET_MODE")=="owner_managed_global" and os.getenv("OWNER_MANAGED_TAX")=="true",
+        "ga4_id":ga4_public.tag(request), "ga4_configured":bool(ga4_public.measurement_id()), "ga4_prompt":bool(ga4_public.measurement_id() and ga4_public.eligible(request) and request.cookies.get(ga4_public.COOKIE) not in ("yes","no")), "ga4_preference":request.cookies.get(ga4_public.COOKIE,""),
         "analytics_enabled":request.cookies.get('va_analytics_consent')=='yes',
         "posthog_tracking_ready":(posthog_analytics.configured() and request.cookies.get("va_analytics_consent")=="yes"),
         "show_analytics_prompt":request.cookies.get('va_analytics_preference') not in ('yes','no'),
@@ -669,6 +675,21 @@ async def optin_posthog_event(request: Request):
     await posthog_analytics.record_pageview(body["page"], visitor)
     return Response(status_code=204)
 
+
+@app.post("/preferences/ga4")
+async def set_ga4_preference(request:Request,choice:str=Form(...)):
+    from . import ga4_public
+    if not ga4_public.preference_allowed(request):raise HTTPException(403,"Same-origin preference required")
+    if choice not in ("accept","decline"):raise HTTPException(422,"Invalid preference")
+    response=RedirectResponse("/",status_code=303)
+    response.set_cookie(ga4_public.COOKIE,"yes" if choice=="accept" else "no",httponly=True,secure=True,samesite="lax",max_age=180*86400)
+    response.headers["Cache-Control"]="no-store"
+    if choice=="decline":
+        for name in request.cookies:
+            if re.fullmatch(r"_ga(?:_[A-Za-z0-9]+)?",name):
+                response.delete_cookie(name,path="/")
+                response.delete_cookie(name,path="/",domain="vayrai.com")
+    return response
 
 @app.post('/preferences/analytics')
 async def set_analytics_preference(request: Request, choice: str = Form(...)):
