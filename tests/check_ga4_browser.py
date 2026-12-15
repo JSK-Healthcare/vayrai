@@ -1,11 +1,21 @@
 """Check production tag boundaries with intercepted third-party requests.
 Never sends synthetic analytics hits or submits a real user's consent form.
 """
-import os
+import os,time
+import httpx
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 BASE=os.getenv("VAYRAI_QA_ORIGIN","https://www.vayrai.com").rstrip("/")
 ID="G-1RMQWX459T"
+EXPECTED=os.getenv("VAYRAI_QA_RELEASE","")
+if EXPECTED:
+    for _ in range(96):
+        try:
+            r=httpx.get(BASE+"/health",timeout=5,headers={"Cache-Control":"no-cache"})
+            if r.status_code==200 and r.json().get("release")==EXPECTED:break
+        except (httpx.HTTPError,ValueError):pass
+        time.sleep(5)
+    else:raise RuntimeError("Expected GA4 release unavailable")
 with sync_playwright() as p:
     browser=p.chromium.launch()
     context=browser.new_context()
