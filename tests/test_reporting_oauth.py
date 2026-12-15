@@ -73,3 +73,25 @@ def test_property_discovery_denials(monkeypatch,response,reason):
                 await gr.discover_gsc("sc-domain:example.com","synthetic_token_123456789",[gr.SCOPES["gsc"]],h)
             assert str(exc.value)==reason
     asyncio.run(run())
+
+@pytest.mark.parametrize("body,valid",[
+    ({"kind":"analyticsData#runReport","metricHeaders":[{"name":n} for n in ("sessions","engagedSessions","keyEvents")]},True),
+    ({"kind":"analyticsData#runReport","rows":[],"rowCount":0},True),
+    ({"metricHeaders":[{"name":n} for n in ("sessions","engagedSessions","keyEvents")],"rowCount":"0"},True),
+    ({},False),
+    ({"kind":"analyticsData#runReport","rowCount":1},False),
+    ({"kind":"analyticsData#runReport","metricHeaders":[{"name":"wrong"}]},False),
+])
+def test_ga4_empty_report_variants(monkeypatch,body,valid):
+    monkeypatch.setenv("GOOGLE_REPORTING_GA4_APPROVED","true")
+    week=(gs.week_start()-timedelta(days=14)).isoformat()
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r:httpx.Response(200,json=body))) as h:
+            if valid:
+                report=await gr.collect("ga4","123",week,"synthetic_token_123456789",[gr.SCOPES["ga4"]],client=h)
+                assert report["observation"]=="no_rows" and report["values"]=={}
+            else:
+                with pytest.raises(gr.ReportingFailure) as exc:
+                    await gr.collect("ga4","123",week,"synthetic_token_123456789",[gr.SCOPES["ga4"]],client=h)
+                assert str(exc.value)=="report_invalid_response"
+    asyncio.run(run())
