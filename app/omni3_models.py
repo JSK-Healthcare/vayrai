@@ -158,10 +158,40 @@ def self_check():
     for r in roles:
         model_router.facts_for("omni3_agent",{"role":r["id"],"role_name":r["name"],"department":r["department"],"assignment":r["action"],"evidence":"missing","risk":execution.risk(r)})
     return {"registered_model_assignments":100,"daily_attempt_cap":daily_cap(),"scoped_read_adapters":len(OWNED_PROBES)}
+async def verify_cloudflare(db,client=None):
+    # A bounded public-brand inference probe, sharing the real provider quota.
+    # It is not counted as an independent specialist completion.
+    if not model_router.cloudflare_brand_ready():return {"status":"disabled"}
+    m=model_router.MODELS["cloudflare"];day=model_router.day()
+    with db() as c:
+        if not gate(c):return {"status":"paused"}
+        row=c.execute("SELECT successes FROM model_attempts WHERE day=? AND provider=?",(day,m.provider)).fetchone()
+        if row and row[0]>0:return {"status":"already_observed_today"}
+        from . import commercial_growth
+        if not commercial_growth.reserve_once(c,"omni3:cf-probe:"+day):return {"status":"already_attempted_today"}
+        if not model_router.reserve(c,m):return {"status":"quota_or_circuit"}
+    role=omni3.catalog()[0]
+    facts=model_router.facts_for("omni3_agent",{"role":role["id"],"role_name":role["name"],"department":role["department"],"assignment":role["action"],"evidence":"missing","risk":execution.risk(role)})
+    start=time.monotonic()
+    try:
+        async def run(h):return await model_router.cloudflare_brand_request(facts,h)
+        if client is not None:out=await run(client)
+        else:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(40,connect=5),follow_redirects=False,trust_env=False) as h:out=await run(h)
+        with db() as c:model_router.outcome(c,m,True,day)
+        return {"status":"validated","provider":"cloudflare","model":m.model,"provider_request_id":out["provider_request_id"],"output_sha256":hashlib.sha256(json.dumps(out["output"],sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()).hexdigest(),"duration_ms":round((time.monotonic()-start)*1000),"cost_basis":out["cost_basis"],"specialist_completion":False}
+    except Exception as exc:
+        with db() as c:model_router.outcome(c,m,False,day)
+        return {"status":"not_verified","reason":type(exc).__name__}
 async def loop(db):
     try:print("VAYRAI_MODEL3_SELF_CHECK "+json.dumps(self_check()),flush=True)
     except Exception as exc:print("VAYRAI_MODEL3_SELF_CHECK failed="+type(exc).__name__,flush=True);return
     print("VAYRAI_MODEL3_CAPACITY "+json.dumps({"eligible_providers":sorted({m.provider for m in eligible_models()}),"router_gate":model_router.gate(),"brand_free_route":model_router.strict_brand_free(),"daily_attempt_cap":daily_cap()}),flush=True)
+    try:
+        if model_router.cloudflare_brand_ready():
+            result=await verify_cloudflare(db)
+            print("VAYRAI_CLOUDFLARE_INFERENCE "+json.dumps(result,sort_keys=True),flush=True)
+    except Exception as exc:print("VAYRAI_CLOUDFLARE_INFERENCE status=not_verified reason="+type(exc).__name__,flush=True)
     await asyncio.sleep(45)
     while True:
         try:
