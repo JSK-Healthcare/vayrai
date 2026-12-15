@@ -38,6 +38,47 @@ def whole(value):
     except (InvalidOperation,ValueError):raise ValueError("Invalid provider count") from None
     if not n.is_finite() or n<0 or n>10**12 or n!=n.to_integral_value():raise ValueError("Invalid provider count")
     return int(n)
+async def bounded_json(r):
+    raw=bytearray()
+    async for chunk in r.aiter_bytes():
+        raw.extend(chunk)
+        if len(raw)>500000:raise ReportingFailure("report_invalid_response")
+    return json.loads(raw)
+
+def denial(status,data):
+    # Match only known provider reason codes. Never retain messages or metadata.
+    error=data.get("error",{}) if isinstance(data,dict) else {}
+    if not isinstance(error,dict):error={}
+    reasons=[]
+    for field in ("details","errors"):
+        items=error.get(field,[])
+        if isinstance(items,list):
+            reasons.extend(x.get("reason") for x in items if isinstance(x,dict))
+    if status==403:
+        if any(x in ("SERVICE_DISABLED","API_DISABLED","accessNotConfigured") for x in reasons):return "report_api_disabled_for_client"
+        if any(x in ("ACCESS_TOKEN_SCOPE_INSUFFICIENT","insufficientPermissions") for x in reasons):return "report_scope_denied"
+        if any(x in ("userRateLimitExceeded","rateLimitExceeded","quotaExceeded","RATE_LIMIT_EXCEEDED") for x in reasons):return "report_quota"
+    return {401:"report_token_rejected",403:"report_permission_or_api_disabled",404:"report_property_not_found",429:"report_quota"}.get(status,"report_http_error")
+
+async def discover_gsc(prop,token,scopes,client,tenant=None):
+    if not ready("gsc",tenant) or not valid_token(token) or SCOPES["gsc"] not in scopes:raise ReportingFailure("oauth_scope_missing")
+    prop=property_id("gsc",prop)
+    try:
+        async with client.stream("GET","https://www.googleapis.com/webmasters/v3/sites",headers={"Authorization":"Bearer "+token,"Accept":"application/json"},follow_redirects=False) as r:
+            status=r.status_code
+            try:data=await bounded_json(r)
+            except (ValueError,TypeError):data={}
+        if status!=200:raise ReportingFailure(denial(status,data))
+        if not isinstance(data,dict) or "error" in data:raise ReportingFailure("report_invalid_response")
+        sites=data.get("siteEntry",[])
+        if not isinstance(sites,list):raise ReportingFailure("report_invalid_response")
+        # Only check the explicitly selected property. Discard all unrelated properties.
+        matching=[x.get("permissionLevel") for x in sites if isinstance(x,dict) and x.get("siteUrl")==prop]
+        for level in ("siteOwner","siteFullUser","siteRestrictedUser"):
+            if level in matching:return level
+        raise ReportingFailure("report_property_not_granted")
+    except httpx.HTTPError:raise ReportingFailure("report_network_error") from None
+
 async def collect(kind,prop,week,token,scopes,client=None,tenant=None):
     if not ready(kind,tenant) or not valid_token(token) or not isinstance(scopes,(set,frozenset,list,tuple)) or SCOPES[kind] not in scopes:raise ValueError("Reporting approval or consent unavailable")
     prop=property_id(kind,prop);bounds=period(week)
@@ -50,13 +91,12 @@ async def collect(kind,prop,week,token,scopes,client=None,tenant=None):
         payload={**bounds,"type":"web","dataState":"final","rowLimit":1}
     async def query(c):
         async with c.stream("POST",url,json=payload,headers={"Authorization":"Bearer "+token,"Accept":"application/json"},follow_redirects=False) as r:
-            if r.status_code!=200:
-                raise ReportingFailure({401:"report_token_rejected",403:"report_permission_or_api_disabled",404:"report_property_not_found",429:"report_quota"}.get(r.status_code,"report_http_error"))
-            raw=bytearray()
-            async for chunk in r.aiter_bytes():
-                raw.extend(chunk)
-                if len(raw)>500000:raise ValueError("Report too large")
-        data=json.loads(raw)
+            status=r.status_code
+            try:data=await bounded_json(r)
+            except (ValueError,TypeError):
+                if status==200:raise
+                data={}
+            if status!=200:raise ReportingFailure(denial(status,data))
         if not isinstance(data,dict) or "error" in data:raise ValueError("Invalid report response")
         rows=data.get("rows",[])
         if rows==[] and (kind=="gsc" or data.get("rowCount")==0):
