@@ -89,12 +89,12 @@ async def infer(db,role,job):
                 elif m.provider=="cloudflare" and model_router.cloudflare_brand_ready():
                     out=await model_router.cloudflare_brand_request(facts,client)
                     result=out["output"];label=m.label
-                    receipt={"provider_request_id":out["provider_request_id"],"cost_basis":out["cost_basis"],"output_sha256":hashlib.sha256(json.dumps(result,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()).hexdigest()}
+                    receipt={"provider_request_id":out["provider_request_id"],"transport_ray_id":out.get("transport_ray_id"),"cost_basis":out["cost_basis"],"output_sha256":hashlib.sha256(json.dumps(result,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()).hexdigest()}
                 else:
                     result=await model_router.request(m,"omni3_agent",facts,client);label=m.label
             except Exception as exc:
                 with db() as c:model_router.outcome(c,m,False,day)
-                last_reason=free_generation.safe_error(exc)
+                last_reason=exc.reason if isinstance(exc,model_router.CloudflareInferenceError) else free_generation.safe_error(exc)
                 continue
             with db() as c:model_router.outcome(c,m,True,day)
             return {"provider":m.provider,"model":label,"output":result,"observed_at":now().isoformat(),"receipt":receipt,"role_id":role["id"],"attempt":job["attempts"],"duration_ms":round((time.monotonic()-started)*1000),"assignment_sha256":hashlib.sha256(json.dumps(facts,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()).hexdigest()},"validated"
@@ -168,7 +168,7 @@ async def verify_cloudflare(db,client=None):
         row=c.execute("SELECT successes FROM model_attempts WHERE day=? AND provider=?",(day,m.provider)).fetchone()
         if row and row[0]>0:return {"status":"already_observed_today"}
         from . import commercial_growth
-        if not commercial_growth.reserve_once(c,"omni3:cf-probe:"+day):return {"status":"already_attempted_today"}
+        if not commercial_growth.reserve_once(c,"omni3:cf-probe:native-v2:"+day):return {"status":"already_attempted_today"}
         if not model_router.reserve(c,m):return {"status":"quota_or_circuit"}
     role=omni3.catalog()[0]
     facts=model_router.facts_for("omni3_agent",{"role":role["id"],"role_name":role["name"],"department":role["department"],"assignment":role["action"],"evidence":"missing","risk":execution.risk(role)})
@@ -179,10 +179,10 @@ async def verify_cloudflare(db,client=None):
         else:
             async with httpx.AsyncClient(timeout=httpx.Timeout(40,connect=5),follow_redirects=False,trust_env=False) as h:out=await run(h)
         with db() as c:model_router.outcome(c,m,True,day)
-        return {"status":"validated","provider":"cloudflare","model":m.model,"provider_request_id":out["provider_request_id"],"output_sha256":hashlib.sha256(json.dumps(out["output"],sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()).hexdigest(),"duration_ms":round((time.monotonic()-start)*1000),"cost_basis":out["cost_basis"],"specialist_completion":False}
+        return {"status":"validated","provider":"cloudflare","model":m.model,"provider_request_id":out["provider_request_id"],"transport_ray_id":out.get("transport_ray_id"),"output_sha256":hashlib.sha256(json.dumps(out["output"],sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()).hexdigest(),"duration_ms":round((time.monotonic()-start)*1000),"cost_basis":out["cost_basis"],"specialist_completion":False}
     except Exception as exc:
         with db() as c:model_router.outcome(c,m,False,day)
-        return {"status":"not_verified","reason":type(exc).__name__}
+        return {"status":"not_verified","reason":exc.reason if isinstance(exc,model_router.CloudflareInferenceError) else type(exc).__name__}
 async def loop(db):
     try:print("VAYRAI_MODEL3_SELF_CHECK "+json.dumps(self_check()),flush=True)
     except Exception as exc:print("VAYRAI_MODEL3_SELF_CHECK failed="+type(exc).__name__,flush=True);return
