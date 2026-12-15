@@ -51,8 +51,14 @@ async def exchange(t,d,code,client=None):
     if not ready(t,d["kind"]) or not isinstance(code,str) or not 1<=len(code)<=4096 or not base.valid_nonce(d["verifier"]):raise ValueError("Invalid authorisation")
     async def run(h):
         r=await h.post("https://oauth2.googleapis.com/token",data={"code":code,"client_id":os.environ["GOOGLE_REPORTING_CLIENT_ID"],"client_secret":os.environ["GOOGLE_REPORTING_CLIENT_SECRET"],"redirect_uri":CALLBACK,"grant_type":"authorization_code","code_verifier":d["verifier"]})
-        data=base.result(r);token=data.get("access_token");scopes=str(data.get("scope","")).split()
-        if not gr.valid_token(token) or gr.SCOPES[d["kind"]] not in scopes:raise ValueError("Read-only permission missing")
+        if not r.is_success:
+            try:err=r.json().get("error")
+            except (ValueError,AttributeError):err=None
+            raise gr.ReportingFailure({"invalid_client":"oauth_client_rejected","invalid_grant":"oauth_code_rejected","unauthorized_client":"oauth_client_not_authorised"}.get(err,"oauth_token_exchange_failed") if isinstance(err,str) else "oauth_token_exchange_failed")
+        try:data=base.result(r)
+        except ValueError:raise gr.ReportingFailure("oauth_token_exchange_failed") from None
+        token=data.get("access_token");scopes=str(data.get("scope","")).split()
+        if not gr.valid_token(token) or gr.SCOPES[d["kind"]] not in scopes:raise gr.ReportingFailure("oauth_scope_missing")
         report=await gr.collect(d["kind"],d["property"],d["week"],token,scopes,client=h,tenant=t)
         return {**report,"property":d["property"],"observed":base.stamp()}
     if client is not None:return await run(client)
