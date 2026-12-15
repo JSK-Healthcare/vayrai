@@ -102,10 +102,10 @@ def test_cloudflare_brand_only_route(monkeypatch):
         assert r.url.host=="api.cloudflare.com"
         assert r.headers["Authorization"]=="Bearer synthetic-token"
         payload=json.loads(r.content)
-        assert payload["model"]==model_router.MODELS["cloudflare"].model and payload["max_tokens"]==1000
-        assert payload["response_format"]=={"type":"json_object"} and "tools" not in payload
+        assert r.url.path.endswith("/ai/run/"+model_router.MODELS["cloudflare"].model) and payload["max_tokens"]==1000
+        assert payload["response_format"]["type"]=="json_schema" and set(payload["response_format"]["json_schema"]["required"])==set(model_router.KEYS) and "tools" not in payload
         assert json.loads(payload["messages"][1]["content"])==facts
-        return httpx.Response(200,json={"id":"cf-test-receipt","choices":[{"finish_reason":"stop","message":{"content":json.dumps({k:"Draft" for k in model_router.KEYS})}}]})
+        return httpx.Response(200,json={"success":True,"result":{"id":"cf-test-receipt","response":{k:"Draft" for k in model_router.KEYS}}},headers={"cf-ray":"test-ABC"})
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(provider)) as c:
             with pytest.raises(ValueError):await model_router.cloudflare_brand_request({**facts,"private":"forbidden"},c)
