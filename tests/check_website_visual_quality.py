@@ -1,5 +1,6 @@
 """Read-only production browser checks. No login, form submission or external actions."""
 import os,time,json
+from urllib.parse import urlsplit
 import httpx
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -66,11 +67,11 @@ with sync_playwright() as p:
                     artwork=page.locator(".cinematic-stage .cinematic-intro")
                     artwork.wait_for(state="visible",timeout=4000)
                     if artwork.evaluate("(el) => el.tagName")== "VIDEO":
-                        assert artwork.locator("source").get_attribute("src")=="/static/vayrai-homepage-intro.mp4"
+                        assert urlsplit(artwork.locator("source").get_attribute("src")).path=="/static/vayrai-homepage-intro.mp4","Unexpected ambassador video source"
                         assert artwork.locator("track[kind=captions]").count()==1
                         assert artwork.evaluate("(v) => v.controls && v.muted && v.playsInline"),"Video accessibility controls missing"
                         with httpx.Client(timeout=15,follow_redirects=False,trust_env=False) as h:
-                            with h.stream("GET",BASE+"/static/vayrai-homepage-intro.mp4",headers={"Range":"bytes=0-1023"}) as media:
+                            with h.stream("GET",BASE+artwork.locator("source").get_attribute("src"),headers={"Range":"bytes=0-1023"}) as media:
                                 assert media.status_code in (200,206) and "video/mp4" in media.headers.get("content-type",""),"Video delivery unavailable"
                     else:
                         artwork.evaluate("(img) => img.decode()")
