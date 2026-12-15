@@ -99,7 +99,15 @@ async def collect(kind,prop,week,token,scopes,client=None,tenant=None):
             if status!=200:raise ReportingFailure(denial(status,data))
         if not isinstance(data,dict) or "error" in data:raise ValueError("Invalid report response")
         rows=data.get("rows",[])
-        if rows==[] and (kind=="gsc" or data.get("rowCount")==0):
+        # Google may omit protobuf default fields, including rowCount=0.
+        # Require positive evidence of a GA4 report schema, not an arbitrary empty JSON object.
+        if kind=="ga4" and rows==[]:
+            headers=data.get("metricHeaders")
+            valid_headers=isinstance(headers,list) and all(isinstance(h,dict) for h in headers) and [h.get("name") for h in headers]==list(names)
+            valid_kind=data.get("kind")=="analyticsData#runReport"
+            if data.get("rowCount",0) not in (0,"0") or not (valid_headers or (valid_kind and headers in (None,[]))):
+                raise ValueError("Unexpected empty Analytics report")
+        if rows==[]:
             return {"source":kind,"week":week,"values":{},"provenance":"provider_response","observation":"no_rows","limitations":"Google returned no report rows for this period. Access succeeded; metrics are unavailable, not zero."}
         if not isinstance(rows,list) or len(rows)!=1:raise ValueError("No complete aggregate observation")
         if kind=="ga4":
