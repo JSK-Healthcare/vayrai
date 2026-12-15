@@ -96,7 +96,20 @@ def render(db, now):
         out.append("JSK pilot results are internal drafts and public-site observations, not sales or clinical outcomes.")
         return out
     section("4. JSK HEALTHCARE ENTERPRISE PILOT",pilot)
-    lines.extend(["5. GOVERNANCE AND DELIVERY",
+    def reporting_status():
+        from . import reporting_oauth, pilot_access, ga4_public
+        # Owner operations digest gets status only, never private report figures.
+        with db() as c:
+            if not pilot_access.eligible(c,pilot_access.ID):return ["Private reporting pilot unavailable."]
+        reports=reporting_oauth.listing(pilot_access.ID)
+        out=["Public GA4 tag configured: "+str(bool(ga4_public.measurement_id())), "Current private reporting evidence (24-hour window):"]
+        for kind in ("gsc","ga4"):
+            r=next((x for x in reports if x.get("source")==kind),None)
+            out.append(kind.upper()+": "+(str(r.get("observation","metrics"))+"; report week "+r["week"] if r else "No current evidence; manual authorisation required"))
+        out.append("No continuous Google sync; no report figures or tokens included in owner email.")
+        return out
+    section("5. GOOGLE REPORTING AND CONSENT STATUS",reporting_status)
+    lines.extend(["6. GOVERNANCE AND DELIVERY",
                   "Autonomous research, internal drafting and existing approved workflows run without daily owner prompts.",
                   "External social publishing, new spending, sensitive data use and irreversible actions remain permission-bound.",
                   "Reports contain aggregate metrics; no patient data, passwords or private customer records.",
