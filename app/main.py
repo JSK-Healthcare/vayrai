@@ -276,7 +276,7 @@ async def security_headers(request: Request, call_next):
         # Signed webhooks stay available if new checkout is paused.
         allowed_posts={"/subscribe","/checkout/resume","/paypal/webhook","/portal/access",
                        "/portal/workforce/action","/internal/workforce/tick",
-                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/onboarding","/portal/onboarding/activate","/portal/evidence","/portal/growth-workbench","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage","/portal/social/instagram/verify","/portal/social/youtube/start","/portal/social/youtube/remove","/portal/social/threads/start","/portal/social/threads/remove"}
+                       "/portal/pause","/preferences/analytics","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/onboarding","/portal/onboarding/activate","/portal/evidence","/portal/growth-workbench","/portal/reporting/google/start","/portal/reporting/remove","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage","/portal/social/instagram/verify","/portal/social/youtube/start","/portal/social/youtube/remove","/portal/social/threads/start","/portal/social/threads/remove"}
         if omni2.enabled():
             allowed_posts.update({"/portal/nexus/knowledge","/portal/omni/action","/portal/growth","/portal/operations","/portal/studio/draft","/portal/studio/review","/portal/studio/local-pack","/portal/studio/render-media","/portal/nexus/action","/portal/omni2/intake"})
             if os.getenv("OMNI2_CRM_INTAKE_ENABLED")=="true" and re.fullmatch(r"/lead/[A-Za-z0-9_-]{12,64}",request.url.path):allowed_posts.add(request.url.path)
@@ -1221,6 +1221,60 @@ async def tenant_activate(request:Request,token:str=Form(...),confirm:str=Form("
         with db() as c:plugplay.activate(c,t["id"])
     except ValueError as exc:raise HTTPException(409,str(exc))
     return RedirectResponse("/portal/onboarding?token="+quote(token)+"&activated=1",status_code=303)
+
+@app.get("/portal/reporting",response_class=HTMLResponse)
+async def google_reporting_page(request:Request,token:str=""):
+    from . import reporting_oauth as ro
+    t=nexus_tenant(token)
+    if t["id"]!=pilot_access.ID:raise HTTPException(403,"Private reporting test only")
+    if request.url.hostname!="www.vayrai.com":return RedirectResponse("https://www.vayrai.com/portal/reporting?token="+quote(token),status_code=303)
+    return page("reporting.html",request,token=token,ready={k:ro.ready(t["id"],k) for k in ro.gr.SCOPES},reports=ro.listing(t["id"]),week=(growth_scorecard.week_start()-timedelta(days=14)).isoformat())
+
+@app.post("/portal/reporting/google/start")
+async def google_reporting_start(request:Request,token:str=Form(...),kind:str=Form(...),property_id:str=Form(...),week:str=Form(...),consent:str=Form("")):
+    from . import reporting_oauth as ro
+    social_origin(request);throttle(request,"reporting-start",5)
+    t=nexus_tenant(token)
+    if consent!="yes" or t["id"]!=pilot_access.ID:raise HTTPException(403,"Private reporting consent required")
+    with db() as c:
+        if not pilot_access.eligible(c,t["id"]):raise HTTPException(403,"Account unavailable")
+    try:url,browser=ro.start(t["id"],kind,property_id,week)
+    except ValueError:raise HTTPException(422,"Reporting configuration or property unavailable; check the property ID and completed week") from None
+    response=page("reporting_continue.html",request,authorise_url=url)
+    response.set_cookie(ro.COOKIE,browser,max_age=900,secure=True,httponly=True,samesite="lax",path="/")
+    return response
+
+@app.get("/portal/reporting/google/callback",response_class=HTMLResponse)
+async def google_reporting_callback(request:Request,state:str="",code:str="",error:str=""):
+    from . import reporting_oauth as ro
+    throttle(request,"reporting-callback",10)
+    try:
+        if request.url.hostname!="www.vayrai.com":raise ValueError("Invalid callback host")
+        t,d=ro.take(state,request.cookies.get(ro.COOKIE,""))
+        if error:raise ValueError("Authorisation declined")
+        with db() as c:
+            if not pilot_access.eligible(c,t):raise ValueError("Account unavailable")
+        report=await ro.exchange(t,d,code)
+        with db() as c:
+            if not pilot_access.eligible(c,t):raise ValueError("Account unavailable")
+        ro.save(t,report)
+        print("VAYRAI_GOOGLE_REPORTING status=passed source="+report["source"],flush=True)
+        message="Live aggregate report retrieved and encrypted for 24 hours. Return to your private Reporting workspace to view it. No access or refresh token retained."
+    except Exception as exc:
+        print("VAYRAI_GOOGLE_REPORTING status=not_verified reason="+type(exc).__name__,flush=True)
+        message="Reporting could not be verified. Check property access, the selected completed week and Google consent, then reopen the private workspace. No missing figures have been estimated."
+    response=page("message.html",request,title="Google reporting authorisation result",message=message)
+    response.delete_cookie(ro.COOKIE,path="/",secure=True,httponly=True,samesite="lax")
+    return response
+
+@app.post("/portal/reporting/remove")
+async def google_reporting_remove(request:Request,token:str=Form(...)):
+    from . import reporting_oauth as ro
+    social_origin(request);throttle(request,"reporting-remove",5)
+    t=nexus_tenant(token)
+    if t["id"]!=pilot_access.ID:raise HTTPException(403,"Private reporting test only")
+    ro.remove(t["id"])
+    return RedirectResponse("/portal/reporting?token="+quote(token),status_code=303)
 
 @app.get("/portal/growth-workbench",response_class=HTMLResponse)
 async def growth_workbench_page(request:Request,token:str=""):
