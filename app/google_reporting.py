@@ -8,6 +8,12 @@ from urllib.parse import quote
 from decimal import Decimal,InvalidOperation
 import httpx
 from . import omni2,growth_scorecard
+class ReportingFailure(ValueError):
+    # Only predefined reason codes; never provider messages, property names or credentials.
+    def __init__(self,reason):
+        self.reason=reason
+        super().__init__(reason)
+
 SCOPES={"ga4":"https://www.googleapis.com/auth/analytics.readonly","gsc":"https://www.googleapis.com/auth/webmasters.readonly"}
 def ready(kind,tenant=None):
     from . import pilot_access
@@ -44,12 +50,17 @@ async def collect(kind,prop,week,token,scopes,client=None,tenant=None):
         payload={**bounds,"type":"web","dataState":"final","rowLimit":1}
     async def query(c):
         async with c.stream("POST",url,json=payload,headers={"Authorization":"Bearer "+token,"Accept":"application/json"},follow_redirects=False) as r:
-            if r.status_code!=200:raise ValueError("Provider reporting unavailable")
+            if r.status_code!=200:
+                raise ReportingFailure({401:"report_token_rejected",403:"report_permission_or_api_disabled",404:"report_property_not_found",429:"report_quota"}.get(r.status_code,"report_http_error"))
             raw=bytearray()
             async for chunk in r.aiter_bytes():
                 raw.extend(chunk)
                 if len(raw)>500000:raise ValueError("Report too large")
-        data=json.loads(raw);rows=data.get("rows")
+        data=json.loads(raw)
+        if not isinstance(data,dict) or "error" in data:raise ValueError("Invalid report response")
+        rows=data.get("rows",[])
+        if rows==[] and (kind=="gsc" or data.get("rowCount")==0):
+            return {"source":kind,"week":week,"values":{},"provenance":"provider_response","observation":"no_rows","limitations":"Google returned no report rows for this period. Access succeeded; metrics are unavailable, not zero."}
         if not isinstance(rows,list) or len(rows)!=1:raise ValueError("No complete aggregate observation")
         if kind=="ga4":
             if [h.get("name") for h in data["metricHeaders"]]!=list(names):raise ValueError("Unexpected report metrics")
@@ -60,8 +71,10 @@ async def collect(kind,prop,week,token,scopes,client=None,tenant=None):
         else:
             result={k:whole(rows[0][k]) for k in ("impressions","clicks")}
             if result["clicks"]>result["impressions"]:raise ValueError("Inconsistent metrics")
-        return {"source":kind,"week":week,"values":result,"provenance":"provider_response","limitations":"Aggregate only; no dimensions, identities or credentials stored. Missing report is not zero."}
+        return {"source":kind,"week":week,"values":result,"provenance":"provider_response","observation":"metrics","limitations":"Aggregate only; no dimensions, identities or credentials stored. Missing report is not zero."}
     try:
         if client is not None:return await query(client)
         async with httpx.AsyncClient(timeout=20,trust_env=False,follow_redirects=False) as c:return await query(c)
-    except (httpx.HTTPError,ValueError,TypeError,KeyError,AttributeError,IndexError):raise ValueError("Reporting data unavailable or invalid") from None
+    except ReportingFailure:raise
+    except httpx.HTTPError:raise ReportingFailure("report_network_error") from None
+    except (ValueError,TypeError,KeyError,AttributeError,IndexError):raise ReportingFailure("report_invalid_response") from None
