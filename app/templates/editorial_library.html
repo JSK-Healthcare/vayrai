@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}{{ article.title if article else 'Business Growth Blog & Resources' }}{% endblock %}
+{% block description %}{{ article.summary if article else 'Original VAYRAI guides to AI automation, SEO, lead generation, marketing measurement and customer experience.' }}{% endblock %}
+{% block content %}
+{% if article %}
+<p class="eyebrow"><a href="/blog">Growth library</a> / {{ article.category }}</p>
+<article style="max-width:850px;margin:auto">
+<header><h1>{{ article.title }}</h1><p class="sub">{{ article.summary }}</p><p class="fine">VAYRAI Editorial · <time datetime="{{ article.published }}">{{ article.published }}</time></p></header>
+{% for heading,body in article.sections %}<section><h2>{{ heading }}</h2><p>{{ body }}</p></section>{% endfor %}
+<div class="notice"><strong>Share or cite this resource</strong><p><a href="{{ canonical_origin }}/blog/{{ article.slug }}">{{ canonical_origin }}/blog/{{ article.slug }}</a></p></div>
+<h2>Put the guidance into practice</h2><p>{% for path in article.links %}<a href="{{ path }}">{{ {'/assessment':'Free business assessment','/workforce':'AI workforce','/growth-director':'Growth Director','/blog':'Growth library','/partners':'Partners and referrals','/growth-scorecard':'Growth scorecard'}[path] }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>
+<h2>Related reading</h2><ul>{% for item in related %}<li><a href="/blog/{{ item.slug }}">{{ item.title }}</a></li>{% endfor %}</ul>
+</article>
+{% else %}
+<section class="hero"><p class="eyebrow">VAYRAI Editorial</p><h1>Business growth library</h1><p class="sub">Practical, original guides to AI-powered business growth. Learn how to improve workflows, acquire customers and measure progress.</p><a class="button" href="/assessment">Free business assessment</a> <a class="button alt" href="/blog/rss.xml">Subscribe via RSS</a></section>
+<section class="agent-section"><h2>Articles and guides</h2><div class="cards">{% for item in articles %}<article class="card"><p class="eyebrow">{{ item.category }}</p><h3><a href="/blog/{{ item.slug }}">{{ item.title }}</a></h3><p>{{ item.summary }}</p><p class="fine">{{ item.published }}</p><a href="/blog/{{ item.slug }}">Read guide →</a></article>{% endfor %}</div></section>
+<section class="card"><h2>Media, citations and partnerships</h2><p>Editors, professional associations and business communities are welcome to reference relevant public guides using their canonical URLs. No affiliation or endorsement is implied. For editorial collaboration, contact <a href="mailto:support@vayrai.com">support@vayrai.com</a> or visit <a href="/partners">partners and referrals</a>.</p><p>Explore <a href="/growth-director/insights">Growth Director insights</a> and the <a href="/guides/business-automation">business automation guide</a>.</p></section>
+{% endif %}
+{% endblock %}
