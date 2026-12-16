@@ -1,0 +1,23 @@
+name: Assessment research and PDF preflight
+on:
+  push:
+    branches: [assessment-research-pdf-20261216]
+permissions:
+  contents: read
+jobs:
+  assessment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m compileall -q app
+      - run: python -m pytest -q tests/test_assessment_research.py tests/test_omni2.py tests/test_assessment.py
+      - run: node --check app/static/assessment-pro.js && node --check app/static/assessment-pdf.js
+      - run: node --test tests/assessment-pro.test.cjs tests/assessment-pdf.test.cjs

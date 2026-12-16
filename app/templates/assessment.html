@@ -13,25 +13,31 @@
 <div class="assessment assessment-pro">
 <header class="assessment-intro"><div class="welcome-kicker">COMPLIMENTARY BUSINESS DIAGNOSTIC · VAYRAI</div>
 <h1>Your business. Your growth plan.</h1>
-<p>Answer seven essential questions to receive your personalised growth strategy, three priorities and a practical 90-day action plan. Add more detail only if you want a deeper readiness review.</p>
-<p class="welcome-small">No credit card, no email address, no obligation. The report is generated using transparent diagnostic rules in your browser, not an external AI model or an inspection of your website. Your answers are not submitted or saved by this form. If you accept analytics, we count report completion without the answers. If you choose the subscription link, only the selected growth objective is carried to checkout. Do not enter private customer, patient or employee information.</p></header>
+<p>Tell us about your business and its website. Receive a professionally written growth report in PDF format, with practical recommendations and a 90-day plan.</p>
+<p class="welcome-small">No credit card or email required. Your questionnaire and PDF stay in your browser. If you request website research, only the public website and optional competitor hostnames are sent to VAYRAI and Google PageSpeed Insights, where available. We inspect public homepage information and technical signals, not private accounts. Do not enter private customer, patient or employee information. Website findings are not search rankings or market share.</p></header>
 <div class="assessment-card"><form id="assessment-pro-form" autocomplete="off">
 <fieldset><legend>01 · Your business</legend><div class="assessment-fields">
+<label>Business website domain<input name="website" maxlength="253" placeholder="example.com (or no website yet)" required></label>
 <label>Business name<input name="business" maxlength="120" placeholder="Your business name" required></label>
 <label>Industry<select name="industry" required><option value="">Choose your industry</option></select></label>
 <label>What do you sell or provide?<input name="offer" maxlength="120" placeholder="e.g. online skincare or IT services" required></label>
 <label>Who are your customers?<select name="model" required><option value="">Select an answer</option></select></label>
+<label>Where do you operate?<input name="location" maxlength="120" placeholder="e.g. South Africa, UK, worldwide" required></label>
+<label>Business stage<select name="stage" required><option value="">Select an answer</option></select></label>
 </div></fieldset>
 <fieldset><legend>02 · Your growth priorities</legend><div class="assessment-fields">
 <label>What is your main growth goal?<select name="goal" required><option value="">Select an answer</option></select></label>
 <label>What is your biggest growth challenge?<select name="bottleneck" required><option value="">Select an answer</option></select></label>
 <label>How do customers currently find you?<select name="channel" required><option value="">Select an answer</option></select></label>
 </div></fieldset>
+<fieldset><legend>03 · Public website research</legend><div class="assessment-fields">
+<label>Competitor website (optional)<input name="competitor" maxlength="253" placeholder="competitor.com"></label>
+<label class="checkbox"><input type="checkbox" name="researchConsent" value="yes"><span>Include public website research and technical checks in my report. I understand that only public hostnames are submitted.</span></label>
+</div><p class="welcome-small">If a site cannot be inspected, the report will explain what is missing and still provide a growth plan.</p></fieldset>
 <details class="assessment-optional"><summary><strong>Optional: make my report more precise</strong></summary>
 <p class="welcome-small">Skip any question you cannot answer. Unanswered areas will be shown as unassessed, not scored as poor performance.</p>
 <fieldset><legend>Business context (optional)</legend><div class="assessment-fields">
-<label>Market or service location<input name="location" maxlength="120" placeholder="e.g. Durban or UK businesses"></label>
-{% for key,label in [('market','Geographic reach'),('stage','Business stage'),('size','Team size'),('constraint','Main constraint'),('industryFocus','Industry-specific priority')] %}<label>{{label}}<select name="{{key}}"><option value="">Not specified</option></select></label>{% endfor %}
+{% for key,label in [('market','Geographic reach'),('size','Team size'),('constraint','Main constraint'),('industryFocus','Industry-specific priority')] %}<label>{{label}}<select name="{{key}}"><option value="">Not specified</option></select></label>{% endfor %}
 </div></fieldset>
 <fieldset><legend>Current operations (optional)</legend><div class="assessment-fields">
 {% for key,label in [('visibility','Online visibility and offer clarity'),('followup','Enquiry and conversion process'),('content','Marketing content'),('operations','Operational efficiency'),('retention','Customer retention'),('financial','Financial measurement'),('data','Performance measurement')] %}<label>{{label}}<select name="{{key}}"><option value="">Not assessed</option></select></label>{% endfor %}
@@ -43,13 +49,15 @@
 <label>{{label}}<input name="{{key}}" type="number" min="0" max="1000000000000" step="{{'1' if key in ['enquiries','outcomes'] else '0.01'}}" placeholder="Optional"></label>{% endfor %}
 </div></fieldset>
 </details>
-<button class="welcome-button primary" type="submit" disabled>Generate my free growth report →</button>
+<button class="welcome-button primary" type="submit" disabled>Generate my free PDF growth report →</button>
 <p id="assessment-status" role="status" class="assessment-status"></p>
 </form><noscript><p>Please enable JavaScript to generate your private report.</p></noscript></div>
 <section class="assessment-card" id="assessment-report" hidden aria-labelledby="report-title">
-<div class="welcome-kicker">YOUR PERSONALISED BUSINESS STRATEGY</div><h2 id="report-title" tabindex="-1">Your individual growth report</h2><div id="report-content" class="assessment-result"></div>
-{% if omni2_audit_ready %}<div class="no-print"><h3>Optional live website comparison</h3><p>Combine your personalised strategy with observed mobile technical scores. Only the two public hostnames you enter here are sent to the analysis provider, not your financial or diagnostic answers.</p><form id="assessment-live-audit" autocomplete="off"><label>Your public website hostname<input name="website" maxlength="253" required placeholder="example.com"></label><label>One public competitor hostname (optional)<input name="competitor" maxlength="253"></label><label class="checkbox"><input type="checkbox" name="consent" value="yes" required><span>I request the public-site analysis through Google PageSpeed Insights.</span></label><button type="submit" disabled>Run live website comparison</button></form><p id="assessment-audit-status" role="status"></p></div>{% endif %}<div id="assessment-audit-result"></div><div class="report-actions"><button class="welcome-button primary" id="download-report" type="button">Download report</button><button class="welcome-button secondary" id="carry-assessment" type="button">Keep report for workspace import</button><p class="fine">Optional: keep this non-sensitive report in this browser tab for transfer within 30 minutes. It may remain in browser session storage until imported or the tab is closed. No report is uploaded until you review and explicitly import it inside your workspace. Avoid using this on shared devices.</p><button class="welcome-button secondary" id="print-report" type="button">Print / save PDF</button><a class="welcome-button secondary" href="/omni2">Try the business growth toolkit</a><a id="assessment-subscribe" class="welcome-button primary" href="/subscription?ref=assessment">Explore Professional — $300/month</a><a class="welcome-button secondary" href="/newsletter">Get free growth tips by email (optional)</a></div>
-{% if assessment_ai_ready %}<details class="no-print"><summary>Optional separate model-assisted review</summary><p>Only the basic selected categories below are sent to {{assessment_provider_name}}. Your business name, offer, location and numeric answers are not sent. Some free providers may use inputs to improve services. Do not provide confidential data. Your normalized website identifier is HMAC-hashed for quota enforcement.</p><form action="/assessment/ai" method="post" id="assessment-ai-form"><label>Business website hostname<input name="domain" maxlength="253" required placeholder="example.com"></label>{% for field in fields %}<label>{{labels[field]}}<select name="{{field}}" required><option value="">Choose an answer</option>{% for key,label in fields[field].items() %}<option value="{{key}}">{{label}}</option>{% endfor %}</select></label>{% endfor %}<label><input type="checkbox" name="consent" value="yes" required> I agree to send these selected categories for a separate AI draft. No website is visited.</label><button>Request optional AI review</button></form></details>{% endif %}
-</section><p class="no-print"><a href="/website-audit">Compare your website with a competitor →</a> · <a href="/#services">Back to services</a></p></div>
-<script defer src="/static/assessment-pro.js"></script>
+<div class="welcome-kicker">YOUR PERSONALISED BUSINESS STRATEGY</div>
+<h2 id="report-title" tabindex="-1">Your PDF growth report is ready</h2><div id="report-content" class="assessment-result"></div>
+<div class="report-actions"><button class="welcome-button primary" id="download-report" type="button">Download your VAYRAI PDF report</button>
+<button class="welcome-button secondary" id="carry-assessment" type="button">Keep report for workspace import</button><p class="fine">Optional: keep the report in this tab for 30 minutes for import into your workspace after sign-in and review. Do not use on shared devices.</p>
+<a id="assessment-subscribe" class="welcome-button primary" href="/subscription?ref=assessment">Explore Professional — $300/month</a></div></section><p class="no-print"><a href="/website-audit">Compare your website with a competitor →</a> · <a href="/#services">Back to services</a></p></div>
+<script defer src="/static/assessment-pdf.js?v=20261216"></script>
+<script defer src="/static/assessment-pro.js?v=20261216pdf"></script>
 {% endblock %}

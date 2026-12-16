@@ -2,11 +2,11 @@ const {test}=require("node:test");
 const assert=require("node:assert/strict");
 const {build,profiles}=require("../app/static/assessment-pro.js");
 const a={business:"Example Business",offer:"Local services",location:"Durban",industry:"professional",model:"b2b",market:"local",stage:"established",size:"small",goal:"sales",channel:"referral",bottleneck:"conversion",constraint:"budget",industryFocus:"intake",visibility:"some",followup:"manual",content:"sometimes",operations:"some",retention:"low",financial:"some",data:"low",currency:"ZAR",enquiries:"100",outcomes:"20",revenue:"50000",variableCost:"30000",marketingSpend:"5000",hours:"8"};
-test("all 16 sectors produce distinct plans and specific safeguards",()=>{
- assert.equal(Object.keys(profiles).length,16);
+test("all 17 sectors produce distinct plans and specific safeguards",()=>{
+ assert.equal(Object.keys(profiles).length,17);
  const plans=Object.keys(profiles).map(industry=>build({...a,industry}));
- assert.equal(new Set(plans.map(p=>p.industrySpecific[0])).size,16);
- assert.equal(new Set(plans.map(p=>p.governance)).size,16);
+ assert.equal(new Set(plans.map(p=>p.industrySpecific[0] )).size,17);
+ assert.equal(new Set(plans.map(p=>p.governance)).size,17);
  assert.match(build({...a,industry:"clinic"}).governance,/patient information/);
  for(const p of plans){assert.equal(p.dimensions.length,7);assert.equal(p.roadmap.length,4);assert.equal(p.business,a.business);}
 });
@@ -47,4 +47,12 @@ test("seven essential questions produce a useful report without invented scores"
  assert.throws(()=>build({...quick,offer:""}));
  assert.throws(()=>build({...quick,channel:""}));
  assert.throws(()=>build({...quick,visibility:"invalid"}));
+});
+
+test("healthcare supplier is not treated as a patient-facing practice",()=>{
+ const r=build({...a,industry:"clinic",offer:"medical software and devices",model:"b2b",channel:"none",goal:"customers",bottleneck:"demand"});
+ assert.match(r.industry,/Healthcare technology/);
+ assert.match(r.metrics.join(" "),/buyer enquiries/);
+ assert.doesNotMatch(r.roadmap.map(x=>x.join(" ")).join(" "),/reception|appointment scheduling/);
+ assert.match(r.channels.join(" "),/not reported an established channel/);
 });
