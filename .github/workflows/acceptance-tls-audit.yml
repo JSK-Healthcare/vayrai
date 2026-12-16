@@ -1,0 +1,64 @@
+name: Independent production TLS acceptance
+on:
+  push:
+    branches: [acceptance-tls-audit-20261216]
+    paths: [.github/workflows/acceptance-tls-audit.yml]
+permissions:
+  contents: read
+jobs:
+  public-tls:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect live public endpoints without credentials
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import ssl,socket,urllib.request,urllib.error,urllib.parse,json,datetime
+          hosts=('vayrai.com','www.vayrai.com')
+          expected='f7d4bc8db45e8b6b728c0171857cbb43a831b42a'
+          ctx=ssl.create_default_context()
+          failures=[]
+          print('UTC:',datetime.datetime.now(datetime.timezone.utc).isoformat())
+          for host in hosts:
+              try:
+                  with socket.create_connection((host,443),timeout=15) as raw:
+                      with ctx.wrap_socket(raw,server_hostname=host) as s:
+                          cert=s.getpeercert()
+                          print('TLS PASS',host,json.dumps({'protocol':s.version(),'issuer':cert.get('issuer'),'subjectAltName':cert.get('subjectAltName'),'notBefore':cert.get('notBefore'),'notAfter':cert.get('notAfter'),'serialNumber':cert.get('serialNumber')}))
+              except Exception as e:
+                  failures.append((host,str(e)));print('TLS FAIL',host,repr(e))
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPSHandler(context=ctx))
+          def check(url,health=False):
+              original=url; chain=[]
+              try:
+                  for i in range(8):
+                      p=urllib.parse.urlsplit(url)
+                      assert p.hostname in hosts and p.scheme in ('http','https'),'Unexpected redirect target'
+                      req=urllib.request.Request(url,headers={'User-Agent':'VAYRAI-Production-Acceptance/1.0','Cache-Control':'no-cache'})
+                      try: r=opener.open(req,timeout=15)
+                      except urllib.error.HTTPError as e: r=e
+                      with r:
+                          status=r.code; loc=r.headers.get('Location')
+                          chain.append({'url':url,'status':status,'location':loc})
+                          if status in (301,302,303,307,308):
+                              assert loc,'Missing Location'
+                              target=urllib.parse.urljoin(url,loc)
+                              assert not (p.scheme=='https' and urllib.parse.urlsplit(target).scheme!='https'),'HTTPS downgrade'
+                              url=target;continue
+                          assert status==200 and p.scheme=='https','Expected HTTPS 200'
+                          if health:
+                              data=json.loads(r.read(65536)); assert data.get('release')==expected,'Unexpected release revision'
+                              print('RELEASE PASS',data['release'])
+                          print('HTTP PASS',json.dumps(chain));return
+                  raise AssertionError('Redirect loop')
+              except Exception as e:
+                  failures.append((original,str(e)));print('HTTP FAIL',json.dumps(chain),repr(e))
+          for host in hosts:
+              for scheme in ('http','https'):check(scheme+'://'+host+'/')
+          check('https://www.vayrai.com/health',True)
+          print('FAILURES',json.dumps(failures))
+          if failures:raise SystemExit(1)
+          PY
