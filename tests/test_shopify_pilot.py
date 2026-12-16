@@ -18,3 +18,29 @@ def test_shopify_pilot(monkeypatch):
             out=await sp.observe(sp.pilot_access.ID,h)
             assert out["product_count"]==85 and out["provenance"]=="provider_response"
     asyncio.run(run());assert len(calls)==2
+
+def test_commerce_form_explicit_consent():
+    from jinja2 import Environment, FileSystemLoader
+    from html.parser import HTMLParser
+    class FormParser(HTMLParser):
+        def __init__(self):
+            super().__init__();self.forms=[];self.current=None
+        def handle_starttag(self,tag,attrs):
+            a=dict(attrs)
+            if tag=="form":
+                self.current={"attrs":a,"fields":[]};self.forms.append(self.current)
+            elif self.current is not None and tag in ("button","input"):self.current["fields"].append((tag,a))
+        def handle_endtag(self,tag):
+            if tag=="form":self.current=None
+    env=Environment(loader=FileSystemLoader("app/templates"))
+    # Only render the inherited content block; no real tenant or access token.
+    template=env.get_template("commerce_pilot.html")
+    def render(ready):
+        parser=FormParser();parser.feed("".join(template.blocks["content"](template.new_context({"ready":ready,"token":"synthetic-private-token","report":None,"error":None}))))
+        return parser.forms
+    assert not render(False)
+    forms=render(True);assert len(forms)==1
+    form=forms[0];assert form["attrs"]["method"]=="post" and form["attrs"]["action"]=="/portal/commerce/verify"
+    assert any(tag=="input" and a.get("type")=="hidden" and a.get("name")=="token" for tag,a in form["fields"])
+    assert any(tag=="button" and a.get("type")=="submit" and a.get("name")=="consent" and a.get("value")=="yes" for tag,a in form["fields"])
+    assert not any("required" in a for tag,a in form["fields"])
