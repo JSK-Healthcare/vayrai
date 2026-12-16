@@ -224,6 +224,13 @@ async def visibility_lifespan(app_instance):
         tasks=[]
         if os.getenv("APP_ENV")=="production" and os.getenv("GLOBAL_VISIBILITY_ENABLED","true")=="true":
             tasks.append(asyncio.create_task(global_visibility.loop(public_marketing_origin(),str(Path(DATABASE).parent / "visibility-state.json"))))
+        if os.getenv("APP_ENV")=="production" and database_backend()=="postgres_commercial":
+            from . import daily_owner_report, pilot_certification
+            print("VAYRAI_OWNER_REPORT configuration enabled="+str(daily_owner_report.enabled()).lower()+" smtp="+str(smtp_configured()).lower(),flush=True)
+            if daily_owner_report.enabled():
+                tasks.append(asyncio.create_task(daily_owner_report.loop(db,send_mail,smtp_configured)))
+            if os.getenv("JSK_CERTIFICATION_20261216")=="true":
+                tasks.append(asyncio.create_task(pilot_certification.run(db,issue_portal_link,smtp_configured)))
         if os.getenv("APP_ENV")=="production" and database_backend()=="postgres_commercial" and omni3.enabled() and os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()!="true":
             tasks.append(asyncio.create_task(omni3.loop(db,global_visibility.snapshot)))
             if omni3_execution.enabled():tasks.append(asyncio.create_task(omni3_execution.loop(db)))
@@ -234,8 +241,7 @@ async def visibility_lifespan(app_instance):
             tasks.append(asyncio.create_task(omni3_integrations.loop(db,PP_MODE,SITE,paypal_plan_contract_valid)))
             if omni4.enabled():tasks.append(asyncio.create_task(omni4.loop(db)))
             if jsk_pilot.enabled():tasks.append(asyncio.create_task(jsk_pilot.loop(db)))
-            from . import daily_owner_report, tenant_autopilot, tenant_social, tenant_social_extra
-            if daily_owner_report.enabled():tasks.append(asyncio.create_task(daily_owner_report.loop(db,send_mail,smtp_configured)))
+            from . import tenant_autopilot, tenant_social, tenant_social_extra
             if tenant_autopilot.enabled():tasks.append(asyncio.create_task(tenant_autopilot.loop(db,send_mail,smtp_configured,SITE)))
             if tenant_social.enabled():
                 tasks.append(asyncio.create_task(tenant_social.loop(db)))
