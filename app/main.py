@@ -1273,8 +1273,20 @@ async def commerce_pilot_verify(request:Request,token:str=Form(...),consent:str=
         report=await sp.observe(t["id"])
         print("VAYRAI_SHOPIFY_PILOT status=passed scope=catalogue_count",flush=True)
         error=None
-    except Exception:
-        print("VAYRAI_SHOPIFY_PILOT status=not_verified",flush=True)
+    except Exception as exc:
+        # Never log exception text, raw Shopify responses, credentials or private URLs.
+        import re
+        reason="unclassified"
+        if isinstance(exc,sp.PilotError) and isinstance(exc.code,str):
+            allowed={"shop_not_permitted","application_cannot_be_found","app_not_installed",
+                     "invalid_client","invalid_request","unauthorized_client","invalid_grant",
+                     "access_denied","unsupported_grant_type","invalid_credentials",
+                     "token_format_invalid","scope_mismatch","graphql_error"}
+            if exc.code in allowed or re.fullmatch(r"(token|graphql)_http_[1-5][0-9]{2}",exc.code):
+                reason=exc.code
+        elif isinstance(exc,ValueError):
+            reason="transport_or_validation"
+        print(f"VAYRAI_SHOPIFY_PILOT status=not_verified reason={reason}",flush=True)
         report=None;error="Catalogue access could not be verified. Check app installation, credentials and read_products scope."
     return page("commerce_pilot.html",request,token=token,ready=sp.ready(t["id"]),report=report,error=error)
 
