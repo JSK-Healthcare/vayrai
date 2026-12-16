@@ -2,7 +2,7 @@ name: Professional membership and website visual QA
 on:
   push:
     branches: [vayrai-publishing-worker]
-    paths: ['.github/workflows/professional-qa.yml']
+    paths: ['.github/workflows/professional-qa.yml', 'app/**', 'scripts/**', 'tests/**', 'requirements.txt']
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,7 +26,7 @@ jobs:
           PAYPAL_MODE: sandbox
           AUTONOMY_ENABLED: 'false'
           CONTENT_AUTOPUBLISH_ENABLED: 'false'
-      - name: Verify browser scripts and documented Shopify OAuth errors
+      - name: Verify browser scripts after private commerce and billing regressions
         run: |
           node --check app/static/assessment-pro.js
           node --check app/static/assessment-transfer.js
