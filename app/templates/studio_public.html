@@ -6,10 +6,31 @@
   <h1>One campaign.<br><span class="accent">A post for each channel.</span></h1>
   <p class="sub">Start with your audience and offer. Write a campaign brief, design a social graphic and bring the copy and visuals together for review.</p>
   <div style="display:flex;flex-wrap:wrap;gap:12px">
-    <a class="button" href="/intelligence/try?task=social_campaign#generate">Create a social campaign</a>
+    <a class="button" href="#campaign">Create a social campaign</a>
     <a class="button alt" href="/portal/access">Open client workspace</a>
   </div>
 </section>
+<section class="agent-section" id="campaign" style="scroll-margin-top:100px">
+  <div class="eyebrow">Campaign builder</div>
+  <h2>Write once for three formats</h2>
+  <p>Build editable LinkedIn, Instagram and story copy from your answers. This template runs in your browser. Download your work before leaving the page.</p>
+  <form id="campaign-builder">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:18px;margin:20px 0">
+    <label>Who are you reaching?<input style="width:100%;box-sizing:border-box;display:block;margin-top:8px" placeholder="small business owners" maxlength="120" required pattern=".*\S.*"></label>
+    <label>What are you offering?<input style="width:100%;box-sizing:border-box;display:block;margin-top:8px" placeholder="a free website review" maxlength="120" required pattern=".*\S.*"></label>
+    <label>What can they do with it?<input style="width:100%;box-sizing:border-box;display:block;margin-top:8px" placeholder="improve their booking page" maxlength="120" required pattern=".*\S.*"></label>
+    <label>What should they do next?<input style="width:100%;box-sizing:border-box;display:block;margin-top:8px" placeholder="Book your review today." maxlength="120" required pattern=".*\S.*"></label>
+    </div>
+    <button class="button" type="submit">Build campaign copy</button>
+  </form>
+  <div id="campaign-result" hidden>
+    <h3><label for="campaign-copy">Review and edit your copy</label></h3>
+    <textarea id="campaign-copy" rows="18" style="width:100%;box-sizing:border-box"></textarea>
+    <button class="button alt" type="button" id="save-campaign">Download text</button>
+  </div>
+  <noscript>Enable JavaScript to create and download your campaign.</noscript>
+</section>
+<script src="/static/campaign-builder.js" defer></script>
 <section class="agent-section">
   <div class="eyebrow">Creative tools</div>
   <h2>What would you like to make?</h2>
@@ -17,7 +38,7 @@
     <article class="card">
       <span class="tag">Copy</span><h3>Campaign brief</h3>
       <p>Tell VAYRAI who you want to reach and what you want them to do. Review the suggested message before you share it.</p>
-      <a class="button alt" href="/intelligence/try?task=social_campaign#generate">Write a brief</a>
+      <a class="button alt" href="#campaign">Write a brief</a>
     </article>
     <article class="card">
       <span class="tag">Design</span><h3>Social graphic</h3>
