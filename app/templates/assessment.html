@@ -5,7 +5,7 @@
 <style>
 .assessment-pro .assessment-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(235px,1fr));gap:16px}
 .assessment-pro fieldset{margin:22px 0;padding:18px;border:1px solid #326477;border-radius:14px;min-width:0}
-.assessment-pro legend{padding:0 9px;font-weight:700;color:#7be9c8}.assessment-pro label{display:block}
+.assessment-pro .assessment-optional{margin:18px 0;padding:14px;border:1px solid #326477;border-radius:12px}.assessment-pro .assessment-optional summary{cursor:pointer;color:#7be9c8;padding:5px 0}.assessment-pro legend{padding:0 9px;font-weight:700;color:#7be9c8}.assessment-pro label{display:block}
 .assessment-pro .assessment-result h3{margin-top:26px}.assessment-pro .assessment-result h4{margin-top:18px}
 .assessment-pro .assessment-result li{margin:7px 0}.assessment-pro .assessment-dimension{border-left:3px solid #35dfb3;padding-left:12px}
 @media print{nav,footer,.consent-strip,.assessment-intro,#assessment-pro-form,.report-actions,.no-print{display:none!important}body,main,.assessment-card,#report-content{background:white!important;color:black!important;box-shadow:none!important;border:none!important}#report-content *{color:black!important}#report-content h2,#report-content h3,#report-content h4{break-after:avoid}#report-content li{break-inside:avoid}}
@@ -13,29 +13,37 @@
 <div class="assessment assessment-pro">
 <header class="assessment-intro"><div class="welcome-kicker">COMPLIMENTARY BUSINESS DIAGNOSTIC · VAYRAI</div>
 <h1>Your business. Your growth plan.</h1>
-<p>Get an individualised assessment for your specific industry, business model, audience, growth priorities and operating challenges. Receive a detailed readiness review, optional financial baseline and a 90-day action plan.</p>
+<p>Answer seven essential questions to receive your personalised growth strategy, three priorities and a practical 90-day action plan. Add more detail only if you want a deeper readiness review.</p>
 <p class="welcome-small">No credit card, no email address, no obligation. The report is generated using transparent diagnostic rules in your browser, not an external AI model or an inspection of your website. Your answers are not submitted or saved by this form. If you accept analytics, we count report completion without the answers. If you choose the subscription link, only the selected growth objective is carried to checkout. Do not enter private customer, patient or employee information.</p></header>
 <div class="assessment-card"><form id="assessment-pro-form" autocomplete="off">
-<fieldset><legend>01 · Understand your business</legend><div class="assessment-fields">
+<fieldset><legend>01 · Your business</legend><div class="assessment-fields">
 <label>Business name<input name="business" maxlength="120" placeholder="Your business name" required></label>
 <label>Industry<select name="industry" required><option value="">Choose your industry</option></select></label>
-<label>Main product, service or offer<input name="offer" maxlength="120" placeholder="e.g. residential plumbing or online skincare"></label>
+<label>What do you sell or provide?<input name="offer" maxlength="120" placeholder="e.g. online skincare or IT services" required></label>
+<label>Who are your customers?<select name="model" required><option value="">Select an answer</option></select></label>
+</div></fieldset>
+<fieldset><legend>02 · Your growth priorities</legend><div class="assessment-fields">
+<label>What is your main growth goal?<select name="goal" required><option value="">Select an answer</option></select></label>
+<label>What is your biggest growth challenge?<select name="bottleneck" required><option value="">Select an answer</option></select></label>
+<label>How do customers currently find you?<select name="channel" required><option value="">Select an answer</option></select></label>
+</div></fieldset>
+<details class="assessment-optional"><summary><strong>Optional: make my report more precise</strong></summary>
+<p class="welcome-small">Skip any question you cannot answer. Unanswered areas will be shown as unassessed, not scored as poor performance.</p>
+<fieldset><legend>Business context (optional)</legend><div class="assessment-fields">
 <label>Market or service location<input name="location" maxlength="120" placeholder="e.g. Durban or UK businesses"></label>
-{% for key,label in [('model','Who do you serve?'),('market','Geographic reach'),('stage','Business stage'),('size','Team size')] %}<label>{{label}}<select name="{{key}}" required><option value="">Select an answer</option></select></label>{% endfor %}
+{% for key,label in [('market','Geographic reach'),('stage','Business stage'),('size','Team size'),('constraint','Main constraint'),('industryFocus','Industry-specific priority')] %}<label>{{label}}<select name="{{key}}"><option value="">Not specified</option></select></label>{% endfor %}
 </div></fieldset>
-<fieldset><legend>02 · Establish your growth priorities</legend><div class="assessment-fields">
-{% for key,label in [('goal','Primary business objective'),('channel','Current primary marketing channel'),('bottleneck','Biggest growth bottleneck'),('constraint','Main constraint'),('industryFocus','Industry-specific priority')] %}<label>{{label}}<select name="{{key}}" required><option value="">Select an answer</option></select></label>{% endfor %}
+<fieldset><legend>Current operations (optional)</legend><div class="assessment-fields">
+{% for key,label in [('visibility','Online visibility and offer clarity'),('followup','Enquiry and conversion process'),('content','Marketing content'),('operations','Operational efficiency'),('retention','Customer retention'),('financial','Financial measurement'),('data','Performance measurement')] %}<label>{{label}}<select name="{{key}}"><option value="">Not assessed</option></select></label>{% endfor %}
 </div></fieldset>
-<fieldset><legend>03 · Evaluate your current operations</legend><div class="assessment-fields">
-{% for key,label in [('visibility','Online visibility and offer clarity'),('followup','Enquiry and conversion process'),('content','Marketing content'),('operations','Operational efficiency'),('retention','Customer retention'),('financial','Financial measurement'),('data','Performance measurement')] %}<label>{{label}}<select name="{{key}}" required><option value="">Select an answer</option></select></label>{% endfor %}
-</div></fieldset>
-<fieldset><legend>04 · Optional performance baseline</legend>
+<fieldset><legend>Performance baseline (optional)</legend>
 <p class="welcome-small">Use comparable figures for the last 30 days, except the weekly workload field. Leave unknown figures blank. Revenue and variable delivery costs should exclude marketing spend, and use the same currency and period. Do not submit confidential records.</p>
 <div class="assessment-fields"><label>Currency<select name="currency">{% for code in ['USD','ZAR','EUR','GBP','AUD','CAD','INR','OTHER'] %}<option>{{code}}</option>{% endfor %}</select></label>
 {% for key,label in [('enquiries','Comparable enquiries (30 days)'),('outcomes','Completed outcomes from those enquiries'),('revenue','Revenue (30 days)'),('variableCost','Variable delivery costs (30 days)'),('marketingSpend','Marketing spend (30 days)'),('hours','Repetitive administrative hours per week')] %}
 <label>{{label}}<input name="{{key}}" type="number" min="0" max="1000000000000" step="{{'1' if key in ['enquiries','outcomes'] else '0.01'}}" placeholder="Optional"></label>{% endfor %}
 </div></fieldset>
-<button class="welcome-button primary" type="submit" disabled>Generate my individualised business assessment →</button>
+</details>
+<button class="welcome-button primary" type="submit" disabled>Generate my free growth report →</button>
 <p id="assessment-status" role="status" class="assessment-status"></p>
 </form><noscript><p>Please enable JavaScript to generate your private report.</p></noscript></div>
 <section class="assessment-card" id="assessment-report" hidden aria-labelledby="report-title">

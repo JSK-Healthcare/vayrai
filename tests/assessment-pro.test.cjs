@@ -31,3 +31,20 @@ test("self-reported calculations and honest missing data",()=>{
  assert.throws(()=>build({...a,industry:"constructor"}));
  assert.match(r.note,/not an industry benchmark/);
 });
+
+test("seven essential questions produce a useful report without invented scores",()=>{
+ const quick={business:"Example",industry:"retail",offer:"Skincare",model:"b2c",goal:"customers",channel:"social",bottleneck:"demand"};
+ const r=build(quick);
+ assert.equal(r.coverage,0);assert.equal(r.score,null);assert.equal(r.level,"Not assessed");
+ assert.equal(r.dimensions.length,7);assert.ok(r.dimensions.every(d=>d.score===null));
+ assert.equal(r.roadmap.length,4);assert.equal(r.dimensions[0].key,"visibility");
+ assert.match(r.context.join(" "),/Skincare/);
+ assert.match(r.note,/Unanswered dimensions are unassessed/);
+ assert.ok(!JSON.stringify(r).includes("undefined"));
+ const p=build({...quick,visibility:"strong",financial:"low"});
+ assert.equal(p.coverage,2);assert.equal(p.score,50);
+ assert.equal(p.dimensions.filter(d=>d.score===null).length,5);
+ assert.throws(()=>build({...quick,offer:""}));
+ assert.throws(()=>build({...quick,channel:""}));
+ assert.throws(()=>build({...quick,visibility:"invalid"}));
+});

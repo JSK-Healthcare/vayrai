@@ -1,0 +1,30 @@
+name: Streamlined assessment preflight
+on:
+  push:
+    branches: [assessment-streamline-20261216]
+permissions:
+  contents: read
+jobs:
+  assessment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check app/static/assessment-pro.js
+      - run: node --test tests/assessment-pro.test.cjs tests/assessment.test.cjs
+      - name: Check essential form contract
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          s=Path('app/templates/assessment.html').read_text()
+          main=s.split('<form id="assessment-pro-form"',1)[1].split('</form>',1)[0]
+          required=main.split('<details class="assessment-optional">',1)[0]
+          names=re.findall(r'name="([^"]+)"[^>]* required',required)
+          assert set(names)=={'business','industry','offer','model','goal','bottleneck','channel'},names
+          assert 'Generate my free growth report' in main
+          print('Seven essential questions verified:',names)
+          PY
