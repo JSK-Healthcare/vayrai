@@ -32,27 +32,41 @@ class Evidence(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.title=[];self.h1=[];self.description="";self.tag=None
-        self.skip=0;self.headings=0
+        self.skip=0;self.headings=0;self.h2=[];self.links=[];self.link=None;self.subheading=None
     def handle_starttag(self,tag,attrs):
         if tag in ("script","style","template","noscript"):self.skip+=1
         if self.skip:return
         if tag=="title":self.tag="title"
         elif tag=="h1" and self.headings<3:
             self.tag="h1";self.headings+=1
+        elif tag=="h2" and len(self.h2)<6:self.subheading=[]
+        elif tag=="a" and len(self.links)<60:self.link=[]
         elif tag=="meta":
             a=dict(attrs)
             if str(a.get("name","")).lower()=="description" and not self.description:self.description=clean(a.get("content",""),400)
     def handle_endtag(self,tag):
         if tag in ("script","style","template","noscript") and self.skip:self.skip-=1
+        if tag=="h2" and self.subheading is not None:
+            label=clean(" ".join(self.subheading),100)
+            if label and label not in self.h2:self.h2.append(label)
+            self.subheading=None
+        if tag=="a" and self.link is not None:
+            label=clean(" ".join(self.link),80)
+            if label and label not in self.links:self.links.append(label)
+            self.link=None
         if tag==self.tag:
             if tag=="h1":self.h1.append(" / ")
             self.tag=None
     def handle_data(self,data):
-        if self.skip or not self.tag:return
+        if self.skip:return
+        if self.subheading is not None and sum(map(len,self.subheading))<300:self.subheading.append(data)
+        if self.link is not None and sum(map(len,self.link))<180:self.link.append(data)
+        if not self.tag:return
         out=self.title if self.tag=="title" else self.h1
         if sum(map(len,out))<1500:out.append(data)
     def result(self):
-        return {"title":clean(" ".join(self.title),200),"description":self.description,"heading":clean(" ".join(self.h1).strip(" /"),300)}
+        calls=[v for v in self.links if re.search(r"\b(contact|enquir\w*|inquir\w*|quote|demo|book|buy|shop|order|pricing|trial)\b",v,re.I)][:5]
+        return {"title":clean(" ".join(self.title),200),"description":self.description,"heading":clean(" ".join(self.h1).strip(" /"),300),"sections":self.h2[:6],"calls_to_action":calls}
 
 def homepage(url):
     current=omni2.canonical(url);original=urlsplit(current).hostname

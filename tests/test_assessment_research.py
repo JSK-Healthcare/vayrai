@@ -15,4 +15,10 @@ def test_global_ip_pinned(monkeypatch):
 def test_extract_public_metadata_only():
     p=ar.Evidence()
     p.feed('<title>Medical devices</title><meta name="description" content="Supplies clinics"><script>ignore this</script><h1>For healthcare buyers</h1>')
-    assert p.result()=={"title":"Medical devices","description":"Supplies clinics","heading":"For healthcare buyers"}
+    assert p.result()=={"title":"Medical devices","description":"Supplies clinics","heading":"For healthcare buyers","sections":[],"calls_to_action":[]}
+
+def test_public_topics_and_calls_to_action():
+    p=ar.Evidence()
+    p.feed('<h2>Medical software</h2><a href="/demo">Request a demo</a><a href="/about">About</a>')
+    assert p.result()["sections"]==["Medical software"]
+    assert p.result()["calls_to_action"]==["Request a demo"]

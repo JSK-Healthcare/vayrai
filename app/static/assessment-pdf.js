@@ -30,6 +30,9 @@
       if(home.title)web.push("Page title: "+plain(home.title));
       if(home.description)web.push("Search description: "+plain(home.description));
       if(home.heading)web.push("Main heading: "+plain(home.heading));
+      if(home.sections?.length)web.push("Other topics on the homepage: "+home.sections.map(plain).join("; ")+".");
+      if(home.calls_to_action?.length)web.push("Links that invite a customer to take action: "+home.calls_to_action.map(plain).join("; ")+".");
+      else if(i===0)web.push("No obvious enquiry, quotation, demonstration or purchase link was found in the retrieved HTML. Check the live page and make the next step easy to find if needed.");
       if(!home.title||!home.heading)web.push("A clear title or main heading was not found in the retrieved homepage HTML. Check the visible page before changing it.");
       if(i===0)web.push("Check whether the homepage makes "+offer+" and the next step obvious to "+who+". The website copy above is evidence, not independent proof of the company's claims.");
     }else web.push("The public homepage could not be inspected. No content findings are assumed.");
@@ -70,7 +73,7 @@
    const pages=[];let ops=[],y=0;const W=595,H=842,M=48,R=W-M;
    const text=(s,x,yy,size=11,bold=false,col="0.12 0.18 0.24")=>ops.push("BT "+col+" rg /"+(bold?"F2":"F1")+" "+size+" Tf 1 0 0 1 "+x+" "+yy+" Tm ("+esc(s)+") Tj ET");
    function start(){ops=[];ops.push("0.024 0.075 0.13 rg 0 758 595 84 re f","0.07 0.75 0.77 rg 0 755 595 3 re f");
-    if(logo){const h=58,w=Math.min(146,h*logo.width/logo.height);ops.push("q "+w.toFixed(2)+" 0 0 "+h+" 48 770 cm /Im1 Do Q");text("VAYRAI",208,808,17,true,"1 1 1");text("AI-powered business growth",208,791,9,false,"0.77 0.91 0.94");}
+    if(logo){const scale=Math.min(146/logo.width,58/logo.height),w=logo.width*scale,h=logo.height*scale;ops.push("q "+w.toFixed(2)+" 0 0 "+h.toFixed(2)+" 48 "+(770+(58-h)/2).toFixed(2)+" cm /Im1 Do Q");text("VAYRAI",208,808,17,true,"1 1 1");text("AI-powered business growth",208,791,9,false,"0.77 0.91 0.94");}
     else{text("VAYRAI",48,804,22,true,"1 1 1");text("AI-powered business growth",48,785,10,false,"0.77 0.91 0.94");}
     y=724;
    }

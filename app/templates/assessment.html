@@ -13,7 +13,7 @@
 <div class="assessment assessment-pro">
 <header class="assessment-intro"><div class="welcome-kicker">COMPLIMENTARY BUSINESS DIAGNOSTIC · VAYRAI</div>
 <h1>Your business. Your growth plan.</h1>
-<p>Tell us about your business and its website. Receive a professionally written growth report in PDF format, with practical recommendations and a 90-day plan.</p>
+<p>Tell us about your business and its website. Receive a professionally written growth report in PDF format, with practical recommendations and a 90-day action plan.</p>
 <p class="welcome-small">No credit card or email required. Your questionnaire and PDF stay in your browser. If you request website research, only the public website and optional competitor hostnames are sent to VAYRAI and Google PageSpeed Insights, where available. We inspect public homepage information and technical signals, not private accounts. Do not enter private customer, patient or employee information. Website findings are not search rankings or market share.</p></header>
 <div class="assessment-card"><form id="assessment-pro-form" autocomplete="off">
 <fieldset><legend>01 · Your business</legend><div class="assessment-fields">
@@ -42,7 +42,7 @@
 <fieldset><legend>Current operations (optional)</legend><div class="assessment-fields">
 {% for key,label in [('visibility','Online visibility and offer clarity'),('followup','Enquiry and conversion process'),('content','Marketing content'),('operations','Operational efficiency'),('retention','Customer retention'),('financial','Financial measurement'),('data','Performance measurement')] %}<label>{{label}}<select name="{{key}}"><option value="">Not assessed</option></select></label>{% endfor %}
 </div></fieldset>
-<fieldset><legend>Performance baseline (optional)</legend>
+<fieldset><legend>Optional performance baseline</legend>
 <p class="welcome-small">Use comparable figures for the last 30 days, except the weekly workload field. Leave unknown figures blank. Revenue and variable delivery costs should exclude marketing spend, and use the same currency and period. Do not submit confidential records.</p>
 <div class="assessment-fields"><label>Currency<select name="currency">{% for code in ['USD','ZAR','EUR','GBP','AUD','CAD','INR','OTHER'] %}<option>{{code}}</option>{% endfor %}</select></label>
 {% for key,label in [('enquiries','Comparable enquiries (30 days)'),('outcomes','Completed outcomes from those enquiries'),('revenue','Revenue (30 days)'),('variableCost','Variable delivery costs (30 days)'),('marketingSpend','Marketing spend (30 days)'),('hours','Repetitive administrative hours per week')] %}
