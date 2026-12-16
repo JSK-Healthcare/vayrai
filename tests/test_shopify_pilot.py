@@ -136,3 +136,48 @@ def test_shopify_plain_text_and_missing_app_diagnostics(monkeypatch):
             assert caught.value.code==expected
     asyncio.run(check(httpx.Response(400,text="Oauth error application_cannot_be_found: synthetic-secret"),"application_cannot_be_found"))
     asyncio.run(check(httpx.Response(400,json={"error":"app_not_installed"}),"app_not_installed"))
+
+def test_private_commerce_route_renders_or_redirects(monkeypatch):
+    """Exercise the deployed handler body without starting any production jobs."""
+    import ast, contextlib, pathlib
+    from urllib.parse import quote
+    from fastapi import FastAPI, HTTPException, Request
+    from fastapi.responses import HTMLResponse, RedirectResponse
+    from jinja2 import Environment, FileSystemLoader, select_autoescape
+    tree = ast.parse(pathlib.Path("app/main.py").read_text())
+    handler = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef)
+                   and n.name == "commerce_pilot_page")
+    app = FastAPI()
+    env = Environment(loader=FileSystemLoader("app/templates"), autoescape=select_autoescape())
+    def page(name, request, **data):
+        template = env.get_template(name)
+        return HTMLResponse("".join(template.blocks["content"](template.new_context(data))))
+    def nexus_tenant(token):
+        if token != "synthetic+token":
+            raise HTTPException(403)
+        return {"id": sp.pilot_access.ID}
+    monkeypatch.setattr(sp.pilot_access, "eligible", lambda c, t: True)
+    monkeypatch.setattr(sp, "ready", lambda t: True)
+    scope = dict(locals(), __package__="app", db=contextlib.nullcontext, pilot_access=sp.pilot_access)
+    exec(compile(ast.Module(body=[handler], type_ignores=[]), "app/main.py", "exec"), scope)
+    async def check():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                     base_url="https://www.vayrai.com") as client:
+            route = "/portal/commerce"
+            assert (await client.get(route)).status_code == 403
+            params = {"token": "synthetic+token"}
+            redirect = await client.get("https://vayrai.com"+route, params=params)
+            assert redirect.status_code == 303
+            assert redirect.headers["location"] == "https://www.vayrai.com/portal/commerce?token=synthetic%2Btoken"
+            assert redirect.headers["cache-control"] == "no-store"
+            response = await client.get(route, params=params)
+            assert response.status_code == 200
+            assert "Shopify catalogue connection" in response.text
+            assert 'action="/portal/commerce/verify"' in response.text
+            assert 'name="consent" value="yes"' in response.text
+            monkeypatch.setattr(sp, "ready", lambda t: False)
+            unavailable = await client.get(route, params=params)
+            assert "Awaiting merchant" in unavailable.text and "<form" not in unavailable.text
+            monkeypatch.setattr(sp.pilot_access, "eligible", lambda c, t: False)
+            assert (await client.get(route, params=params)).status_code == 403
+    asyncio.run(check())
