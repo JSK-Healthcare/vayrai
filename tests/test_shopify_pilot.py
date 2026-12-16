@@ -44,3 +44,30 @@ def test_commerce_form_explicit_consent():
     assert any(tag=="input" and a.get("type")=="hidden" and a.get("name")=="token" for tag,a in form["fields"])
     assert any(tag=="button" and a.get("type")=="submit" and a.get("name")=="consent" and a.get("value")=="yes" for tag,a in form["fields"])
     assert not any("required" in a for tag,a in form["fields"])
+
+def test_production_portal_link_generation_executes(monkeypatch):
+    import ast, pathlib, contextlib, datetime, os, secrets
+    from urllib.parse import quote
+    tree=ast.parse(pathlib.Path("app/main.py").read_text())
+    fn=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=="issue_portal_link")
+    delivered=[]
+    class DB:
+        def execute(self,sql,args):
+            return self
+        def fetchone(self):
+            return {"email":"synthetic@example.invalid","business":"Synthetic tenant"}
+    @contextlib.contextmanager
+    def db():
+        yield DB()
+    monkeypatch.setenv("APP_ENV","production")
+    from types import SimpleNamespace
+    ns={"secrets":secrets,"os":os,"SITE":"https://vayrai-nexus-preview.onrender.com","quote":quote,
+        "db":db,"service_enabled":lambda t:True,"digest_token":lambda t:"synthetic-hash",
+        "now":lambda:datetime.datetime.now(datetime.timezone.utc),"timedelta":datetime.timedelta,
+        "pilot_access":SimpleNamespace(is_pilot=lambda t:True),
+        "send_mail":lambda dest,subject,body: delivered.append(body) or True}
+    exec(compile(ast.Module(body=[fn],type_ignores=[]),"<portal-link-test>","exec"),ns)
+    assert ns["issue_portal_link"]("synthetic-tenant")
+    assert len(delivered)==1 and "https://www.vayrai.com/portal?token=" in delivered[0]
+    assert "https://www.vayrai.com/portal/access" in delivered[0]
+    assert "onrender.com/portal" not in delivered[0]
