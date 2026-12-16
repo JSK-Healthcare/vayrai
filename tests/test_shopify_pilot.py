@@ -104,3 +104,18 @@ def test_certification_is_bounded_and_entitlement_scoped(monkeypatch,capsys):
     asyncio.run(pc.run(db,link,lambda:True))
     assert calls==["email","shopify"]
     assert "shopify=passed" in capsys.readouterr().out
+
+def test_safe_shopify_diagnostics(monkeypatch):
+    from app import shopify_pilot as sp
+    monkeypatch.setattr(sp.pilot_access,"enabled",lambda:True)
+    for k,v in {"SHOPIFY_PILOT_READ_ENABLED":"true","SHOPIFY_PILOT_CLIENT_ID":"synthetic","SHOPIFY_PILOT_CLIENT_SECRET":"synthetic-secret"}.items():monkeypatch.setenv(k,v)
+    async def check(status,body,code):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r:httpx.Response(status,json=body))) as h:
+            with pytest.raises(sp.PilotError) as caught:
+                await sp.observe(sp.pilot_access.ID,h)
+            assert caught.value.code==code
+            assert "synthetic-secret" not in str(caught.value)
+    asyncio.run(check(401,{"error":"invalid_client","error_description":"synthetic-secret"},"invalid_client"))
+    asyncio.run(check(403,{"error":"shop_not_permitted"},"shop_not_permitted"))
+    asyncio.run(check(401,{"error":"synthetic-secret"},"token_http_401"))
+    asyncio.run(check(200,{"access_token":"synthetic_token_123456789","scope":"write_products"},"scope_mismatch"))
