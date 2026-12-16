@@ -18,7 +18,7 @@ async def run(db,issue_link,smtp_configured):
                 print("VAYRAI_CERTIFICATION pilot=not_entitled",flush=True)
                 return
             email_attempt=smtp_configured() and commercial_growth.reserve_once(c,KEY+":login")
-            shopify_attempt=shopify_pilot.ready(pilot_access.ID) and commercial_growth.reserve_once(c,KEY+":shopify:diagnostic-v2")
+            shopify_attempt=shopify_pilot.ready(pilot_access.ID) and commercial_growth.reserve_once(c,KEY+":shopify:diagnostic-v3")
         if email_attempt:
             try:
                 accepted=await asyncio.to_thread(issue_link,pilot_access.ID)
