@@ -67,7 +67,7 @@
    const p=profiles[supplier?"healthsupplier":a.industry],g=goalPlans[a.goal];
    const actions={
      visibility:[p[6],"Audit the accuracy and next-step clarity of "+offer+" across "+choices.channel[a.channel].toLowerCase()+".","Compare qualified demand by source and maintain accurate offer information."],
-     followup:["Create one enquiry queue with responsibility, response targets and "+p[2]+" status.","Standardise handoff, response and next-step templates for "+offer+".","Review "+p[3]+" weekly and investigate genuine lost opportunities."],
+     followup:[supplier||a.industry==="healthsupplier"?"Keep buyer enquiries in one place, assign someone to follow up, and record which enquiries lead to a demonstration, quotation or sale.":"Keep all customer enquiries in one place, assign someone to respond and record the outcome.","Standardise handoff, response and next-step templates for "+offer+".","Review "+p[3]+" weekly and investigate genuine lost opportunities."],
      content:["Write one useful FAQ about "+offer+" and review every claim.","Create a four-week editorial calendar for "+offer+"; repurpose one reviewed asset.","Compare qualified outcomes from content; stop low-value repetitive posts."],
      operations:["Map "+p[5]+" and test one low-risk administrative handoff.","Record exceptions and test one documented workflow with a staff reviewer.","Monitor time saved, errors and exception recovery before scaling."],
      retention:["Define a consent-aware service follow-through process for "+p[4]+".","Review repeat outcomes and missed follow-ups; separate service reminders from marketing.","Segment repeat outcomes by service category and test one appropriate retention improvement."],

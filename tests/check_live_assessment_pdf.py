@@ -34,8 +34,10 @@ with sync_playwright() as p:
         form.locator("button[type=submit]").click()
     research=pending.value
     print("PUBLIC_RESEARCH_HTTP",research.status,flush=True)
+    assert research.ok, "Website research failed: HTTP "+str(research.status)
     if research.ok:
         data=research.json()
+        assert data.get("sites") and data["sites"][0]["homepage"]["status"]=="observed","Public homepage not observed"
         for site in data.get("sites",[]):
             print("PUBLIC_RESEARCH_RESULT",site.get("homepage",{}).get("status"),"TECHNICAL_SCORES",len(site.get("technical",{}).get("scores",{})),flush=True)
     page.locator("#assessment-report").wait_for(state="visible",timeout=100000)
@@ -58,7 +60,7 @@ with fitz.open(pdf) as doc:
     assert "practice hours" not in fulltext.lower()
     for i,page in enumerate(doc,1):
         assert page.get_images(),"Official brand image missing"
-        assert len(page.get_text().strip())>200,"Nearly empty page"
+        assert len(page.get_text().strip())>650,"Nearly empty page"
         for block in page.get_text("blocks"):
             if len(block)>6 and block[6]!=0:continue
             assert block[0]>=20 and block[1]>=10 and block[2]<=page.rect.width-15 and block[3]<=page.rect.height-10,(i,block[:4])

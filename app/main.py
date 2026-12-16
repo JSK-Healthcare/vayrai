@@ -282,7 +282,7 @@ async def security_headers(request: Request, call_next):
         # Signed webhooks stay available if new checkout is paused.
         allowed_posts={"/subscribe","/checkout/resume","/paypal/webhook","/portal/access",
                        "/portal/workforce/action","/internal/workforce/tick",
-                       "/portal/pause","/preferences/analytics","/preferences/ga4","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/onboarding","/portal/onboarding/activate","/portal/evidence","/portal/growth-workbench","/portal/reporting/google/start","/portal/reporting/remove","/portal/commerce/verify","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage","/portal/social/instagram/verify","/portal/social/youtube/start","/portal/social/youtube/remove","/portal/social/threads/start","/portal/social/threads/remove"}
+                       "/portal/pause","/preferences/analytics","/preferences/ga4","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/assessment/research","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/onboarding","/portal/onboarding/activate","/portal/evidence","/portal/growth-workbench","/portal/reporting/google/start","/portal/reporting/remove","/portal/commerce/verify","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage","/portal/social/instagram/verify","/portal/social/youtube/start","/portal/social/youtube/remove","/portal/social/threads/start","/portal/social/threads/remove"}
         if omni2.enabled():
             allowed_posts.update({"/portal/nexus/knowledge","/portal/omni/action","/portal/growth","/portal/operations","/portal/studio/draft","/portal/studio/review","/portal/studio/local-pack","/portal/studio/render-media","/portal/nexus/action","/portal/omni2/intake"})
             if os.getenv("OMNI2_CRM_INTAKE_ENABLED")=="true" and re.fullmatch(r"/lead/[A-Za-z0-9_-]{12,64}",request.url.path):allowed_posts.add(request.url.path)
@@ -316,7 +316,7 @@ async def security_headers(request: Request, call_next):
         response.headers["Content-Security-Policy"] += "; img-src 'self' blob: data:"
         if request.url.path in ("/omni2","/portal/omni2"):
             response.headers["Content-Security-Policy"] += "; media-src 'self' blob:"
-    if request.url.path.startswith(("/portal","/paypal","/optin","/internal","/customer-assistant","/intelligence/live","/intelligence/try","/checkout","/subscribe","/owner","/newsletter/confirm","/website-audit","/lead/")):
+    if request.url.path.startswith(("/portal","/paypal","/optin","/internal","/customer-assistant","/intelligence/live","/intelligence/try","/checkout","/subscribe","/owner","/newsletter/confirm","/website-audit","/assessment/research","/lead/")):
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
     from . import ga4_public

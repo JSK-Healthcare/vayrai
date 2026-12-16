@@ -222,3 +222,30 @@ def test_independent_checkouts_and_same_email_duplicate_protection(configured):
     assert len(tenants)==3
     assert all(row["status"]=="pending" for row in tenants.values())
     assert tenants["existing@example.invalid"]["subscription_id"]=="I-EXISTING"
+
+def test_public_assessment_research_is_narrowly_allowed(configured):
+    import contextlib
+    from app import assessment_research as ar
+    calls=[]
+    @contextlib.contextmanager
+    def fake_db():
+        yield object()
+    async def observe(urls,technical=False):
+        calls.append(urls)
+        return {"status":"observed","sites":[]}
+    configured.setattr(main,"db",fake_db)
+    configured.setattr(main,"throttle",lambda *args:None)
+    configured.setattr(main.omni2,"quota",lambda *args:True)
+    configured.setattr(ar,"inspect_sites",observe)
+    client=TestClient(main.app)
+    form={"website":"example.com","consent":"yes"}
+    headers={"origin":"https://www.vayrai.com","sec-fetch-site":"same-origin"}
+    assert client.post("/assessment/research",data=form).status_code==403
+    assert client.post("/assessment/research",data=form,headers={"origin":"https://untrusted.example"}).status_code==403
+    assert client.post("/assessment/research",data={**form,"consent":""},headers=headers).status_code==422
+    assert client.post("/assessment/research",data={**form,"website":"127.0.0.1"},headers=headers).status_code==422
+    assert calls==[]
+    r=client.post("/assessment/research",data=form,headers=headers)
+    assert r.status_code==200 and r.headers["cache-control"]=="no-store"
+    assert calls==[["https://example.com/"]]
+    assert client.post("/audit",data={}).status_code==403

@@ -13,10 +13,11 @@
    const who={b2b:"business customers",b2c:"individual consumers",mixed:"both business and consumer customers",community:"members or community participants"}[a.model];
    const location=plain(a.location)||"the stated market";
    const offer=plain(a.offer);
+   const challengeText={demand:"The business reports that it is not receiving enough enquiries from suitable customers.",conversion:"The business reports that enquiries are not turning into enough sales or other successful outcomes.",capacity:"The business reports that it has difficulty delivering the work or serving more customers.",margin:"The business reports that costs are rising or profit margins are under pressure.",retention:"The business reports that too few customers return.",unclear:"The main obstacle to growth has not yet been identified."}[a.bottleneck]||"The reported challenge is "+lower(challenge)+".";
    section("Executive summary",[
-    r.business+" provides "+offer+" to "+who+" in "+location+". The stated goal is to "+lower(objective)+". The main challenge reported is "+lower(challenge)+".",
+    r.business+" provides "+offer+" to "+who+" in "+location+". The stated goal is to "+lower(objective)+". "+challengeText,
     a.channel==="none"?"There is no consistent marketing channel at present, so the immediate task is to create a repeatable way for prospective customers to discover the business and make an enquiry.": "The current main marketing channel is "+channel+". Start by measuring how many qualified enquiries and sales it produces.",
-    r.summary,
+    a.goal==="customers"?"Make it easier for the right customers to find and understand the offer. Use existing sales information to identify where opportunities are lost.":r.summary,
     "Our recommendation is to start with a small, measurable improvement rather than increase marketing expenditure before the business knows what works."
    ]);
    const sites=Array.isArray(evidence?.sites)?evidence.sites:[];
@@ -45,7 +46,7 @@
    web.push("This review cannot establish search ranking, traffic, revenue, market share or overall competitive position. Verify those separately using search and sales data.");
    section("Website and market visibility",web);
    section("Three priorities to work on now",r.dimensions.slice(0,3).map((d,i)=>(i+1)+". "+d.name+". "+d.action));
-   const industry=[r.industrySpecific[3],r.industrySpecific[4],r.industrySpecific[5]].filter(Boolean);
+   const industry=[a.model==="b2b"?"Focus on organisations that need your products or services. Explain the problem you solve, how the offer works and what a buyer should do next.":r.industrySpecific[3],a.location?"Prioritise customers in "+location+" and confirm which areas you can serve reliably.":r.industrySpecific[4],r.industrySpecific[5]].filter(Boolean);
    if(a.model==="b2b")industry.push("Identify the person who makes the buying decision, the problem they need to solve and what evidence they need before asking for a quotation or demonstration.");
    section("Customer and marketing strategy",[...industry,...r.channels]);
    if(r.coverage>0)section("Business readiness",["You answered "+r.coverage+" of seven optional readiness questions. The average of those answers is "+r.score+"/100; it is not an industry benchmark.",...r.dimensions.filter(d=>d.score!==null).map(d=>d.name+": "+d.score+"/100. "+d.action)]);
@@ -73,19 +74,37 @@
    const pages=[];let ops=[],y=0;const W=595,H=842,M=48,R=W-M;
    const text=(s,x,yy,size=11,bold=false,col="0.12 0.18 0.24")=>ops.push("BT "+col+" rg /"+(bold?"F2":"F1")+" "+size+" Tf 1 0 0 1 "+x+" "+yy+" Tm ("+esc(s)+") Tj ET");
    function start(){ops=[];ops.push("0.024 0.075 0.13 rg 0 758 595 84 re f","0.07 0.75 0.77 rg 0 755 595 3 re f");
-    if(logo){const scale=Math.min(146/logo.width,58/logo.height),w=logo.width*scale,h=logo.height*scale;ops.push("q "+w.toFixed(2)+" 0 0 "+h.toFixed(2)+" 48 "+(770+(58-h)/2).toFixed(2)+" cm /Im1 Do Q");text("VAYRAI",208,808,17,true,"1 1 1");text("AI-powered business growth",208,791,9,false,"0.77 0.91 0.94");}
+    if(logo){const scale=Math.min(146/logo.width,58/logo.height),w=logo.width*scale,h=logo.height*scale;ops.push("q "+w.toFixed(2)+" 0 0 "+h.toFixed(2)+" 48 "+(770+(58-h)/2).toFixed(2)+" cm /Im1 Do Q");text("VAYRAI",48+w+16,808,17,true,"1 1 1");text("AI-powered business growth",48+w+16,791,9,false,"0.77 0.91 0.94");}
     else{text("VAYRAI",48,804,22,true,"1 1 1");text("AI-powered business growth",48,785,10,false,"0.77 0.91 0.94");}
     y=724;
    }
    function finish(){ops.push("0.81 0.87 0.9 RG 48 48 m 547 48 l S");text("VAYRAI  |  www.vayrai.com",48,32,9,false,"0.30 0.40 0.48");text("Page "+(pages.length+1),505,32,9,false,"0.30 0.40 0.48");pages.push(ops.join("\n"));}
-   function room(n){if(y-n<65){finish();start();}}
-   function paragraph(s){const lines=wrap(s,R-M,11);for(const l of lines){room(16);text(l,M,y);y-=16;}y-=8;}
-   function heading(s){const lines=wrap(s,R-M,14,true);room(lines.length*20+36);y-=7;for(const l of lines){text(l,M,y,14,true,"0.02 0.33 0.38");y-=20;}y-=4;}
-   start();text("BUSINESS GROWTH REPORT",M,y,10,true,"0.02 0.42 0.47");y-=29;
-   for(const l of wrap(r.business,R-M,25,true)){room(31);text(l,M,y,25,true);y-=31;}
-   paragraph(r.industry+"  |  "+r.website+"  |  "+r.date);y-=4;
-   for(const s of r.sections){heading(s.title);for(const p of s.paragraphs)paragraph(p);}
-   finish();
+   // Keep headings with their first paragraph, then balance content across the
+   // minimum number of pages. Do not leave a lone sales paragraph on a final page.
+   const blocks=[],capacity=659,leading=15,paraGap=6,headLeading=19;
+   function bodyBlock(s){const lines=wrap(s,R-M,11);return {height:lines.length*leading+paraGap,draw:()=>{for(const l of lines){text(l,M,y);y-=leading;}y-=paraGap;}};}
+   function headBlock(s){const lines=wrap(s,R-M,14,true);return {height:7+lines.length*headLeading+4,draw:()=>{y-=7;for(const l of lines){text(l,M,y,14,true,"0.02 0.33 0.38");y-=headLeading;}y-=4;}};}
+   function group(parts){return {height:parts.reduce((n,b)=>n+b.height,0),draw:()=>parts.forEach(b=>b.draw())};}
+   const titleLines=wrap(r.business,R-M,25,true);
+   blocks.push(group([{height:29+titleLines.length*31,draw:()=>{text("BUSINESS GROWTH REPORT",M,y,10,true,"0.02 0.42 0.47");y-=29;for(const l of titleLines){text(l,M,y,25,true);y-=31;}}},bodyBlock(r.industry+"  |  "+r.website+"  |  "+r.date)]));
+   for(const s of r.sections){const parts=s.paragraphs.map(bodyBlock);blocks.push(group([headBlock(s.title),...(parts.length?[parts.shift()]:[])]),...parts);}
+   if(blocks.some(b=>b.height>capacity))throw Error("Report section too large");
+   let count=1,used=0;for(const b of blocks){if(used+b.height>capacity){count++;used=0;}used+=b.height;}
+   const total=blocks.reduce((n,b)=>n+b.height,0),target=total/count;
+   const memo=new Map();
+   function plan(i,left){
+     if(i===blocks.length)return left===0?{cost:0,ends:[]}:null;
+     if(left===0)return null;
+     const key=i+":"+left;if(memo.has(key))return memo.get(key);
+     let best=null,h=0;
+     for(let j=i;j<blocks.length;j++){h+=blocks[j].height;if(h>capacity)break;
+       const rest=plan(j+1,left-1);if(!rest)continue;
+       const cost=(h-target)**2+rest.cost;
+       if(!best||cost<best.cost)best={cost,ends:[j+1,...rest.ends]};
+     }memo.set(key,best);return best;
+   }
+   const layout=plan(0,count);if(!layout)throw Error("PDF pagination failed");
+   let begin=0;for(const end of layout.ends){start();for(let i=begin;i<end;i++)blocks[i].draw();finish();begin=end;}
    const objs=[];const add=x=>{objs.push(x);return objs.length;};const stream=(data,extra="")=>"<< /Length "+data.length+" "+extra+" >>\nstream\n"+data+"\nendstream";
    const catalog=add(""),pageTree=add(""),f1=add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"),f2=add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>");
    const img=logo?add(stream(logo.binary,"/Type /XObject /Subtype /Image /Width "+logo.width+" /Height "+logo.height+" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode")):null;
