@@ -7,7 +7,8 @@ def test_shopify_pilot(monkeypatch):
     calls=[]
     def mock(r):
         calls.append(r.url.path)
-        assert r.url.host==sp.SHOP
+        assert r.url.host==sp.SHOP=="93zb8t-si.myshopify.com"
+        assert r.url.scheme=="https"
         if r.url.path.endswith("/access_token"):return httpx.Response(200,json={"access_token":"synthetic_token_123456789","scope":"read_products"})
         assert r.headers["X-Shopify-Access-Token"]=="synthetic_token_123456789"
         assert "mutation" not in r.content.decode()
