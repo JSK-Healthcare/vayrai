@@ -1,0 +1,28 @@
+name: Live assessment PDF visual verification
+on:
+  push:
+    branches: [vayrai-publishing-worker]
+    paths: ['app/static/assessment*.js','app/templates/assessment.html','app/assessment_research.py','tests/check_live_assessment_pdf.py','.github/workflows/assessment-live-pdf.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  live-pdf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install httpx playwright pymupdf
+      - run: python -m playwright install --with-deps chromium
+      - run: python tests/check_live_assessment_pdf.py
+        env:
+          EXPECTED_RELEASE: ${{ github.sha }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-assessment-pdf-visual-evidence
+          path: assessment-live-evidence/
+          retention-days: 7

@@ -2579,6 +2579,24 @@ async def welcome_home(request:Request):
 async def free_assessment(request:Request):
     return page("assessment.html",request,fields=assessment.FIELDS,labels=ASSESSMENT_LABELS,assessment_ai_ready=assessment.ready(),assessment_provider_name={"groq":"Groq","router":"an enabled provider from Groq, Google Gemini, OpenRouter or Cloudflare (up to two providers per request)","openai":"OpenAI"}.get(assessment.provider(),"configured provider"))
 
+@app.post("/assessment/research")
+async def assessment_research(request:Request,website:str=Form(...),competitor:str=Form(""),consent:str=Form("")):
+    from . import assessment_research as public_research
+    if not public_audit_origin(request):raise HTTPException(403,"Same-site request required")
+    if consent!="yes":raise HTTPException(422,"Explicit website research consent required")
+    try:
+        urls=[omni2.canonical(website)]
+        if competitor.strip():
+            other=omni2.canonical(competitor)
+            if other!=urls[0]:urls.append(other)
+    except ValueError as e:raise HTTPException(422,str(e))
+    throttle(request,"assessment-website-research",2)
+    with db() as c:
+        if not omni2.quota(c,len(urls)):raise HTTPException(429,"Daily diagnostic limit reached")
+    result=await public_research.inspect_sites(urls,technical=omni2.audit_ready())
+    return JSONResponse(result,headers={"Cache-Control":"no-store"})
+
+
 @app.post("/assessment/ai",response_class=HTMLResponse)
 async def ai_assessment(request:Request,domain:str=Form(...),industry:str=Form(...),goal:str=Form(...),visibility:str=Form(...),followup:str=Form(...),content:str=Form(...),operations:str=Form(...),consent:str=Form("")):
     if not assessment.ready():raise HTTPException(503,"Model-assisted assessment is not enabled")
