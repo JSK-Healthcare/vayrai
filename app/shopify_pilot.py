@@ -5,7 +5,8 @@ No products, orders, customer details or mutation operations are requested.
 import os,re,json
 import httpx
 from . import pilot_access
-SHOP="jskhealthcare.myshopify.com"
+# Shopify Shop.myshopifyDomain for JSK, distinct from the public storefront alias.
+SHOP="93zb8t-si.myshopify.com"
 VERSION="2026-10"
 QUERY="{ shop { currencyCode } productsCount(limit: 10000) { count precision } }"
 class PilotError(ValueError):
