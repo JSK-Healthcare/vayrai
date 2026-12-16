@@ -33,6 +33,21 @@ async def observe(t,client=None):
             if code.startswith("token_http_"):
                 match=re.search(r"(?i)oauth error ([a-z_]+)\s*:",r.text[:4096])
                 if match and match.group(1).lower() in known:code=match.group(1).lower()
+            if code.startswith("token_http_"):
+                # Some Shopify responses wrap the OAuth error in an HTML page
+                # or a nested errors object. Only emit a fixed allowlisted label.
+                body=r.text[:4096].lower()
+                for label in known:
+                    if re.search(r"(?<![a-z0-9_])"+label+r"(?![a-z0-9_])",body):
+                        code=label
+                        break
+                else:
+                    if "client credentials cannot be performed on this shop" in body:
+                        code="shop_not_permitted"
+                    elif "invalid api key or access token" in body:
+                        code="invalid_credentials"
+                    elif "invalid client secret" in body:
+                        code="invalid_client"
             raise PilotError(code)
         d=r.json();token=d.get("access_token");scope=d.get("scope","")
         if not isinstance(token,str) or not re.fullmatch(r"[A-Za-z0-9_-]{20,8192}",token):raise PilotError("token_format_invalid")
