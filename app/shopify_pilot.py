@@ -19,15 +19,20 @@ def ready(t):
 async def observe(t,client=None):
     if not ready(t):raise ValueError("Shopify pilot not authorised")
     async def call(h):
-        r=await h.post("https://"+SHOP+"/admin/oauth/access_token",data={"grant_type":"client_credentials","client_id":os.environ["SHOPIFY_PILOT_CLIENT_ID"],"client_secret":os.environ["SHOPIFY_PILOT_CLIENT_SECRET"]},follow_redirects=False)
+        r=await h.post("https://"+SHOP+"/admin/oauth/access_token",data={"grant_type":"client_credentials","client_id":os.environ["SHOPIFY_PILOT_CLIENT_ID"].strip(),"client_secret":os.environ["SHOPIFY_PILOT_CLIENT_SECRET"].strip()},follow_redirects=False)
         if r.status_code!=200:
             # Categorise only documented error codes, not arbitrary provider text.
             code="token_http_"+str(r.status_code)
+            known=("shop_not_permitted","application_cannot_be_found","app_not_installed","invalid_client","invalid_request","unauthorized_client","invalid_grant","access_denied","unsupported_grant_type")
+            # Shopify may return either an OAuth JSON error or a plain-text
+            # "Oauth error CODE:" response. Only emit the fixed category.
             try:
                 error=r.json().get("error","")
-                if error in ("shop_not_permitted","invalid_client","invalid_request","unauthorized_client","invalid_grant","access_denied"):
-                    code=error
+                if error in known:code=error
             except (ValueError,TypeError,AttributeError):pass
+            if code.startswith("token_http_"):
+                match=re.search(r"(?i)oauth error ([a-z_]+)\s*:",r.text[:4096])
+                if match and match.group(1).lower() in known:code=match.group(1).lower()
             raise PilotError(code)
         d=r.json();token=d.get("access_token");scope=d.get("scope","")
         if not isinstance(token,str) or not re.fullmatch(r"[A-Za-z0-9_-]{20,8192}",token):raise PilotError("token_format_invalid")
