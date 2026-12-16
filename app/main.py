@@ -297,9 +297,9 @@ async def security_headers(request: Request, call_next):
             or (request.url.path=="/intelligence/try" and public_ai.ready())))
         if not permitted:
             return JSONResponse({"detail":"Controlled PostgreSQL pilot: customer actions disabled"},status_code=403)
-    if database_backend() == "postgres_stage" and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/health","/subscription","/privacy","/terms","/data-processing","/growth-director","/growth-director/insights","/api/growth-director","/api/growth-director/distribution") and not request.url.path.startswith("/static/")):
+    if database_backend() == "postgres_stage" and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/health","/subscription","/privacy","/terms","/data-processing","/growth-director","/growth-director/insights","/api/growth-director","/api/growth-director/distribution","/llms.txt") and not request.url.path.startswith("/static/")):
         return JSONResponse({"detail":"Read-only PostgreSQL staging rehearsal"},status_code=403)
-    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/internal/production/probe" and production_probe.authorized(request.headers.get("x-vayrai-autonomy-key",""))) or (request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/subscription","/omni2","/omni3","/website-audit","/growth-scorecard","/growth-director","/growth-director/insights","/api/growth-director","/api/growth-director/distribution","/sitemap.xml","/guides/business-automation","/value","/social","/operations","/research","/test-centre","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/data-processing","/markets","/subscription","/robots.txt") and not request.url.path.startswith(("/static/","/growth-director/insights/"))):
+    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/internal/production/probe" and production_probe.authorized(request.headers.get("x-vayrai-autonomy-key",""))) or (request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/subscription","/omni2","/omni3","/website-audit","/growth-scorecard","/growth-director","/growth-director/insights","/api/growth-director","/api/growth-director/distribution","/sitemap.xml","/guides/business-automation","/value","/social","/operations","/research","/test-centre","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/data-processing","/markets","/subscription","/robots.txt","/llms.txt") and not request.url.path.startswith(("/static/","/growth-director/insights/"))):
         return JSONResponse({"detail":"Isolated demo: no account, data collection, billing or external actions."},status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -1956,6 +1956,41 @@ def public_marketing_origin():
 async def visibility_indexnow_key():
     from fastapi.responses import PlainTextResponse
     return PlainTextResponse(global_visibility.KEY)
+
+@app.api_route("/llms.txt", methods=["GET", "HEAD"], include_in_schema=False)
+async def llms_txt():
+    from fastapi.responses import PlainTextResponse
+    base = public_marketing_origin()
+    lines = [
+        "# VAYRAI",
+        "",
+        "> AI-powered business growth. VAYRAI is an AI-assisted business growth platform for business assessment, marketing planning, workflow coordination and performance measurement.",
+        "",
+        "Base URL: " + base + "/",
+        "",
+        "VAYRAI offers a business assessment and a subscription-based platform. External publishing, integrations and customer actions depend on authorization, availability and applicable plan capabilities. Demonstrations are not evidence of completed real-world actions.",
+        "",
+        "## Getting started",
+        "",
+        "- [Homepage](" + base + "/): Overview of the platform and its services.",
+        "- [Free business assessment](" + base + "/assessment): Identify business growth opportunities and priorities.",
+        "- [Subscription](" + base + "/subscription): Current offer, pricing and subscription details.",
+        "",
+        "## Business growth resources",
+        "",
+        "- [AI workforce](" + base + "/workforce): Explore coordinated business workflows and specialist capabilities.",
+        "- [Growth Director](" + base + "/growth-director): Business growth resources and insights.",
+        "- [Growth insights](" + base + "/growth-director/insights): Public growth guidance.",
+        "- [Business automation guide](" + base + "/guides/business-automation): Guidance on business automation.",
+        "",
+        "## Site discovery",
+        "",
+        "- [Sitemap](" + base + "/sitemap.xml): Public site URLs.",
+        "- [Robots policy](" + base + "/robots.txt): Crawler access guidance.",
+        "",
+    ]
+    return PlainTextResponse("\n".join(lines), headers={"Cache-Control": "public, max-age=3600", "Link": '<' + base + '/llms.txt>; rel="describedby"'})
+
 
 @app.get("/robots.txt")
 async def robots():
