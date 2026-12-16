@@ -119,3 +119,20 @@ def test_safe_shopify_diagnostics(monkeypatch):
     asyncio.run(check(403,{"error":"shop_not_permitted"},"shop_not_permitted"))
     asyncio.run(check(401,{"error":"synthetic-secret"},"token_http_401"))
     asyncio.run(check(200,{"access_token":"synthetic_token_123456789","scope":"write_products"},"scope_mismatch"))
+
+def test_shopify_plain_text_and_missing_app_diagnostics(monkeypatch):
+    monkeypatch.setattr(sp.pilot_access,"enabled",lambda:True)
+    for k,v in {"SHOPIFY_PILOT_READ_ENABLED":"true","SHOPIFY_PILOT_CLIENT_ID":" synthetic ","SHOPIFY_PILOT_CLIENT_SECRET":" synthetic-secret "}.items():monkeypatch.setenv(k,v)
+    async def check(response,expected):
+        def handler(request):
+            from urllib.parse import parse_qs
+            form=parse_qs(request.content.decode())
+            assert form["client_id"]==["synthetic"]
+            assert form["client_secret"]==["synthetic-secret"]
+            return response
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as h:
+            with pytest.raises(sp.PilotError) as caught:
+                await sp.observe(sp.pilot_access.ID,h)
+            assert caught.value.code==expected
+    asyncio.run(check(httpx.Response(400,text="Oauth error application_cannot_be_found: synthetic-secret"),"application_cannot_be_found"))
+    asyncio.run(check(httpx.Response(400,json={"error":"app_not_installed"}),"app_not_installed"))
