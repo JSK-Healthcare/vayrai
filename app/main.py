@@ -276,7 +276,7 @@ async def security_headers(request: Request, call_next):
         # Signed webhooks stay available if new checkout is paused.
         allowed_posts={"/subscribe","/checkout/resume","/paypal/webhook","/portal/access",
                        "/portal/workforce/action","/internal/workforce/tick",
-                       "/portal/pause","/preferences/analytics","/preferences/ga4","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/onboarding","/portal/onboarding/activate","/portal/evidence","/portal/growth-workbench","/portal/reporting/google/start","/portal/reporting/remove","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage","/portal/social/instagram/verify","/portal/social/youtube/start","/portal/social/youtube/remove","/portal/social/threads/start","/portal/social/threads/remove"}
+                       "/portal/pause","/preferences/analytics","/preferences/ga4","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/onboarding","/portal/onboarding/activate","/portal/evidence","/portal/growth-workbench","/portal/reporting/google/start","/portal/reporting/remove","/portal/commerce/verify","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage","/portal/social/instagram/verify","/portal/social/youtube/start","/portal/social/youtube/remove","/portal/social/threads/start","/portal/social/threads/remove"}
         if omni2.enabled():
             allowed_posts.update({"/portal/nexus/knowledge","/portal/omni/action","/portal/growth","/portal/operations","/portal/studio/draft","/portal/studio/review","/portal/studio/local-pack","/portal/studio/render-media","/portal/nexus/action","/portal/omni2/intake"})
             if os.getenv("OMNI2_CRM_INTAKE_ENABLED")=="true" and re.fullmatch(r"/lead/[A-Za-z0-9_-]{12,64}",request.url.path):allowed_posts.add(request.url.path)
@@ -1242,6 +1242,30 @@ async def tenant_activate(request:Request,token:str=Form(...),confirm:str=Form("
         with db() as c:plugplay.activate(c,t["id"])
     except ValueError as exc:raise HTTPException(409,str(exc))
     return RedirectResponse("/portal/onboarding?token="+quote(token)+"&activated=1",status_code=303)
+
+@app.get("/portal/commerce",response_class=HTMLResponse)
+async def commerce_pilot_page(request:Request,token:str=""):
+    from . import shopify_pilot as sp
+    t=nexus_tenant(token)
+    with db() as c:
+        if t["id"]!=pilot_access.ID or not pilot_access.eligible(c,t["id"]):raise HTTPException(403,"Private commerce pilot only")
+    return page("commerce_pilot.html",request,token=token,ready=sp.ready(t["id"]),report=None,error=None)
+
+@app.post("/portal/commerce/verify",response_class=HTMLResponse)
+async def commerce_pilot_verify(request:Request,token:str=Form(...),consent:str=Form("")):
+    from . import shopify_pilot as sp
+    social_origin(request);throttle(request,"commerce-pilot",5)
+    t=nexus_tenant(token)
+    with db() as c:
+        if t["id"]!=pilot_access.ID or not pilot_access.eligible(c,t["id"]) or consent!="yes":raise HTTPException(403,"Private commerce consent required")
+    try:
+        report=await sp.observe(t["id"])
+        print("VAYRAI_SHOPIFY_PILOT status=passed scope=catalogue_count",flush=True)
+        error=None
+    except Exception:
+        print("VAYRAI_SHOPIFY_PILOT status=not_verified",flush=True)
+        report=None;error="Catalogue access could not be verified. Check app installation, credentials and read_products scope."
+    return page("commerce_pilot.html",request,token=token,ready=sp.ready(t["id"]),report=report,error=error)
 
 @app.get("/portal/reporting",response_class=HTMLResponse)
 async def google_reporting_page(request:Request,token:str=""):
