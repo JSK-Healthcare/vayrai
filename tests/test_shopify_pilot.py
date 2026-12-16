@@ -137,6 +137,10 @@ def test_shopify_plain_text_and_missing_app_diagnostics(monkeypatch):
     asyncio.run(check(httpx.Response(400,text="Oauth error application_cannot_be_found: synthetic-secret"),"application_cannot_be_found"))
     asyncio.run(check(httpx.Response(400,json={"error":"app_not_installed"}),"app_not_installed"))
 
+    asyncio.run(check(httpx.Response(400,json={"errors":["shop_not_permitted: synthetic-secret"]}),"shop_not_permitted"))
+    asyncio.run(check(httpx.Response(400,text="<p>Invalid client secret: synthetic-secret</p>"),"invalid_client"))
+    asyncio.run(check(httpx.Response(400,text="synthetic-secret"),"token_http_400"))
+
 def test_private_commerce_route_renders_or_redirects(monkeypatch):
     """Exercise the deployed handler body without starting any production jobs."""
     import ast, contextlib, pathlib
@@ -181,3 +185,7 @@ def test_private_commerce_route_renders_or_redirects(monkeypatch):
             monkeypatch.setattr(sp.pilot_access, "eligible", lambda c, t: False)
             assert (await client.get(route, params=params)).status_code == 403
     asyncio.run(check())
+def test_installation_check_rejects_unrelated_client():
+    from app.pilot_certification import installation_matches
+    assert not installation_matches("")
+    assert not installation_matches("synthetic-client")
