@@ -299,7 +299,7 @@ async def security_headers(request: Request, call_next):
             return JSONResponse({"detail":"Controlled PostgreSQL pilot: customer actions disabled"},status_code=403)
     if database_backend() == "postgres_stage" and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/health","/subscription","/privacy","/terms","/data-processing","/growth-director","/growth-director/insights","/api/growth-director","/api/growth-director/distribution","/llms.txt") and not request.url.path.startswith("/static/")):
         return JSONResponse({"detail":"Read-only PostgreSQL staging rehearsal"},status_code=403)
-    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/internal/production/probe" and production_probe.authorized(request.headers.get("x-vayrai-autonomy-key",""))) or (request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/subscription","/omni2","/omni3","/website-audit","/growth-scorecard","/growth-director","/growth-director/insights","/api/growth-director","/api/growth-director/distribution","/sitemap.xml","/guides/business-automation","/value","/social","/operations","/research","/test-centre","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/data-processing","/markets","/subscription","/robots.txt","/llms.txt") and not request.url.path.startswith(("/static/","/growth-director/insights/"))):
+    if os.getenv("NEXUS_PUBLIC_DEMO_ONLY","false").lower()=="true" and not (request.method=="POST" and ((request.url.path=="/internal/production/probe" and production_probe.authorized(request.headers.get("x-vayrai-autonomy-key",""))) or (request.url.path=="/intelligence/live" and ai_lab.ready()) or (request.url.path=="/intelligence/try" and public_ai.ready()))) and (request.method not in ("GET","HEAD") or request.url.path not in ("/","/subscription","/omni2","/omni3","/website-audit","/growth-scorecard","/growth-director","/growth-director/insights","/api/growth-director","/api/growth-director/distribution","/sitemap.xml","/guides/business-automation","/value","/social","/operations","/research","/test-centre","/assessment","/intelligence","/intelligence/live","/intelligence/try","/workforce","/workforce/export","/solutions","/health","/nexus","/nexus/lab","/nexus/lab/export","/nexus/command","/nexus/studio","/nexus/omni","/nexus/omni/export","/agent-os","/content-studio","/privacy","/terms","/data-processing","/markets","/subscription","/robots.txt","/llms.txt","/blog") and not request.url.path.startswith(("/static/","/growth-director/insights/","/blog/"))):
         return JSONResponse({"detail":"Isolated demo: no account, data collection, billing or external actions."},status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -1981,6 +1981,8 @@ async def llms_txt():
         "- [AI workforce](" + base + "/workforce): Explore coordinated business workflows and specialist capabilities.",
         "- [Growth Director](" + base + "/growth-director): Business growth resources and insights.",
         "- [Growth insights](" + base + "/growth-director/insights): Public growth guidance.",
+        "- [Business growth library](" + base + "/blog): Original articles on automation, SEO, marketing, and customer experience.",
+        "- [Editorial RSS](" + base + "/blog/rss.xml): Subscribe to the business growth library.",
         "- [Business automation guide](" + base + "/guides/business-automation): Guidance on business automation.",
         "",
         "## Site discovery",
@@ -1991,6 +1993,38 @@ async def llms_txt():
     ]
     return PlainTextResponse("\n".join(lines), headers={"Cache-Control": "public, max-age=3600", "Link": '<' + base + '/llms.txt>; rel="describedby"'})
 
+
+@app.get("/blog", response_class=HTMLResponse)
+async def editorial_index(request: Request):
+    from . import editorial_library
+    return page("editorial_library.html", request, articles=editorial_library.ARTICLES, article=None)
+
+@app.get("/blog/rss.xml")
+async def editorial_feed():
+    from . import editorial_library
+    from xml.etree.ElementTree import Element, SubElement, tostring
+    from email.utils import format_datetime
+    from fastapi.responses import Response
+    base = public_marketing_origin()
+    root = Element("rss", version="2.0")
+    channel = SubElement(root, "channel")
+    for key, value in (("title","VAYRAI Business Growth Library"),("link",base+"/blog"),("description","Original business growth guides and articles")):
+        SubElement(channel,key).text=value
+    for article in editorial_library.ARTICLES:
+        item=SubElement(channel,"item")
+        url=base+"/blog/"+article["slug"]
+        for key,value in (("title",article["title"]),("link",url),("guid",url),("description",article["summary"]),("pubDate",format_datetime(datetime.fromisoformat(article["published"]).replace(tzinfo=timezone.utc)))):
+            SubElement(item,key).text=value
+    return Response(tostring(root,encoding="utf-8",xml_declaration=True),media_type="application/rss+xml",headers={"Cache-Control":"public, max-age=3600"})
+
+@app.get("/blog/{slug}", response_class=HTMLResponse)
+async def editorial_article(slug: str, request: Request):
+    from . import editorial_library
+    article=editorial_library.BY_SLUG.get(slug)
+    if article is None:
+        raise HTTPException(404,"Article not found")
+    related=[item for item in editorial_library.ARTICLES if item["slug"]!=slug][:3]
+    return page("editorial_library.html", request, article=article, related=related)
 
 @app.get("/robots.txt")
 async def robots():
@@ -2007,7 +2041,9 @@ async def sitemap():
     # Publish only useful public destination pages, not tenant/ops/private routes,
     # unreviewed repetitive AI drafts, or incomplete legal policy templates.
     paths=("/","/assessment","/subscription","/workforce",
-           "/growth-director","/growth-director/insights","/guides/business-automation","/partners","/newsletter")
+           "/growth-director","/growth-director/insights","/guides/business-automation","/partners","/newsletter","/blog")
+    from . import editorial_library
+    paths+=tuple("/blog/"+a["slug"] for a in editorial_library.ARTICLES)
     with db() as c:
         paths+=tuple(a["link"] for a in growth_director.site_articles(c))
     if nextgen.enabled():paths+=tuple("/campaign/"+lang for lang in nextgen.COPY)
