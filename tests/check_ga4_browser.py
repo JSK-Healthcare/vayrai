@@ -31,8 +31,12 @@ with sync_playwright() as p:
     context.route("**/*",intercept)
     page=context.new_page()
     def load(path):
-        google.clear();r=page.goto(BASE+path,wait_until="load",timeout=30000)
-        assert r and r.status==200
+        for attempt in range(3):
+            google.clear();r=page.goto(BASE+path,wait_until="load",timeout=30000)
+            if r and r.status==200:break
+            if not r or r.status not in (502,503,504):break
+            time.sleep(3*(attempt+1))
+        assert r and r.status==200, f"{path}: HTTP {r.status if r else 'none'}"
         page.wait_for_timeout(400)
     load("/")
     assert not google and page.locator("script[data-measurement-id]").count()==0
