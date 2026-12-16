@@ -19,7 +19,7 @@ REQUIREMENTS={
  "Reddit":"Approved Data API access and community-specific permissions.",
  "Snapchat":"Approved business or public-profile API access.",
  "Telegram":"Authorised bot and explicit channel administrator permissions.",
- "Discord":"Authorised application or bot and server administrator permissions.",
+ "Discord":"A dedicated incoming webhook for a channel you manage.",
  "Mastodon":"Instance-specific OAuth and approved account scopes.",
  "Twitch":"Developer application and authorised broadcaster scopes."
 }
@@ -75,9 +75,18 @@ async def verify_instagram(t,page):
 def catalog(data,more,instagram,youtube=(),threads=(),tenant_id=None):
     from . import youtube_identity,threads_identity
     readiness={"Facebook":base.configured(),"LinkedIn":extra.li_ready(),"Bluesky":extra.bsky_ready(),"Instagram":base.configured(),"YouTube":youtube_identity.ready(tenant_id),"Threads":threads_identity.ready()}
+    from . import channel_links
+    links=channel_links.listing(tenant_id)
     rows=[]
     for item in social.directory():
         name=item["name"]
+        if name in channel_links.NAMES:
+            link=links.get(name)
+            ready=base.enabled()
+            status="Saved connection" if link else "Ready to verify" if ready else "Connections unavailable"
+            rows.append(dict(name=name,icon=item["icon"],status=status,ready=ready,connected=int(bool(link)),
+                             requirement=REQUIREMENTS[name],anchor=name.lower(),implemented=True,channel_link=link))
+            continue
         accounts=data["accounts"] if name=="Facebook" else [a for a in more["accounts"] if a["provider"]==name.lower()]
         n=sum(a["status"]=="connected" for a in accounts)
         if name=="Instagram":n=len(instagram)

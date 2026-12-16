@@ -1489,6 +1489,28 @@ def social_origin(request):
         return
     raise HTTPException(403,"Open the secure www.vayrai.com customer portal to continue.")
 
+
+@app.post("/portal/social/channel")
+async def subscriber_channel(request:Request, token:str=Form(...), provider:str=Form(...),
+                             action:str=Form(...), credential:str=Form(""), channel:str=Form("")):
+    from . import channel_links as links
+    social_origin(request)
+    throttle(request,"channel-link",8)
+    t=nexus_tenant(token)
+    with db() as c:
+        if not tenant_autopilot_eligible(c,t["id"]):
+            raise HTTPException(403,"Social workspace unavailable")
+    if provider not in links.NAMES or action not in ("connect","remove"):
+        raise HTTPException(400,"Unknown channel action")
+    try:
+        if action=="remove":
+            links.remove(t["id"],provider)
+        else:
+            await links.connect(t["id"],provider,credential.strip(),channel.strip())
+    except Exception:
+        raise HTTPException(400,"Channel verification or storage failed. Check access and return to Social accounts.") from None
+    return RedirectResponse("/portal/social?token="+quote(token)+"#"+provider.lower(),status_code=303)
+
 @app.get("/portal/social",response_class=HTMLResponse)
 async def subscriber_social(request:Request,token:str=""):
     from . import tenant_social
