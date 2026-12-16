@@ -1,0 +1,46 @@
+name: Independent production workspace boundary acceptance
+on:
+  push:
+    branches: [acceptance-tls-audit-20261216]
+    paths: [.github/workflows/acceptance-workspace-boundary.yml]
+permissions:
+  contents: read
+jobs:
+  private-boundary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read-only live private route boundary checks
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures, urllib.request, urllib.error, ssl, json
+          base='https://www.vayrai.com'
+          release='f7d4bc8db45e8b6b728c0171857cbb43a831b42a'
+          routes=['/portal','/portal/onboarding','/portal/commerce','/portal/reporting','/portal/growth-workbench','/portal/evidence','/portal/autopilot','/portal/social','/portal/studio','/portal/studio/calendar.csv','/portal/nexus','/portal/nexus/report','/portal/nexus/intelligence','/portal/omni','/portal/omni/export','/portal/workforce','/portal/workforce/export','/portal/omni2','/portal/omni3','/portal/omni4','/portal/growth','/portal/operations']
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          def get(path):
+              opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+              req=urllib.request.Request(base+path,headers={'User-Agent':'VAYRAI-Production-Acceptance/1.0','Cache-Control':'no-cache'})
+              try: r=opener.open(req,timeout=15)
+              except urllib.error.HTTPError as e: r=e
+              with r: return r.code,r.read(65536)
+          def health():
+              code,body=get('/health')
+              assert code==200 and json.loads(body).get('release')==release
+          health()
+          def test(path):
+              try:
+                  code,_=get(path)
+                  return path,code,code in (401,403,404)
+              except Exception as e: return path,type(e).__name__,False
+          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+              results=list(pool.map(test,routes))
+          for path,status,ok in results:print('BOUNDARY',path,status,'PASS' if ok else 'FAIL')
+          code,_=get('/portal/access')
+          print('PUBLIC LOGIN',code)
+          health()
+          print('BOUNDARY SUMMARY',sum(r[2] for r in results),len(results),'release',release)
+          assert all(r[2] for r in results) and code==200
+          PY
