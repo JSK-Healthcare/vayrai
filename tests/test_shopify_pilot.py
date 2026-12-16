@@ -71,3 +71,36 @@ def test_production_portal_link_generation_executes(monkeypatch):
     assert len(delivered)==1 and "https://www.vayrai.com/portal?token=" in delivered[0]
     assert "https://www.vayrai.com/portal/access" in delivered[0]
     assert "onrender.com/portal" not in delivered[0]
+
+def test_certification_is_bounded_and_entitlement_scoped(monkeypatch,capsys):
+    import contextlib
+    from app import pilot_certification as pc
+    reserved=set();calls=[]
+    @contextlib.contextmanager
+    def db():
+        yield object()
+    def reserve(c,key):
+        if key in reserved:return False
+        reserved.add(key);return True
+    async def no_sleep(seconds):pass
+    async def observe(tenant):
+        assert tenant==pc.pilot_access.ID
+        calls.append("shopify")
+        return {"provenance":"provider_response"}
+    def link(tenant):
+        assert tenant==pc.pilot_access.ID
+        calls.append("email")
+        return True
+    monkeypatch.setattr(pc.asyncio,"sleep",no_sleep)
+    monkeypatch.setattr(pc.commercial_growth,"reserve_once",reserve)
+    monkeypatch.setattr(pc.pilot_access,"eligible",lambda c,t:True)
+    monkeypatch.setattr(pc.shopify_pilot,"ready",lambda t:True)
+    monkeypatch.setattr(pc.shopify_pilot,"observe",observe)
+    monkeypatch.setenv("JSK_CERTIFICATION_20261216","false")
+    asyncio.run(pc.run(db,link,lambda:True))
+    assert calls==[]
+    monkeypatch.setenv("JSK_CERTIFICATION_20261216","true")
+    asyncio.run(pc.run(db,link,lambda:True))
+    asyncio.run(pc.run(db,link,lambda:True))
+    assert calls==["email","shopify"]
+    assert "shopify=passed" in capsys.readouterr().out
