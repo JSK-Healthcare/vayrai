@@ -12,7 +12,7 @@ import httpx
 ROUTES=("/portal","/portal/onboarding","/portal/evidence","/portal/autopilot",
         "/portal/social","/portal/studio","/portal/nexus","/portal/nexus/intelligence",
         "/portal/omni","/portal/workforce","/portal/omni4","/portal/omni3",
-        "/portal/omni2","/portal/growth","/portal/operations","/portal/growth-workbench")
+        "/portal/omni2","/portal/growth","/portal/operations","/portal/growth-workbench","/portal/commerce")
 
 def log(**d):
     print("VAYRAI_PRIVATE_READINESS "+json.dumps(d,sort_keys=True),flush=True)
@@ -80,6 +80,8 @@ async def check():
                     denied=await h.get(path)
                     allowed=await h.get(path,params={"token":token})
                     ok=denied.status_code==403 and allowed.status_code==200 and "brand-lockup" in allowed.text and "brand-system.css" in allowed.text
+                    if path=="/portal/commerce":
+                        ok=ok and "Shopify catalogue connection" in allowed.text and 'action="/portal/commerce/verify"' in allowed.text and 'name="consent" value="yes"' in allowed.text
                     results.append(ok)
                     log(release=release,route=path,status="passed" if ok else "not_verified",authenticated_fixture=allowed.status_code,anonymous=denied.status_code)
                 except Exception as exc:
