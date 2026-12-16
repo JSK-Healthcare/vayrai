@@ -1256,7 +1256,11 @@ async def commerce_pilot_page(request:Request,token:str=""):
     t=nexus_tenant(token)
     with db() as c:
         if t["id"]!=pilot_access.ID or not pilot_access.eligible(c,t["id"]):raise HTTPException(403,"Private commerce pilot only")
-    # Match the existing private Google and social workspaces: establish the\n    # canonical origin before presenting any consent form. Keep POST checks intact.\n    if request.url.hostname!="www.vayrai.com":\n        return RedirectResponse("https://www.vayrai.com/portal/commerce?token="+quote(token,safe=""),status_code=303,headers={"Cache-Control":"no-store","Referrer-Policy":"no-referrer"})\n    return page("commerce_pilot.html",request,token=token,ready=sp.ready(t["id"]),report=None,error=None)
+    # Match the existing private Google and social workspaces: establish the
+    # canonical origin before presenting any consent form. Keep POST checks intact.
+    if request.url.hostname!="www.vayrai.com":
+        return RedirectResponse("https://www.vayrai.com/portal/commerce?token="+quote(token,safe=""),status_code=303,headers={"Cache-Control":"no-store","Referrer-Policy":"no-referrer"})
+    return page("commerce_pilot.html",request,token=token,ready=sp.ready(t["id"]),report=None,error=None)
 
 @app.post("/portal/commerce/verify",response_class=HTMLResponse)
 async def commerce_pilot_verify(request:Request,token:str=Form(...),consent:str=Form("")):
