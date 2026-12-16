@@ -15,8 +15,8 @@ import httpx
 KEY = "9c47c638af224a92a4fbc69e3d7b5e81"  # public IndexNow ownership token
 HOSTS = {"vayrai.com", "www.vayrai.com"}
 LANGUAGES = ("en","es","fr","pt","de")
-PUBLIC_PATHS = ("/","/assessment","/subscription","/workforce","/growth-director","/growth-director/insights","/guides/business-automation","/partners","/newsletter","/omni3","/omni4")
-CHECKS = ("/","/robots.txt","/sitemap.xml","/subscription","/privacy","/terms","/health")
+PUBLIC_PATHS = ("/","/assessment","/subscription","/workforce","/growth-director","/growth-director/insights","/guides/business-automation","/partners","/newsletter","/omni3","/omni4","/blog")
+CHECKS = ("/","/robots.txt","/sitemap.xml","/llms.txt","/blog","/blog/rss.xml","/subscription","/privacy","/terms","/health")
 STATE = {"checked_at":None,"checks":[],"indexnow":"awaiting first check","sitemap_urls":0,"source":"Single deployment region; not a global availability guarantee"}
 
 def origin(candidate):
@@ -29,6 +29,9 @@ def origin(candidate):
     return "https://vayrai.com"
 
 def eligible(path):
+    from . import editorial_library
+    if path.startswith("/blog/"):
+        return path[6:] in editorial_library.BY_SLUG
     return path in PUBLIC_PATHS or path in ("/markets","/omni2") or path.startswith("/growth-director/insights/") or path in tuple("/campaign/"+l for l in LANGUAGES)
 
 def snapshot():
@@ -93,6 +96,8 @@ async def cycle(base,state_path):
                 if path=="/sitemap.xml" and ok:
                     urls=sitemap_urls(r.content,base)
                     ok=bool(urls) and base+"/" in urls
+                if path=="/llms.txt":ok=ok and r.text.startswith("# VAYRAI")
+                if path=="/blog/rss.xml":ok=ok and "<rss" in r.text
                 if path=="/health" and ok:ok=r.json().get("status")=="ok"
                 checks.append({"path":path,"host":urlsplit(base).netloc,"final_host":r.url.host,"http":r.status_code,"ok":ok,"ms":round((time.monotonic()-started)*1000),"error":None})
             except Exception as exc:
