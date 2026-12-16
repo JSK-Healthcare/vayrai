@@ -18,7 +18,7 @@ async def run(db,issue_link,smtp_configured):
                 print("VAYRAI_CERTIFICATION pilot=not_entitled",flush=True)
                 return
             email_attempt=smtp_configured() and commercial_growth.reserve_once(c,KEY+":login")
-            shopify_attempt=shopify_pilot.ready(pilot_access.ID) and commercial_growth.reserve_once(c,KEY+":shopify")
+            shopify_attempt=shopify_pilot.ready(pilot_access.ID) and commercial_growth.reserve_once(c,KEY+":shopify:diagnostic-v2")
         if email_attempt:
             try:
                 accepted=await asyncio.to_thread(issue_link,pilot_access.ID)
@@ -32,6 +32,6 @@ async def run(db,issue_link,smtp_configured):
                     raise ValueError("Missing provider evidence")
                 print("VAYRAI_CERTIFICATION shopify=passed scope=catalogue_count",flush=True)
             except Exception as exc:
-                print("VAYRAI_CERTIFICATION shopify=not_verified error="+type(exc).__name__,flush=True)
+                print("VAYRAI_CERTIFICATION shopify=not_verified reason="+(exc.code if isinstance(exc,shopify_pilot.PilotError) else type(exc).__name__),flush=True)
     except Exception as exc:
         print("VAYRAI_CERTIFICATION error="+type(exc).__name__,flush=True)
