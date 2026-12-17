@@ -1,0 +1,41 @@
+name: Multi-select assessment QA
+on:
+  push:
+    branches: [assessment-multiselect-20261217]
+permissions:
+  contents: read
+jobs:
+  pdf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check app/static/assessment-pdf.js && node --test tests/assessment-pro.test.cjs tests/assessment-pdf.test.cjs
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils imagemagick
+      - name: Generate and render synthetic report
+        run: |
+          mkdir -p preview
+          convert app/static/vayrai-official-brand.webp -background '#061322' -alpha remove -resize 450x -quality 90 preview/brand.jpg
+          node <<'NODE'
+          const fs=require('node:fs');
+          const cp=require('node:child_process');
+          const {build}=require('./app/static/assessment-pro.js');
+          const {compose,buildPDF}=require('./app/static/assessment-pdf.js');
+          const a={business:'Example Business',website:'example.com',location:'South Africa',offer:'Business consulting and advisory services',industry:'professional',model:'b2b',goal:['customers','operations','profit'],channel:['referral','search'],bottleneck:['demand','capacity'],size:'enterprise',market:'international',additional:'We want CRM integration, SEO and international expansion.'};
+          const [width,height]=cp.execFileSync('identify',['-format','%w %h','preview/brand.jpg'],{encoding:'utf8'}).trim().split(' ').map(Number);
+          const logo={width,height,binary:fs.readFileSync('preview/brand.jpg').toString('latin1')};
+          const r=compose(a,build(a),{status:'Research not requested',sites:[]});
+          fs.writeFileSync('preview/VAYRAI-Premium-Sample.pdf',buildPDF(r,logo));
+          NODE
+          pdfinfo preview/VAYRAI-Premium-Sample.pdf
+          pdftotext preview/VAYRAI-Premium-Sample.pdf preview/report.txt
+          grep -q 'Example Business' preview/report.txt
+          grep -q 'Executive summary' preview/report.txt
+          pdftoppm -r 100 -png preview/VAYRAI-Premium-Sample.pdf preview/page
+      - uses: actions/upload-artifact@v4
+        with:
+          name: multiselect-assessment-preview
+          path: preview/

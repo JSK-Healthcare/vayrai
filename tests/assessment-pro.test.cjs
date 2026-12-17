@@ -56,3 +56,33 @@ test("healthcare supplier is not treated as a patient-facing practice",()=>{
  assert.doesNotMatch(r.roadmap.map(x=>x.join(" ")).join(" "),/reception|appointment scheduling/);
  assert.match(r.channels.join(" "),/not reported an established channel/);
 });
+
+test("multiple selections, company scale and additional requirements reach the premium PDF",()=>{
+ const {compose,asText,buildPDF}=require("../app/static/assessment-pdf.js");
+ const input={...a,website:"example.com",location:"South Africa and UK",size:"enterprise",market:"international",goal:["customers","operations","profit","retention"],bottleneck:["demand","capacity"],channel:["search","social"],constraint:["budget","compliance"],industryFocus:["offer","delivery"],additional:"We need Shopify checkout, CRM integration and international expansion."};
+ const r=build(input),report=compose(input,r,{status:"Not requested",sites:[]}),t=asText(report);
+ assert.equal(r.goalGuidance.length,4);
+ assert.ok(r.requestedDimensions.some(d=>d.key==="operations"));
+ assert.ok(r.requestedDimensions.some(d=>d.key==="retention"));
+ assert.match(t,/Shopify checkout/);
+ assert.match(t,/Workflow and integration/);
+ assert.match(t,/Market expansion/);
+ assert.match(t,/business-unit owners/);
+ assert.match(t,/Localise/);
+ assert.match(t,/budget|paid spend/);
+ assert.match(t,/compliance|applicable rules/);
+ assert.match(t,/South Africa and UK/);
+ assert.match(t,/Search \/ local discovery; Social media/);
+ assert.ok(buildPDF(report,null).length>1000);
+});
+test("multi-select validation and maximum free text preserve existing single answers",()=>{
+ assert.throws(()=>build({...a,goal:[]}));
+ assert.throws(()=>build({...a,goal:["customers","fake"]}));
+ assert.throws(()=>build({...a,channel:["none","search"]}));
+ assert.throws(()=>build({...a,bottleneck:["unclear","demand"]}));
+ assert.equal(build({...a,goal:["sales","sales"]}).goalGuidance.length,1);
+ const input={...a,website:"example.com",additional:"CRM integration ".repeat(150)};
+ const r=build(input);assert.ok(r.additional.length<=1500);
+ const {compose,buildPDF}=require("../app/static/assessment-pdf.js");
+ assert.ok(buildPDF(compose(input,r,{sites:[]}),null).length>1000);
+});

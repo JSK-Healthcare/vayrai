@@ -8,6 +8,7 @@
 .assessment-pro .assessment-optional{margin:18px 0;padding:14px;border:1px solid #326477;border-radius:12px}.assessment-pro .assessment-optional summary{cursor:pointer;color:#7be9c8;padding:5px 0}.assessment-pro legend{padding:0 9px;font-weight:700;color:#7be9c8}.assessment-pro label{display:block}
 .assessment-pro .assessment-result h3{margin-top:26px}.assessment-pro .assessment-result h4{margin-top:18px}
 .assessment-pro .assessment-result li{margin:7px 0}.assessment-pro .assessment-dimension{border-left:3px solid #35dfb3;padding-left:12px}
+.assessment-pro .assessment-choice-group{display:grid;gap:8px;margin-top:10px}.assessment-pro .assessment-choice{display:flex;align-items:flex-start;gap:10px;padding:10px;border:1px solid #326477;border-radius:8px;cursor:pointer}.assessment-pro .assessment-choice:has(input:checked){border-color:#35dfd3;background:rgba(53,223,211,.10)}.assessment-pro .assessment-choice input{width:18px;height:18px;flex:none;margin:2px 0 0;accent-color:#16aeb2}.assessment-pro textarea{width:100%;min-height:150px;box-sizing:border-box;resize:vertical;padding:12px;border:1px solid #326477;border-radius:10px;background:#0b2030;color:#fff;font:inherit}.assessment-pro .assessment-choice-heading{font-weight:700;margin:0 0 5px}
 @media print{nav,footer,.consent-strip,.assessment-intro,#assessment-pro-form,.report-actions,.no-print{display:none!important}body,main,.assessment-card,#report-content{background:white!important;color:black!important;box-shadow:none!important;border:none!important}#report-content *{color:black!important}#report-content h2,#report-content h3,#report-content h4{break-after:avoid}#report-content li{break-inside:avoid}}
 </style>
 <div class="assessment assessment-pro">
@@ -26,18 +27,20 @@
 <label>Business stage<select name="stage" required><option value="">Select an answer</option></select></label>
 </div></fieldset>
 <fieldset><legend>02 · Your growth priorities</legend><div class="assessment-fields">
-<label>What is your main growth goal?<select name="goal" required><option value="">Select an answer</option></select></label>
-<label>What is your biggest growth challenge?<select name="bottleneck" required><option value="">Select an answer</option></select></label>
-<label>How do customers currently find you?<select name="channel" required><option value="">Select an answer</option></select></label>
+<div role="group" aria-labelledby="label-goal"><p class="assessment-choice-heading" id="label-goal">What are your growth goals?</p><p class="welcome-small">Select all that apply.</p><div class="assessment-choice-group" id="multi-goal"></div></div>
+<div role="group" aria-labelledby="label-bottleneck"><p class="assessment-choice-heading" id="label-bottleneck">What challenges do you face?</p><p class="welcome-small">Select all that apply.</p><div class="assessment-choice-group" id="multi-bottleneck"></div></div>
+<div role="group" aria-labelledby="label-channel"><p class="assessment-choice-heading" id="label-channel">How do customers currently find you?</p><p class="welcome-small">Select all that apply.</p><div class="assessment-choice-group" id="multi-channel"></div></div>
 </div></fieldset>
-<fieldset><legend>03 · Public website research</legend><div class="assessment-fields">
+<fieldset><legend>03 · Tell us more about your business</legend><label for="additional-context">Additional goals, requirements or business context (optional)</label><p class="welcome-small" id="additional-hint">Describe your specific needs, target customers, locations, expansion plans, budget constraints, operational problems or services you would like VAYRAI to help with. Maximum 1,500 characters. Do not include passwords, confidential records or personal information about others.</p><textarea id="additional-context" name="additional" maxlength="1500" aria-describedby="additional-hint" placeholder="For example: We are a small business selling skincare online in South Africa and want to expand into the UK, improve Shopify checkout and automate customer follow-up."></textarea></fieldset>
+<fieldset><legend>04 · Public website research</legend><div class="assessment-fields">
 <label>Competitor website (optional)<input name="competitor" maxlength="253" placeholder="competitor.com"></label>
 <label class="checkbox"><input type="checkbox" name="researchConsent" value="yes"><span>Include public website research and technical checks in my report. I understand that only public hostnames are submitted.</span></label>
 </div><p class="welcome-small">If a site cannot be inspected, the report will explain what is missing and still provide a growth plan.</p></fieldset>
 <details class="assessment-optional"><summary><strong>Optional: make my report more precise</strong></summary>
 <p class="welcome-small">Skip any question you cannot answer. Unanswered areas will be shown as unassessed, not scored as poor performance.</p>
 <fieldset><legend>Business context (optional)</legend><div class="assessment-fields">
-{% for key,label in [('market','Geographic reach'),('size','Team size'),('constraint','Main constraint'),('industryFocus','Industry-specific priority')] %}<label>{{label}}<select name="{{key}}"><option value="">Not specified</option></select></label>{% endfor %}
+{% for key,label in [('market','Geographic reach'),('size','Team size')] %}<label>{{label}}<select name="{{key}}"><option value="">Not specified</option></select></label>{% endfor %}
+{% for key,label in [('constraint','Business constraints'),('industryFocus','Industry-specific priorities')] %}<div role="group" aria-labelledby="label-{{key}}"><p class="assessment-choice-heading" id="label-{{key}}">{{label}}</p><p class="welcome-small">Select all that apply, or leave blank.</p><div class="assessment-choice-group" id="multi-{{key}}"></div></div>{% endfor %}
 </div></fieldset>
 <fieldset><legend>Current operations (optional)</legend><div class="assessment-fields">
 {% for key,label in [('visibility','Online visibility and offer clarity'),('followup','Enquiry and conversion process'),('content','Marketing content'),('operations','Operational efficiency'),('retention','Customer retention'),('financial','Financial measurement'),('data','Performance measurement')] %}<label>{{label}}<select name="{{key}}"><option value="">Not assessed</option></select></label>{% endfor %}
@@ -58,6 +61,6 @@
 <div class="report-actions"><button class="welcome-button primary" id="download-report" type="button">Download your VAYRAI PDF report</button>
 <button class="welcome-button secondary" id="carry-assessment" type="button">Keep report for workspace import</button><p class="fine">Optional: keep the report in this tab for 30 minutes for import into your workspace after sign-in and review. Do not use on shared devices.</p>
 <a id="assessment-subscribe" class="welcome-button primary" href="/subscription?ref=assessment">Explore Professional — $300/month</a></div></section><p class="no-print"><a href="/website-audit">Compare your website with a competitor →</a> · <a href="/#services">Back to services</a></p></div>
-<script defer src="/static/assessment-pdf.js?v=20261217premium"></script>
-<script defer src="/static/assessment-pro.js?v=20261216pdfbalance"></script>
+<script defer src="/static/assessment-pdf.js?v=20261217multi"></script>
+<script defer src="/static/assessment-pro.js?v=20261217multi"></script>
 {% endblock %}
