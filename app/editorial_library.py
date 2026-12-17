@@ -1,6 +1,82 @@
 """Reviewed first-party editorial resources; no outbound actions or customer data."""
 ARTICLES = [
   {
+    "slug": "first-30-days-with-ai-business-growth",
+    "title": "Your first 30 days with AI-powered business growth",
+    "category": "Business growth",
+    "summary": "A practical first-month plan for owners who want more qualified enquiries, clearer follow-up and measurable improvements rather than more software.",
+    "sections": [
+      [
+        "Day 1–3: choose one valuable result",
+        "Begin with one goal: more qualified enquiries, better conversion or fewer hours spent on routine work. Record the last 30 days of results and the owner of each task. A local service business might count qualified calls and booked jobs; a B2B supplier might count demonstration requests and quotations. Do not combine unlike outcomes."
+      ],
+      [
+        "Day 4–7: find the biggest obstacle",
+        "Complete the free VAYRAI business assessment. With permission, it can inspect public homepage information and available technical website scores, then provide a downloadable growth report. Review the recommendations against your actual business. Fix one obvious obstacle, such as an unclear offer, a missing enquiry link or inconsistent follow-up."
+      ],
+      [
+        "Week 2: create a useful customer resource",
+        "Select a question prospective customers ask before buying. Draft a clear answer, checklist or demonstration and choose a channel your buyers already use. Review the facts, claims and permissions before publishing. Add one specific next step and use an approved account if distributing externally."
+      ],
+      [
+        "Week 3: improve enquiry follow-up",
+        "Give each enquiry an owner, a response target and a recorded next action. Track which enquiries qualify, become meetings or quotations, and ultimately convert. Test with sample data before connecting live workflows. Never automate a sensitive decision or send marketing without appropriate permission."
+      ],
+      [
+        "Week 4: review what changed",
+        "Compare the results against the starting baseline. Count qualified enquiries, completed sales, time spent, costs and customer feedback. If the numbers have not improved, investigate where the process breaks before spending more. If results improve, confirm whether the improvement is attributable to the pilot rather than an unrelated change."
+      ],
+      [
+        "What Professional membership adds",
+        "VAYRAI Professional is USD 300 per month, with recurring billing until cancelled. The supported workspaces can help turn your assessment into reviewed content, planning and repeatable workflows. Third-party access and publishing depend on authorisation and available integrations. Neither AI-generated output nor subscription payment guarantees a business result. Start with the free assessment before deciding whether to subscribe."
+      ]
+    ],
+    "links": [
+      "/assessment",
+      "/growth-scorecard",
+      "/workforce"
+    ],
+    "published": "2026-12-17"
+  },
+  {
+    "slug": "is-300-dollar-ai-growth-subscription-worth-it",
+    "title": "Is a $300 monthly AI growth subscription worth it?",
+    "category": "Business economics",
+    "summary": "Use a simple break-even calculation to decide whether a monthly growth platform can create enough value for your business.",
+    "sections": [
+      [
+        "Measure contribution, not just turnover",
+        "Revenue is not profit. Estimate what each additional sale contributes after the variable costs of delivering it, including payment fees, materials and fulfilment where relevant. Divide the monthly platform cost plus any other incremental costs by contribution per sale to find the number of additional sales needed to break even."
+      ],
+      [
+        "Example: a small service business",
+        "Suppose each extra job contributes $150 after variable costs. With a $300 monthly subscription and $150 in additional implementation or review costs, the business needs three genuinely additional jobs to cover the $450 total. These are illustrative figures, not a forecast or a VAYRAI customer result."
+      ],
+      [
+        "Example: a B2B supplier",
+        "If an additional software or equipment order contributes $600 after its delivery costs, one incremental order could cover a $300 subscription plus $300 of other pilot costs. However, a quotation or demonstration is not a sale. A long sales cycle may require more than one month to assess outcomes."
+      ],
+      [
+        "Include time savings carefully",
+        "If a workflow saves four hours each month at an avoidable cost of $25 per hour, its estimated monthly savings are $100. Only count savings that are genuinely realised, such as reduced paid overtime or an avoided expense. Freed capacity has value, but it is not automatically cash savings."
+      ],
+      [
+        "Make a fair comparison",
+        "Record a baseline before using the platform. Compare equivalent periods, account for seasonal changes and track implementation costs. Do not assign every sale to AI simply because a campaign was drafted. Stop or adjust a pilot if it fails to deliver measurable value."
+      ],
+      [
+        "Decide before paying",
+        "Use the complimentary VAYRAI assessment to identify a first experiment and create a 90-day action plan. Professional membership is USD 300 per month and can be cancelled for future renewals. Review the available capabilities and your own break-even threshold before subscribing; no financial return is guaranteed."
+      ]
+    ],
+    "links": [
+      "/assessment",
+      "/growth-scorecard",
+      "/blog"
+    ],
+    "published": "2026-12-17"
+  },
+  {
     "slug": "ai-automation-small-business",
     "title": "AI automation for small businesses: where to start",
     "category": "Automation",

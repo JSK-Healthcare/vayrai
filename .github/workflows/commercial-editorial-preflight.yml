@@ -1,0 +1,17 @@
+name: Commercial editorial preflight
+on:
+  push:
+    branches: [commercial-acquisition-content-20261217]
+permissions:
+  contents: read
+jobs:
+  editorial:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install pytest jinja2
+      - run: python -m pytest -q tests/test_commercial_editorial.py
+      - run: python -c "from jinja2 import Environment; from pathlib import Path; Environment().parse(Path('app/templates/editorial_library.html').read_text())"
