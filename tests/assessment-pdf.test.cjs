@@ -14,3 +14,24 @@ test("observed website evidence is included and identified",()=>{
  const r=compose(a,build(a),{sites:[{url:"https://example.com/",homepage:{status:"observed",retrieved:"2026-12-16",url:"https://example.com/",title:"Medical products"},technical:{scores:{seo:78},fetched_at:"2026-12-16"}}]});
  assert.match(asText(r),/Page title: Medical products/);assert.match(asText(r),/Technical SEO 78\/100/);
 });
+
+test("premium report contains dedicated cover, brand frame and numbered editorial sections",()=>{
+ const r=compose(a,build(a),{status:"Research not requested",sites:[]});
+ const pdf=Buffer.from(buildPDF(r,null)).toString("latin1");
+ assert.match(pdf,/COMPLIMENTARY BUSINESS ASSESSMENT/);
+ assert.match(pdf,/PREPARED FOR/);
+ assert.match(pdf,/Executive summary/);
+ assert.match(pdf,/90-day action plan/);
+ assert.match(pdf,/23 23 549 796 re S/);
+ assert.match(pdf,/\/Type \/Pages \/Count [3-9]/);
+ assert.equal(asText(r).includes("COMPLIMENTARY BUSINESS ASSESSMENT"),false);
+});
+test("long client metadata remains present in selectable PDF text",()=>{
+ const r=compose(a,build(a),{status:"Research not requested",sites:[]});
+ r.business="W".repeat(120);r.website="https://"+ "a".repeat(200)+".example";
+ const pdf=Buffer.from(buildPDF(r,null)).toString("latin1");
+ assert.match(pdf,/PREPARED FOR/);
+ assert.match(pdf,/ASSESSMENT DATE/);
+ assert.match(pdf,/example/);
+ assert.match(pdf,/startxref/);
+});
