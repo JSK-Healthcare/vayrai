@@ -37,3 +37,16 @@ test("long client metadata remains present in selectable PDF text",()=>{
  assert.ok(rendered.includes(r.business),"full business name retained across wrapped lines");
  assert.match(pdf,/startxref/);
 });
+
+test("agent strategy is tailored to every selected goal without unverified delivery promises",()=>{
+ const input={...a,goal:["customers","operations","profit"],bottleneck:["demand","capacity"],channel:["search","referral"],size:"enterprise",additional:"Automate CRM integration."};
+ const r=compose(input,build(input),{sites:[]}),t=asText(r);
+ assert.match(t,/100 specialist agent roles across 10 intelligence departments/);
+ assert.match(t,/Lead departments: Marketing, Research, Creative and Sales Intelligence/);
+ assert.match(t,/Lead departments: Operations, Engineering, Customer and Governance Intelligence/);
+ assert.match(t,/Lead departments: Financial, Sales, Operations and Executive Intelligence/);
+ assert.match(t,/Daily progress reporting and accountability/);
+ assert.match(t,/Customer-specific automated daily email reporting is a planned capability/);
+ assert.match(t,/No daily email is initiated/);
+ assert.ok(buildPDF(r,null).length>1000);
+});
