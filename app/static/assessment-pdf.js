@@ -71,23 +71,51 @@
  function width(s,size,bold=false){let units=0;for(const c of ascii(s))units+=("ilI.,:;!'|".includes(c)?0.29:"MW@%".includes(c)?0.9:" ".includes(c)?0.28:0.58);return units*size*(bold?1.035:1);}
  function wrap(s,max,size,bold=false){const lines=[];let line="";for(const word of ascii(s).split(/\s+/)){if(!word)continue;let part=word;while(width(part,size,bold)>max){let n=1;while(n<part.length&&width(part.slice(0,n+1),size,bold)<=max)n++;if(line){lines.push(line);line="";}lines.push(part.slice(0,n));part=part.slice(n);}const candidate=line?line+" "+part:part;if(width(candidate,size,bold)>max&&line){lines.push(line);line=part;}else line=candidate;}if(line)lines.push(line);return lines;}
  function buildPDF(r,logo){
-   const pages=[];let ops=[],y=0;const W=595,H=842,M=48,R=W-M;
-   const text=(s,x,yy,size=11,bold=false,col="0.12 0.18 0.24")=>ops.push("BT "+col+" rg /"+(bold?"F2":"F1")+" "+size+" Tf 1 0 0 1 "+x+" "+yy+" Tm ("+esc(s)+") Tj ET");
-   function start(){ops=[];ops.push("0.024 0.075 0.13 rg 0 758 595 84 re f","0.07 0.75 0.77 rg 0 755 595 3 re f");
-    if(logo){const scale=Math.min(146/logo.width,58/logo.height),w=logo.width*scale,h=logo.height*scale;ops.push("q "+w.toFixed(2)+" 0 0 "+h.toFixed(2)+" 48 "+(770+(58-h)/2).toFixed(2)+" cm /Im1 Do Q");text("VAYRAI",48+w+16,808,17,true,"1 1 1");text("AI-powered business growth",48+w+16,791,9,false,"0.77 0.91 0.94");}
-    else{text("VAYRAI",48,804,22,true,"1 1 1");text("AI-powered business growth",48,785,10,false,"0.77 0.91 0.94");}
-    y=724;
+   const pages=[];let ops=[],y=0;const W=595,H=842,M=54,R=W-M;
+   const navy="0.024 0.075 0.133",navy2="0.041 0.13 0.21",teal="0.015 0.43 0.47",cyan="0.08 0.83 0.85",ink="0.09 0.15 0.22",muted="0.30 0.39 0.47",white="1 1 1",pale="0.94 0.97 0.98";
+   const text=(s,x,yy,size=11.5,bold=false,col=ink)=>ops.push("BT "+col+" rg /"+(bold?"F2":"F1")+" "+size+" Tf 1 0 0 1 "+x+" "+yy+" Tm ("+esc(s)+") Tj ET");
+   const rect=(x,yy,w,h,col)=>ops.push(col+" rg "+x+" "+yy+" "+w+" "+h+" re f");
+   const stroke=(x,yy,w,h,col,weight=1)=>ops.push(col+" RG "+weight+" w "+x+" "+yy+" "+w+" "+h+" re S");
+   const line=(x1,y1,x2,y2,col,weight=1)=>ops.push(col+" RG "+weight+" w "+x1+" "+y1+" m "+x2+" "+y2+" l S");
+   function logoAt(x,yy,maxW,maxH){if(!logo)return false;const scale=Math.min(maxW/logo.width,maxH/logo.height),w=logo.width*scale,h=logo.height*scale;ops.push("q "+w.toFixed(2)+" 0 0 "+h.toFixed(2)+" "+x+" "+(yy+(maxH-h)/2).toFixed(2)+" cm /Im1 Do Q");return true;}
+   function orbit(cx,cy,rx,ry,col){const k=.55228475;ops.push(col+" RG 0.8 w "+(cx+rx)+" "+cy+" m "+(cx+rx)+" "+(cy+k*ry)+" "+(cx+k*rx)+" "+(cy+ry)+" "+cx+" "+(cy+ry)+" c "+(cx-k*rx)+" "+(cy+ry)+" "+(cx-rx)+" "+(cy+k*ry)+" "+(cx-rx)+" "+cy+" c "+(cx-rx)+" "+(cy-k*ry)+" "+(cx-k*rx)+" "+(cy-ry)+" "+cx+" "+(cy-ry)+" c "+(cx+k*rx)+" "+(cy-ry)+" "+(cx+rx)+" "+(cy-k*ry)+" "+(cx+rx)+" "+cy+" c S");}
+   function cover(){
+     ops=[];rect(0,0,W,H,navy);rect(0,0,W,12,teal);stroke(23,23,549,796,"0.16 0.32 0.40",.8);stroke(31,31,533,780,"0.08 0.21 0.29",.6);
+     for(let i=0;i<5;i++)orbit(460,688,42+i*17,29+i*13,"0.07 0.23 0.31");
+     line(54,609,541,609,cyan,1.6);rect(54,606,76,5,cyan);
+     if(!logoAt(54,650,225,125)){text("VAYRAI",54,727,32,true,white);text("AI-powered business growth",54,701,12,false,"0.76 0.90 0.93");}
+     text("COMPLIMENTARY BUSINESS ASSESSMENT",54,571,10,true,cyan);
+     text("Business",54,519,46,true,white);text("growth report",54,466,46,true,white);
+     text("Strategy  /  Visibility  /  Execution",54,426,15,false,"0.77 0.88 0.93");
+     rect(54,155,487,230,navy2);stroke(54,155,487,230,"0.13 0.40 0.46",1);rect(54,155,4,230,cyan);
+     text("PREPARED FOR",72,355,10,true,cyan);
+     const names=wrap(r.business,451,24,true);let cy=325;
+     for(const l of names){text(l,72,cy,24,true,white);cy-=29;}
+     cy-=4;
+     for(const l of wrap([r.industry,r.website].filter(Boolean).join("  |  "),451,11.5)){text(l,72,cy,11.5,false,"0.78 0.90 0.94");cy-=15;}
+     text("ASSESSMENT DATE  /  "+r.date,72,175,10,true,"0.78 0.90 0.94");
+     text("A practical, personalised roadmap for business growth.",54,111,12,false,"0.78 0.90 0.94");
+     text("AI-powered business growth",54,56,10,true,white);text("www.vayrai.com",440,56,10,false,"0.78 0.90 0.94");
+     pages.push(ops.join("\n"));
    }
-   function finish(){ops.push("0.81 0.87 0.9 RG 48 48 m 547 48 l S");text("VAYRAI  |  www.vayrai.com",48,32,9,false,"0.30 0.40 0.48");text("Page "+(pages.length+1),505,32,9,false,"0.30 0.40 0.48");pages.push(ops.join("\n"));}
-   // Keep headings with their first paragraph, then balance content across the
-   // minimum number of pages. Do not leave a lone sales paragraph on a final page.
-   const blocks=[],capacity=659,leading=15,paraGap=6,headLeading=19;
-   function bodyBlock(s){const lines=wrap(s,R-M,11);return {height:lines.length*leading+paraGap,draw:()=>{for(const l of lines){text(l,M,y);y-=leading;}y-=paraGap;}};}
-   function headBlock(s){const lines=wrap(s,R-M,14,true);return {height:7+lines.length*headLeading+4,draw:()=>{y-=7;for(const l of lines){text(l,M,y,14,true,"0.02 0.33 0.38");y-=headLeading;}y-=4;}};}
+   function start(){
+     ops=[];rect(0,0,W,H,white);stroke(24,24,547,794,"0.76 0.84 0.87",.75);
+     rect(24,746,547,72,navy);rect(24,743,547,3,teal);
+     if(!logoAt(M,753,142,57)){text("VAYRAI",M,785,21,true,white);text("AI-powered business growth",M,766,9,false,"0.78 0.90 0.94");}
+     text("BUSINESS GROWTH REPORT",321,788,11,true,white);text("Complimentary assessment",321,770,10,false,"0.76 0.89 0.92");
+     y=718;
+   }
+   function finish(){
+     line(M,55,R,55,"0.68 0.80 0.83",.75);rect(M,53,39,3,teal);
+     text("VAYRAI  |  AI-powered business growth",M,39,9,true,muted);text("Page "+(pages.length+1),R-44,39,9,false,muted);pages.push(ops.join("\n"));
+   }
+   cover();
+   // Keep headings with their first paragraph, then balance body content.
+   const blocks=[],capacity=640,leading=16,paraGap=7,headLeading=20;
+   function bodyBlock(s){const lines=wrap(s,R-M-12,11.5);return {height:lines.length*leading+paraGap,draw:()=>{for(const l of lines){text(l,M+6,y);y-=leading;}y-=paraGap;}};}
+   function headBlock(s,index){const lines=wrap(s,R-M-68,14,true),h=lines.length*headLeading+18;return {height:h+8,draw:()=>{const top=y+11;rect(M,top-h,R-M,h,pale);rect(M,top-h,4,h,teal);text(String(index+1).padStart(2,"0"),M+12,top-21,11,true,teal);let hy=top-22;for(const l of lines){text(l,M+43,hy,14,true,navy);hy-=headLeading;}y-=h+8;}};}
    function group(parts){return {height:parts.reduce((n,b)=>n+b.height,0),draw:()=>parts.forEach(b=>b.draw())};}
-   const titleLines=wrap(r.business,R-M,25,true);
-   blocks.push(group([{height:29+titleLines.length*31,draw:()=>{text("BUSINESS GROWTH REPORT",M,y,10,true,"0.02 0.42 0.47");y-=29;for(const l of titleLines){text(l,M,y,25,true);y-=31;}}},bodyBlock(r.industry+"  |  "+r.website+"  |  "+r.date)]));
-   for(const s of r.sections){const parts=s.paragraphs.map(bodyBlock);blocks.push(group([headBlock(s.title),...(parts.length?[parts.shift()]:[])]),...parts);}
+   for(const [index,s] of r.sections.entries()){const parts=s.paragraphs.map(bodyBlock);blocks.push(group([headBlock(s.title,index),...(parts.length?[parts.shift()]:[])]),...parts);}
    if(blocks.some(b=>b.height>capacity))throw Error("Report section too large");
    let count=1,used=0;for(const b of blocks){if(used+b.height>capacity){count++;used=0;}used+=b.height;}
    const total=blocks.reduce((n,b)=>n+b.height,0),target=total/count;
