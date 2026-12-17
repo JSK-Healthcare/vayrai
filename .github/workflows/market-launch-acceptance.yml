@@ -1,0 +1,26 @@
+name: Market launch acceptance
+on:
+  push:
+    branches: [market-launch-acceptance-20261217]
+permissions:
+  contents: read
+jobs:
+  public-funnel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install httpx playwright pymupdf
+      - run: python -m playwright install --with-deps chromium
+      - run: python tests/check_market_launch_acceptance.py
+        env:
+          EXPECTED_RELEASE: f2812dce7609093fa3f694e175a96fa032ecf4c8
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-market-launch-evidence
+          path: market-evidence/
+          retention-days: 7
