@@ -1,4 +1,23 @@
-{% extends 'base.html' %}{% block title %}Connected social accounts{% endblock %}{% block content %}<section><div class="eyebrow">Subscriber distribution centre</div><h1>Connect your business accounts</h1><p>Choose a business account and review its permissions. Daily publishing is available only for supported destinations with your separate approval.</p><div class="card"><h2>Universal connection dashboard</h2><p>Manage your authorised business accounts in one place. A directory entry is not a connected account; verified identities do not imply publishing permission.</p><div class="cards">{% for p in providers %}<article class="card"><h3><svg width="22" height="22" aria-hidden="true" style="vertical-align:middle;margin-right:7px"><use href="/static/social-brands.svg#{{p.icon}}"></use></svg>{{p.name}}</h3><p><strong>{{p.status}}</strong></p><p>{{p.requirement}}</p>{% if p.implemented %}<a class="button alt" href="#{{p.anchor}}">Manage {{p.name}}</a>{% else %}<p class="fine">Private content planning only; no API connection or publication yet.</p>{% endif %}</article>{% endfor %}</div></div>
+{% extends 'base.html' %}{% block title %}Connected social accounts{% endblock %}{% block content %}<section><div class="eyebrow">Subscriber distribution centre</div><h1>Connect your business accounts</h1><p>Choose a business account and review its permissions. Daily publishing is available only for supported destinations with your separate approval.</p><div class="card"><h2>Universal connection dashboard</h2><p>Manage your authorised business accounts in one place. A directory entry is not a connected account; verified identities do not imply publishing permission.</p><div class="cards">{% for p in providers %}<article class="card"><h3><svg width="22" height="22" aria-hidden="true" style="vertical-align:middle;margin-right:7px"><use href="/static/social-brands.svg#{{p.icon}}"></use></svg>{{p.name}}</h3><p><strong>{{p.status}}</strong></p><p>{{p.requirement}}</p>{% if p.implemented %}<a class="button alt" href="#{{p.anchor}}">Manage {{p.name}}</a>{% elif p.identity_check|default(false) %}<p class="fine">Account verification is unavailable. You can still prepare copy in Content Studio.</p>{% else %}<p class="fine">Private content planning only; no API connection or publication yet.</p>{% endif %}</article>{% endfor %}</div></div>
+{% for p in providers if p.identity_check|default(false) and p.implemented %}
+<section class="card" id="{{p.anchor}}">
+<h2>{{p.name}} account check</h2>
+<p>This checks your account for 24 hours. VAYRAI discards the provider token after verification. Publishing and messaging remain off.</p>
+{% if p.name=='Mastodon' %}<p>Only accounts on mastodon.social are supported.</p>{% endif %}
+<form method="post" action="/portal/social/identity">
+<input type="hidden" name="token" value="{{token}}">
+<input type="hidden" name="provider" value="{{p.name}}">
+{% if p.observed %}
+<p>Verified {{p.observed[:16]|replace('T',' ')}} UTC. You can revoke access in your provider account.</p>
+<button name="action" value="remove">Remove verification</button>
+{% elif p.ready %}
+{% if p.name=='WhatsApp' %}<label>WhatsApp Business account ID<input name="account" inputmode="numeric" pattern="[0-9]{5,30}" required></label>
+<p>VAYRAI checks for a registered business phone number.</p>{% endif %}
+<button name="action" value="start">Verify with {{p.name}}</button>
+{% endif %}
+</form>
+</section>
+{% endfor %}
 {% for p in providers if p.name in ('Telegram','Discord') %}
 <section class="card" id="{{p.anchor}}">
 <h2>{{p.name}}</h2>
@@ -10,8 +29,18 @@
 <p>Channel {{p.channel_link.destination}} · Last verified {{p.channel_link.checked[:16]|replace('T',' ')}} UTC</p>
 <p>Disconnecting deletes the saved credential here. Revoke it at {{p.name}} to invalidate it there.</p>
 <button name="action" value="remove">Disconnect {{p.name}}</button>
+</form>
+<form method="post" action="/portal/social/channel/send" autocomplete="off">
+<input type="hidden" name="token" value="{{token}}">
+<input type="hidden" name="provider" value="{{p.name}}">
+<input type="hidden" name="destination" value="{{p.channel_link.destination}}">
+<label>Message for {{p.name}} channel {{p.channel_link.destination}}
+<textarea name="content" required rows="5" maxlength="1900"></textarea></label>
+<p>Review the message before sending. Everyone with access to the channel may see it. Duplicate deliveries are blocked for 24 hours.</p>
+<label><input required type="checkbox" name="confirm" value="publish"> I approve this exact message for immediate publication to this channel.</label>
+<button type="submit">Publish once to {{p.name}}</button>
 {% else %}
-<p>Use a dedicated credential for a channel you administer. VAYRAI verifies it with {{p.name}} and stores it encrypted. No messages will be sent. Publishing is off.</p>
+<p>Use a dedicated credential for a channel you administer. VAYRAI verifies it with {{p.name}} and stores it encrypted. Verification sends no messages. Each post requires separate confirmation.</p>
 {% if p.name == 'Telegram' %}
 <p>Give your dedicated bot permission to post in the channel. Use the minimum permissions required.</p>
 <label>Channel @username or numeric channel ID<input name="channel" required maxlength="40"></label>

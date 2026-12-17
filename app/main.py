@@ -282,7 +282,7 @@ async def security_headers(request: Request, call_next):
         # Signed webhooks stay available if new checkout is paused.
         allowed_posts={"/subscribe","/checkout/resume","/paypal/webhook","/portal/access",
                        "/portal/workforce/action","/internal/workforce/tick",
-                       "/portal/pause","/preferences/analytics","/preferences/ga4","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/assessment/research","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/onboarding","/portal/onboarding/activate","/portal/evidence","/portal/growth-workbench","/portal/reporting/google/start","/portal/reporting/remove","/portal/commerce/verify","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage","/portal/social/instagram/verify","/portal/social/youtube/start","/portal/social/youtube/remove","/portal/social/threads/start","/portal/social/threads/remove"}
+                       "/portal/pause","/preferences/analytics","/preferences/ga4","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/assessment/research","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/onboarding","/portal/onboarding/activate","/portal/evidence","/portal/growth-workbench","/portal/reporting/google/start","/portal/reporting/remove","/portal/commerce/verify","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage","/portal/social/instagram/verify","/portal/social/youtube/start","/portal/social/youtube/remove","/portal/social/threads/start","/portal/social/threads/remove","/portal/social/channel","/portal/social/identity","/portal/social/channel/send"}
         if omni2.enabled():
             allowed_posts.update({"/portal/nexus/knowledge","/portal/omni/action","/portal/growth","/portal/operations","/portal/studio/draft","/portal/studio/review","/portal/studio/local-pack","/portal/studio/render-media","/portal/nexus/action","/portal/omni2/intake"})
             if os.getenv("OMNI2_CRM_INTAKE_ENABLED")=="true" and re.fullmatch(r"/lead/[A-Za-z0-9_-]{12,64}",request.url.path):allowed_posts.add(request.url.path)
@@ -1489,6 +1489,77 @@ def social_origin(request):
         return
     raise HTTPException(403,"Open the secure www.vayrai.com customer portal to continue.")
 
+
+
+@app.post("/portal/social/identity")
+async def social_identity_action(request:Request, token:str=Form(...), provider:str=Form(...),
+                                 action:str=Form(...), account:str=Form("")):
+    from . import network_identity as net
+    social_origin(request)
+    throttle(request,"social-id",10)
+    t=nexus_tenant(token)
+    with db() as c:
+        if not tenant_autopilot_eligible(c,t["id"]):
+            raise HTTPException(403,"Social workspace unavailable")
+    if provider not in net.PROVIDERS or action not in ("start","remove"):
+        raise HTTPException(400,"Unknown network action")
+    if action=="remove":
+        net.remove(t["id"],provider)
+        response=RedirectResponse("/portal/social?token="+quote(token)+"#"+provider.lower(),status_code=303)
+        response.delete_cookie(net.cookie(provider),path="/",secure=True,httponly=True,samesite="lax")
+        return response
+    try:
+        url,browser=net.start(t["id"],provider,account.strip())
+    except Exception:
+        raise HTTPException(400,"Check the account details and availability of this provider.") from None
+    response=page("network_continue.html",request,provider=provider,authorise_url=url)
+    response.set_cookie(net.cookie(provider),browser,max_age=900,secure=True,httponly=True,samesite="lax",path="/")
+    return response
+
+
+@app.get("/portal/social/identity/{slug}/callback",response_class=HTMLResponse)
+async def social_identity_result(request:Request,slug:str,state:str="",code:str="",error:str=""):
+    from . import network_identity as net
+    throttle(request,"social-id-result",20)
+    name=net.SLUGS.get(slug)
+    if not name or request.url.hostname!="www.vayrai.com":
+        raise HTTPException(404,"Unknown provider")
+    try:
+        tenant,payload=net.take(name,state,request.cookies.get(net.cookie(name),""))
+        if error:
+            raise ValueError
+        with db() as c:
+            if not tenant_autopilot_eligible(c,tenant):
+                raise ValueError
+        uid=await net.verify(name,code,payload)
+        with db() as c:
+            if not tenant_autopilot_eligible(c,tenant):
+                raise ValueError
+        net.save(tenant,name,uid)
+        message="Account verified for 24 hours. Return to your workspace and refresh Social accounts. No publishing access was enabled."
+    except Exception:
+        message="Verification did not complete. Return to your workspace and restart the account check."
+    response=page("message.html",request,title=name+" account check",message=message)
+    response.delete_cookie(net.cookie(name),path="/",secure=True,httponly=True,samesite="lax")
+    return response
+
+@app.post("/portal/social/channel/send")
+async def social_channel_send(request:Request, token:str=Form(...), provider:str=Form(...),
+                              destination:str=Form(...), content:str=Form(...), confirm:str=Form("")):
+    from . import channel_links as links
+    social_origin(request)
+    throttle(request,"channel-send",5)
+    t=nexus_tenant(token)
+    with db() as c:
+        if not tenant_autopilot_eligible(c,t["id"]):
+            raise HTTPException(403,"Social workspace unavailable")
+    if confirm!="publish" or provider not in links.NAMES:
+        raise HTTPException(400,"Explicit post approval required")
+    try:
+        receipt=await links.send_once(t["id"],provider,destination,content)
+    except Exception:
+        raise HTTPException(409,"Delivery unconfirmed. Check the channel before trying again. Identical messages are blocked for 24 hours after a delivery attempt.") from None
+    return page("message.html",request,title="Delivery confirmed",message=f"{provider} confirmed message {receipt} in channel {destination}.")
 
 @app.post("/portal/social/channel")
 async def subscriber_channel(request:Request, token:str=Form(...), provider:str=Form(...),

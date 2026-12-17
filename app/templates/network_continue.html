@@ -1,0 +1,9 @@
+{% extends 'base.html' %}
+{% block title %}Verify {{provider}}{% endblock %}
+{% block content %}
+<section class="card">
+<h1>Continue to {{provider}}</h1>
+<p>Use the account you manage. Review the requested permissions before you continue. Verification expires after 24 hours. No content will be posted.</p>
+<a class="button" rel="noreferrer" href="{{authorise_url}}">Continue to {{provider}}</a>
+</section>
+{% endblock %}

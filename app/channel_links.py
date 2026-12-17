@@ -1,4 +1,4 @@
-"""Opt-in channel connections. No jobs or messages are created."""
+"""Opt-in channel connections and separately confirmed single-message delivery."""
 import re
 import httpx
 from . import tenant_social as base
@@ -77,3 +77,58 @@ async def connect(tenant, provider, credential, channel):
         schema(c)
         c.execute("INSERT INTO channel_links VALUES (?,?,?,?,?)",
                   (tenant,provider,target,base.stamp(),sealed))
+
+
+async def send_once(tenant,provider,destination,text):
+    """Explicit one-off publication. Never retry a request with an uncertain outcome."""
+    if (provider not in NAMES or not base.enabled() or not text.strip()
+            or len(text.encode("utf-16-le"))>3800 or not destination):
+        raise ValueError
+    with base.store() as c:
+        schema(c)
+        c.execute("""CREATE TABLE IF NOT EXISTS channel_receipts(
+            tenant TEXT, provider TEXT, digest TEXT, started INTEGER,
+            receipt TEXT, PRIMARY KEY(tenant,provider,digest))""")
+        row=c.execute("SELECT sealed FROM channel_links WHERE tenant=? AND provider=? AND destination=?",
+                      (tenant,provider,destination)).fetchone()
+        if not row:
+            raise ValueError
+        credential=base.decode(tenant,"channel:"+provider+":"+destination,row[0])["credential"]
+    async with httpx.AsyncClient(timeout=12,follow_redirects=False,trust_env=False) as client:
+        if await verify(client,provider,credential,destination)!=destination:
+            raise ValueError
+        digest=base.hashval(destination+":"+text.strip())
+        with base.store() as c:
+            with c:
+                c.execute("BEGIN IMMEDIATE")
+                c.execute("DELETE FROM channel_receipts WHERE started < strftime('%s','now')-86400")
+                inserted=c.execute("""INSERT OR IGNORE INTO channel_receipts
+                    SELECT tenant,provider,?,strftime('%s','now'),NULL FROM channel_links
+                    WHERE tenant=? AND provider=? AND destination=? AND sealed=?""",
+                    (digest,tenant,provider,destination,row[0])).rowcount
+                if inserted!=1:
+                    raise ValueError
+        if provider=="Discord":
+            url=credential.replace("discord.com/api/webhooks/","discord.com/api/v10/webhooks/")
+            response=await client.post(url,params={"wait":"true"},
+                                       json={"content":text,"allowed_mentions":{"parse":[]}})
+            response.raise_for_status()
+            data=response.json()
+            if data["channel_id"]!=destination:
+                raise ValueError
+            receipt=data["id"]
+        else:
+            response=await client.post("https://api.telegram.org/bot"+credential+"/sendMessage",
+                                       json={"chat_id":destination,"text":text,
+                                             "link_preview_options":{"is_disabled":True}})
+            response.raise_for_status()
+            data=response.json()
+            if data["ok"] is not True or str(data["result"]["chat"]["id"])!=destination:
+                raise ValueError
+            receipt=str(data["result"]["message_id"])
+        if not re.fullmatch(r"[1-9][0-9]{0,24}",receipt):
+            raise ValueError
+        with base.store() as c:
+            c.execute("UPDATE channel_receipts SET receipt=? WHERE tenant=? AND provider=? AND digest=?",
+                      (receipt,tenant,provider,digest))
+        return receipt

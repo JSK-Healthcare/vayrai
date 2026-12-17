@@ -76,14 +76,24 @@ def catalog(data,more,instagram,youtube=(),threads=(),tenant_id=None):
     from . import youtube_identity,threads_identity
     readiness={"Facebook":base.configured(),"LinkedIn":extra.li_ready(),"Bluesky":extra.bsky_ready(),"Instagram":base.configured(),"YouTube":youtube_identity.ready(tenant_id),"Threads":threads_identity.ready()}
     from . import channel_links
+    from . import network_identity as net
+    checked=net.listing(tenant_id)
     links=channel_links.listing(tenant_id)
     rows=[]
     for item in social.directory():
         name=item["name"]
+        if name in net.PROVIDERS:
+            ready=net.ready(name)
+            observed=checked.get(name)
+            status="Identity verified within 24 hours" if observed else "Ready to verify" if ready else "Awaiting app configuration or approval"
+            rows.append(dict(name=name,icon=item["icon"],status=status,ready=ready,connected=0,
+                             requirement=REQUIREMENTS[name],anchor=name.lower(),implemented=ready or bool(observed),
+                             identity_check=True,observed=observed))
+            continue
         if name in channel_links.NAMES:
             link=links.get(name)
             ready=base.enabled()
-            status="Saved connection" if link else "Ready to verify" if ready else "Connections unavailable"
+            status="Saved connection · Manual approval for each post" if link else "Ready to verify" if ready else "Connections unavailable"
             rows.append(dict(name=name,icon=item["icon"],status=status,ready=ready,connected=int(bool(link)),
                              requirement=REQUIREMENTS[name],anchor=name.lower(),implemented=True,channel_link=link))
             continue
