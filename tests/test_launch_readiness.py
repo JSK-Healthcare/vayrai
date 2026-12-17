@@ -37,6 +37,7 @@ def test_backup_snapshot_and_restore_rehearsal(tmp_path):
 def test_verified_payment_to_first_mission_with_mocked_provider_and_email(tmp_path,monkeypatch):
     monkeypatch.setattr(main,"DATABASE",str(tmp_path/"journey.db"))
     monkeypatch.setattr(main,"PP_MODE","sandbox")
+    monkeypatch.setattr(main,"SITE","https://www.vayrai.com")
     monkeypatch.setenv("NEXUS_PUBLIC_DEMO_ONLY","false")
     monkeypatch.setenv("AUTONOMY_OPS_SECRET","x"*40)
     for k in ("WORKFORCE_ENABLED","NEXUS_DURABLE_STORAGE_VERIFIED","NEXUS_KNOWLEDGE_ENABLED","AUTONOMY_ENABLED"):
@@ -60,7 +61,15 @@ def test_verified_payment_to_first_mission_with_mocked_provider_and_email(tmp_pa
         assert not deliveries
         assert c.post("/paypal/webhook",json=dict(base,id="event-one")).status_code==200
         assert len(deliveries)==1
-        token=parse_qs(urlsplit(deliveries[0][1].splitlines()[1]).query)["token"][0]
+        # Read the actual first-party link independently of greeting and spacing.
+        links=[urlsplit(v) for v in deliveries[0][1].split() if "/portal?token=" in v]
+        assert len(links)==1 and deliveries[0][0]=="test@example.com"
+        link=links[0]
+        assert (link.scheme,link.netloc,link.path)==("https","www.vayrai.com","/portal")
+        query=parse_qs(link.query)
+        assert set(query)=={"token"} and len(query["token"])==1
+        token=query["token"][0]
+        assert len(token)>=32
         assert c.get("/portal/workforce",params={"token":token}).status_code==200
         assert c.post("/portal/workforce/action",data={"token":token,"action":"create","industry":"services","objective":"growth","channel":"website"},follow_redirects=False).status_code==303
         for i in range(7):

@@ -7,7 +7,7 @@ def test_aurora_home_and_dashboard(tmp_path,monkeypatch):
     with TestClient(main.app) as c:
         h=c.get("/")
         assert h.status_code==200
-        assert "neon-reference-portrait.svg" in h.text and "neon-wave.svg" in h.text and "core-platform" in h.text
+        assert "vayrai-orbital-v.svg" in h.text and "vayrai-wordmark.svg" in h.text and "core-platform" in h.text
         assert 'href="/assessment">Start free assessment →' in h.text
         assert "$300" in h.text and "$199" not in h.text and "$399" not in h.text
         assert "10,000+" not in h.text and "$29 " not in h.text
@@ -22,7 +22,10 @@ def test_aurora_home_and_dashboard(tmp_path,monkeypatch):
         assert c.get("/static/aurora-assistant.js").status_code==200
         for k in ("report","creative","calendar","json"):
             assert c.get("/workforce/export",params={"kind":k}).status_code==200
-        assert c.get("/assessment").status_code==200
+        assessment=c.get("/assessment")
+        assert assessment.status_code==200
+        for control in ("view-sample","week-tracker","unit-margin","leave-sample","assessment-subscribe"):
+            assert assessment.text.count(f'id="{control}"')==1
         assert c.get("/intelligence/try").status_code==200
         assert c.post("/subscribe").status_code==403
         assert c.get("/portal/workforce").status_code==403

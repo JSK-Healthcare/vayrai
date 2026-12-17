@@ -2,7 +2,7 @@
    No assessment answers are uploaded for document generation. */
 "use strict";
 (function(root){
- const ascii=s=>String(s??"").replace(/[\u2018\u2019]/g,"'").replace(/[\u201c\u201d]/g,'"').replace(/[\u2013\u2014]/g,"-").replace(/\u2192/g,"->").replace(/\u2022/g,"-").normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/[^\x20-\x7e\n]/g,"?");
+ const ascii=s=>String(s??"").replace(/\u00b7/g,"|").replace(/[\u2018\u2019]/g,"'").replace(/[\u201c\u201d]/g,'"').replace(/[\u2013\u2014]/g,"-").replace(/\u2192/g,"->").replace(/\u2022/g,"-").normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/[^\x20-\x7e\n]/g,"?");
  const plain=s=>String(s??"").replace(/\s+/g," ").trim();
  const lower=s=>plain(s).toLowerCase();
  function compose(a,r,evidence){
@@ -13,27 +13,31 @@
    const who={b2b:"business customers",b2c:"individual consumers",mixed:"both business and consumer customers",community:"members or community participants"}[a.model];
    const location=plain(a.location)||"the stated market";
    const offer=plain(a.offer);
-   const challengeTexts={demand:"The business reports that it is not receiving enough enquiries from suitable customers.",conversion:"The business reports that enquiries are not turning into enough sales or other successful outcomes.",capacity:"The business reports that it has difficulty delivering the work or serving more customers.",margin:"The business reports that costs are rising or profit margins are under pressure.",retention:"The business reports that too few customers return.",unclear:"The main obstacle to growth has not yet been identified."};
+   const challengeTexts={demand:"The business reports that it is not receiving enough enquiries from suitable customers.",conversion:"Too few enquiries lead to a sale or another agreed outcome.",capacity:"The business reports that it has difficulty delivering the work or serving more customers.",margin:"The business reports that costs are rising or profit margins are under pressure.",retention:"The business reports that too few customers return.",unclear:"The main obstacle to growth has not yet been identified."};
    const challengeText=r.selected.bottleneck.map(k=>challengeTexts[k]).join(" ")||"Reported challenges: "+challenge+". ";
    section("Executive summary",[
-    r.business+" provides "+offer+" to "+who+" in "+location+". The stated goals are to "+lower(objective)+". "+challengeText,
-    r.selected.channel.includes("none")?"There is no consistent marketing channel at present, so the immediate task is to create a repeatable way for prospective customers to discover the business and make an enquiry.": "The reported marketing channels are "+channel+". Start by measuring how many qualified enquiries and sales it produces.",
+    r.business+" provides "+offer+" to "+who+" in "+location+". The aim is to "+new Intl.ListFormat("en",{type:"conjunction"}).format(lower(objective).split("; ")).replace("improve conversion and improve profitability","convert more enquiries into profitable sales")+". "+challengeText,
+    r.selected.channel.includes("none")?"There is no consistent marketing channel at present, so the immediate task is to create a repeatable way for prospective customers to discover the business and make an enquiry.": (r.selected.channel.length>1?"You selected these channels. "+channel:"Customers find the business through "+lower(channel).replaceAll(" / "," and "))+". Track qualified enquiries and sales for each channel.",
     r.selected.goal.length===1&&r.selected.goal[0]==="customers"?"Make it easier for the right customers to find and understand the offer. Use existing sales information to identify where opportunities are lost.":r.summary,
-    "Our recommendation is to start with a small, measurable improvement rather than increase marketing expenditure before the business knows what works."
+    "Before increasing the marketing budget, run the seven-day test below and compare the results with the previous week."
    ]);
+   if(r.week){
+     const w=r.week;
+     section("First week: "+w.title,[w.scenario,"Day 1. "+w.day1,"Days 2-6. "+w.test,"Day 7. "+w.review]);
+   }
    section("Your goals and requirements",[
-     "Business context: "+r.context[0]+".",
-     r.sizeAdvice,r.reach,r.phase,
-     ...r.goalGuidance.map(g=>g.goal+": "+g.action+" Measure: "+g.metric+" Test: "+g.test),
+     r.context[0]+".",
+     r.sizeAdvice,
+     ...r.goalGuidance.map(g=>g.goal+". "+g.action+" "+g.metric+" "+g.test),
      ...r.requestedDimensions.map(d=>d.name+": "+d.action),
      r.industrySpecific[5]
    ]);
    if(r.additional){
      const chunks=[];let remaining=r.additional;while(remaining.length>300){let n=remaining.lastIndexOf(" ",300);if(n<1)n=300;chunks.push(remaining.slice(0,n));remaining=remaining.slice(n).trimStart();}if(remaining)chunks.push(remaining);
      section("Additional business context",[
-       "Client-supplied context (not independently verified):",...chunks,
-       ...(r.extraGuidance.length?["Suggested avenues to validate against your stated requirements:",...r.extraGuidance]:["Translate the stated requirements into a measurable objective, confirm constraints and assign an owner before implementing."]),
-       "Confirm that each suggested avenue matches your intent; this local report uses keyword-based guidance, not unrestricted AI interpretation of your notes."
+       ...chunks.map((s,i)=>(i===0?'You wrote, "':'')+s+(i===chunks.length-1?'"':'')),
+       ...(r.extraGuidance.length?r.extraGuidance:["Translate the stated requirements into a measurable objective, confirm constraints and assign an owner before implementing."]),
+       "Check these suggestions against your goals. They reflect keywords in your notes."
      ]);
    }
    const sites=Array.isArray(evidence?.sites)?evidence.sites:[];
@@ -62,15 +66,15 @@
    web.push("This review cannot establish search ranking, traffic, revenue, market share or overall competitive position. Verify those separately using search and sales data.");
    section("Website and market visibility",web);
    section("Three priorities to work on now",r.dimensions.slice(0,3).map((d,i)=>(i+1)+". "+d.name+". "+d.action));
-   const industry=[a.model==="b2b"?"Focus on organisations that need your products or services. Explain the problem you solve, how the offer works and what a buyer should do next.":r.industrySpecific[3],a.location?"Prioritise customers in "+location+" and confirm which areas you can serve reliably. "+r.reach:r.industrySpecific[4],r.industrySpecific[5]].filter(Boolean);
+   const industry=[a.model==="b2b"?"Focus on organisations that need your products or services. Explain the problem you solve, how the offer works and what a buyer should do next.":r.industrySpecific[3],a.location?"Prioritise customers in "+location+" and confirm which areas you can serve reliably. "+r.reach:r.industrySpecific[4]].filter(Boolean);
    if(a.model==="b2b")industry.push("Identify the person who makes the buying decision, the problem they need to solve and what evidence they need before asking for a quotation or demonstration.");
-   section("Customer and marketing strategy",[...industry,...r.channels]);
-   if(r.coverage>0)section("Business readiness",["You answered "+r.coverage+" of seven optional readiness questions. The average of those answers is "+r.score+"/100; it is not an industry benchmark.",...r.dimensions.filter(d=>d.score!==null).map(d=>d.name+": "+d.score+"/100. "+d.action)]);
+   section("Customer and marketing strategy",[...industry,"Possible channels include "+lower(r.channels[0])+".",...r.channels.slice(1)]);
+   if(r.coverage>0)section("Business readiness",["You answered "+r.coverage+" of seven optional readiness questions. The average of those answers is "+r.score+"/100. This score reflects your own answers.",...r.dimensions.filter(d=>d.score!==null).map(d=>d.name+": "+d.score+"/100. "+d.action)]);
    section("90-day action plan",[
-     "Days 1-7: Record current enquiry sources, sales outcomes and capacity. Confirm who owns follow-up and select one priority customer group.",
-     "Days 8-30: "+r.dimensions[0].action+" Track the result each week.",
-     "Days 31-60: "+r.dimensions[1].action+" Compare the results with the first month before expanding.",
-     "Days 61-90: "+r.dimensions[2].action+" Review enquiries, sales, delivery workload and costs. Continue the changes that demonstrate value."
+     r.week?"Days 1-7. "+r.week.title+". Compare this week with the previous one. Record "+lower(r.week.base)+" and "+lower(r.week.measure)+" for each period.":"Days 1-7. Record enquiry sources, sales outcomes and capacity.",
+     "Days 8-30. "+r.dimensions[0].action+" Track the result each week.",
+     "Days 31-60. "+r.dimensions[1].action+" Compare the results with the first month before expanding.",
+     "Days 61-90. "+r.dimensions[2].action+" Review enquiries, sales, delivery workload and costs. Continue the changes that demonstrate value."
    ]);
    const supplied=r.baseline.filter(s=>!s.includes("not available")&&!s.includes("incomplete"));
    section("Measuring success",[
@@ -101,7 +105,7 @@
      for(let i=0;i<5;i++)orbit(460,688,42+i*17,29+i*13,"0.07 0.23 0.31");
      line(54,609,541,609,cyan,1.6);rect(54,606,76,5,cyan);
      if(!logoAt(54,650,225,125)){text("VAYRAI",54,727,32,true,white);text("AI-powered business growth",54,701,12,false,"0.76 0.90 0.93");}
-     text("COMPLIMENTARY BUSINESS ASSESSMENT",54,571,10,true,cyan);
+     text(r.example?"FICTIONAL SAMPLE   /   ILLUSTRATIVE FIGURES":"COMPLIMENTARY BUSINESS ASSESSMENT",54,571,10,true,cyan);
      text("Business",54,519,46,true,white);text("growth report",54,466,46,true,white);
      text("Strategy  /  Visibility  /  Execution",54,426,15,false,"0.77 0.88 0.93");
      rect(54,155,487,230,navy2);stroke(54,155,487,230,"0.13 0.40 0.46",1);rect(54,155,4,230,cyan);
@@ -116,20 +120,20 @@
      cy-=4;
      for(const l of details){if(cy<198){text("Full business details on the following page.",72,198,9,false,"0.78 0.90 0.94");break;}text(l,72,cy,metaSize,false,"0.78 0.90 0.94");cy-=metaSize+3.5;}
      text("ASSESSMENT DATE  /  "+r.date,72,175,10,true,"0.78 0.90 0.94");
-     text("A practical, personalised roadmap for business growth.",54,111,12,false,"0.78 0.90 0.94");
-     text("AI-powered business growth",54,56,10,true,white);text("www.vayrai.com",440,56,10,false,"0.78 0.90 0.94");
+     text(r.example?"Build a plan for your own business at www.vayrai.com/assessment":"A practical, personalised roadmap for business growth.",54,111,12,false,"0.78 0.90 0.94");
+     text("AI-powered business growth",54,56,10,true,white);text(r.example?"Get your free assessment >":"www.vayrai.com",r.example?402:440,56,10,false,"0.78 0.90 0.94");
      pages.push(ops.join("\n"));
    }
    function start(){
      ops=[];rect(0,0,W,H,white);stroke(24,24,547,794,"0.76 0.84 0.87",.75);
      rect(24,746,547,72,navy);rect(24,743,547,3,teal);
      if(!logoAt(M,753,142,57)){text("VAYRAI",M,785,21,true,white);text("AI-powered business growth",M,766,9,false,"0.78 0.90 0.94");}
-     text("BUSINESS GROWTH REPORT",321,788,11,true,white);text("Complimentary assessment",321,770,10,false,"0.76 0.89 0.92");
+     text("BUSINESS GROWTH REPORT",321,788,11,true,white);text(r.example?"Fictional sample":"Complimentary assessment",321,770,10,false,"0.76 0.89 0.92");
      y=718;
    }
    function finish(){
      line(M,55,R,55,"0.68 0.80 0.83",.75);rect(M,53,39,3,teal);
-     text("VAYRAI  |  AI-powered business growth",M,39,9,true,muted);text("Page "+(pages.length+1),R-44,39,9,false,muted);pages.push(ops.join("\n"));
+     text("VAYRAI  |  AI-powered business growth",M,39,9,true,muted);if(r.example)text("Get your free assessment >",310,39,10,true,teal);text("Page "+(pages.length+1),R-44,39,9,false,muted);pages.push(ops.join("\n"));
    }
    cover();
    // Keep headings with their first paragraph, then balance body content.
@@ -159,7 +163,13 @@
    const objs=[];const add=x=>{objs.push(x);return objs.length;};const stream=(data,extra="")=>"<< /Length "+data.length+" "+extra+" >>\nstream\n"+data+"\nendstream";
    const catalog=add(""),pageTree=add(""),f1=add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"),f2=add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>");
    const img=logo?add(stream(logo.binary,"/Type /XObject /Subtype /Image /Width "+logo.width+" /Height "+logo.height+" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode")):null;
-   const refs=[];for(const p of pages){const c=add(stream(p));refs.push(add("<< /Type /Page /Parent "+pageTree+" 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 "+f1+" 0 R /F2 "+f2+" 0 R >> "+(img?"/XObject << /Im1 "+img+" 0 R >>":"")+" >> /Contents "+c+" 0 R >>"));}
+   const refs=[];for(const p of pages){
+     const c=add(stream(p));
+     // Only fixed first-party URLs. Never include a report or client detail in a link.
+     const area=refs.length?"307 35 465 52":"398 51 548 70";
+     const annotation=r.example?add("<< /Type /Annot /Subtype /Link /Border [0 0 0] /Rect ["+area+"] /A << /S /URI /URI (https://www.vayrai.com/assessment) >> >>"):null;
+     const links=annotation?" /Annots ["+annotation+" 0 R]":"";
+     refs.push(add("<< /Type /Page /Parent "+pageTree+" 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 "+f1+" 0 R /F2 "+f2+" 0 R >> "+(img?"/XObject << /Im1 "+img+" 0 R >>":"")+" >> /Contents "+c+" 0 R"+links+" >>"));}
    objs[catalog-1]="<< /Type /Catalog /Pages "+pageTree+" 0 R >>";objs[pageTree-1]="<< /Type /Pages /Count "+refs.length+" /Kids ["+refs.map(i=>i+" 0 R").join(" ")+"] >>";
    let out="%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";const offsets=[0];for(let i=0;i<objs.length;i++){offsets.push(out.length);out+=(i+1)+" 0 obj\n"+objs[i]+"\nendobj\n";}
    const pos=out.length;out+="xref\n0 "+offsets.length+"\n0000000000 65535 f \n"+offsets.slice(1).map(o=>String(o).padStart(10,"0")+" 00000 n \n").join("")+"trailer\n<< /Size "+offsets.length+" /Root "+catalog+" 0 R >>\nstartxref\n"+pos+"\n%%EOF\n";

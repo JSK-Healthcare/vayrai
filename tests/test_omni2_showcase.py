@@ -12,7 +12,7 @@ def test_omni2_public_showcase(tmp_path,monkeypatch):
         assert home.text.count('id="omni2-services"')==1
         assert 'id="omni2-workforce"' in home.text
         assert 'id="omni2-acquisition"' in home.text
-        assert 'class="neon-face"' in home.text and 'class="neon-dashboard"' in home.text
+        assert 'class="cinematic-stage"' in home.text and 'class="neon-dashboard"' in home.text
         for name in ("Website &amp; SEO Intelligence","Competitor Intelligence","Intelligent CRM &amp; Sales","Private Business Memory","Agency &amp; Branded Exports"):
             assert name in home.text
         assert "Ten specialists. One business objective." in home.text

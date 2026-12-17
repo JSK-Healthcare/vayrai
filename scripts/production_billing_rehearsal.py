@@ -121,7 +121,12 @@ async def run():
         await deliver("PAYMENT.SALE.COMPLETED",sale,"pay")
         require(main.service_enabled(tenant(a)) and not main.service_enabled(tenant(b)),"Verified synthetic payment grants isolated entitlement")
         require(len(messages)==1 and messages[0][0]==a+"@example.invalid","Onboarding routed to correct synthetic customer")
-        token=parse_qs(urlsplit(messages[0][2].splitlines()[1]).query)["token"][0]
+        links=[urlsplit(v) for v in messages[0][2].split() if "/portal?token=" in v]
+        require(len(links)==1 and (links[0].scheme,links[0].netloc,links[0].path)==
+                ("https","www.vayrai.com","/portal"),"Direct first-party onboarding link")
+        query=parse_qs(links[0].query)
+        require(set(query)=={"token"} and len(query["token"])==1,"Single onboarding token")
+        token=query["token"][0]
         require(main.portal_tenant(token)["id"]==a,"Hashed onboarding token resolves correct account")
         # The synthetic paid account may run a bounded, deterministic mission.
         # Change flags only inside this isolated child process, never the server.

@@ -13,6 +13,23 @@ def due(now):
     local = now.astimezone(SAST)
     return local.hour >= 18
 
+def adoption(c):
+    from . import customer_success
+    if not customer_success.enabled():
+        return ["Assessment measurement disabled. No conversion rate available."]
+    facts=customer_success.snapshot(c)
+    completed=facts["assessment_completed_30d"]
+    viewed=facts["assessment_checkout_views_30d"]
+    paid=facts["active_verified_paid_accounts"]
+    started=facts["explicit_first_step_completed"]
+    if completed:
+        funnel=f"{viewed} of {completed} consenting browsers viewed the plan after completing an assessment ({100*viewed/completed:.1f}%)."
+    else:
+        funnel="No consented assessment completions recorded. Traffic and conversion are unknown."
+    return ["Assessment activity over 30 days. "+funnel,
+            f"Across all sources, {paid} active accounts have payment receipts. {started} confirmed a first step.",
+            "A plan view does not establish a purchase. Paid accounts are not attributed to an assessment."]
+
 def render(db, now):
     day = now.astimezone(timezone.utc).date().isoformat()
     lines = ["VAYRAI | AUTOMATED EXECUTIVE OPERATIONS REPORT",
@@ -45,18 +62,17 @@ def render(db, now):
             snap = commercial_growth.snapshot(c, include_referrals=False)
             latest = omni4.read_draft(c,omni4.CHANNEL)
             data = (latest or {}).get("data",{})
-            kpis = data.get("kpis",{})
             out = ["Verified active paid accounts: " + str(snap["verified_active_accounts"]),
                    "Recorded gross receipts (all time, USD): " + str(snap["gross_receipts_usd"]),
                    "Estimated monthly recurring revenue (USD): " + str(snap["estimated_mrr_usd"]),
                    "Recorded payment receipts (all time): " + str(snap["receipt_count"]),
                    "Website articles currently available: " + str(snap["published_articles"]),
-                   "Assessment completions / checkout views (rolling 30 days): " + str(kpis.get("assessment_completed_30d")) + " / " + str(kpis.get("checkout_views_30d")),
                    "Prior snapshot date: " + str(data.get("prior_day")),
                    "Comparable KPI changes: " + json.dumps(data.get("delta",{}),sort_keys=True),
                    "None means unmeasured; receipts are not net profit."]
             return out
         section("2. COMMERCIAL RESULTS AND PROGRESSION",growth)
+        section("ASSESSMENT AND ACTIVATION",lambda:adoption(c))
         def next_actions():
             latest = omni4.read_draft(c,omni4.CHANNEL)
             data = (latest or {}).get("data",{})
