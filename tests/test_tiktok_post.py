@@ -70,3 +70,15 @@ def test_flow(monkeypatch):
     with pytest.raises(ValueError):asyncio.run(tk.publish(browser,form,mp4()))
     assert asyncio.run(tk.status(browser,receipt))==("PUBLISH_COMPLETE",None)
     assert calls.count("/upload/")==1
+
+@pytest.mark.parametrize("mastodon",[True,False])
+@pytest.mark.parametrize("verified",[True,False])
+def test_live_social_template(mastodon,verified):
+    src=(Path(__file__).parents[1]/"app/templates/tenant_social.html").read_text()
+    tmpl=Template(src.replace("{% extends 'base.html' %}",""))
+    item=dict(name="TikTok",anchor="tiktok",sandbox=True,observed="2026-12-17" if verified else None,identity_check=True,implemented=True,ready=True)
+    page=tmpl.render(providers=[item],token="test",mastodon_publish=mastodon,data={},extra={})
+    assert ("Review a TikTok video" in page)==verified
+    assert ("Publish a Mastodon post" in page)==mastodon
+    if verified:
+        assert page.index('id="tiktok"')<page.index("Review a TikTok video")
