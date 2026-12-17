@@ -13,13 +13,29 @@
    const who={b2b:"business customers",b2c:"individual consumers",mixed:"both business and consumer customers",community:"members or community participants"}[a.model];
    const location=plain(a.location)||"the stated market";
    const offer=plain(a.offer);
-   const challengeText={demand:"The business reports that it is not receiving enough enquiries from suitable customers.",conversion:"The business reports that enquiries are not turning into enough sales or other successful outcomes.",capacity:"The business reports that it has difficulty delivering the work or serving more customers.",margin:"The business reports that costs are rising or profit margins are under pressure.",retention:"The business reports that too few customers return.",unclear:"The main obstacle to growth has not yet been identified."}[a.bottleneck]||"The reported challenge is "+lower(challenge)+".";
+   const challengeTexts={demand:"The business reports that it is not receiving enough enquiries from suitable customers.",conversion:"The business reports that enquiries are not turning into enough sales or other successful outcomes.",capacity:"The business reports that it has difficulty delivering the work or serving more customers.",margin:"The business reports that costs are rising or profit margins are under pressure.",retention:"The business reports that too few customers return.",unclear:"The main obstacle to growth has not yet been identified."};
+   const challengeText=r.selected.bottleneck.map(k=>challengeTexts[k]).join(" ")||"Reported challenges: "+challenge+". ";
    section("Executive summary",[
-    r.business+" provides "+offer+" to "+who+" in "+location+". The stated goal is to "+lower(objective)+". "+challengeText,
-    a.channel==="none"?"There is no consistent marketing channel at present, so the immediate task is to create a repeatable way for prospective customers to discover the business and make an enquiry.": "The current main marketing channel is "+channel+". Start by measuring how many qualified enquiries and sales it produces.",
-    a.goal==="customers"?"Make it easier for the right customers to find and understand the offer. Use existing sales information to identify where opportunities are lost.":r.summary,
+    r.business+" provides "+offer+" to "+who+" in "+location+". The stated goals are to "+lower(objective)+". "+challengeText,
+    r.selected.channel.includes("none")?"There is no consistent marketing channel at present, so the immediate task is to create a repeatable way for prospective customers to discover the business and make an enquiry.": "The reported marketing channels are "+channel+". Start by measuring how many qualified enquiries and sales it produces.",
+    r.selected.goal.length===1&&r.selected.goal[0]==="customers"?"Make it easier for the right customers to find and understand the offer. Use existing sales information to identify where opportunities are lost.":r.summary,
     "Our recommendation is to start with a small, measurable improvement rather than increase marketing expenditure before the business knows what works."
    ]);
+   section("Your goals and requirements",[
+     "Business context: "+r.context[0]+".",
+     r.sizeAdvice,r.reach,r.phase,
+     ...r.goalGuidance.map(g=>g.goal+": "+g.action+" Measure: "+g.metric+" Test: "+g.test),
+     ...r.requestedDimensions.map(d=>d.name+": "+d.action),
+     r.industrySpecific[5]
+   ]);
+   if(r.additional){
+     const chunks=[];let remaining=r.additional;while(remaining.length>300){let n=remaining.lastIndexOf(" ",300);if(n<1)n=300;chunks.push(remaining.slice(0,n));remaining=remaining.slice(n).trimStart();}if(remaining)chunks.push(remaining);
+     section("Additional business context",[
+       "Client-supplied context (not independently verified):",...chunks,
+       ...(r.extraGuidance.length?["Suggested avenues to validate against your stated requirements:",...r.extraGuidance]:["Translate the stated requirements into a measurable objective, confirm constraints and assign an owner before implementing."]),
+       "Confirm that each suggested avenue matches your intent; this local report uses keyword-based guidance, not unrestricted AI interpretation of your notes."
+     ]);
+   }
    const sites=Array.isArray(evidence?.sites)?evidence.sites:[];
    const web=[];
    if(!sites.length)web.push(evidence?.status||"Website research was not completed. No website performance or market position is assumed.");
@@ -46,7 +62,7 @@
    web.push("This review cannot establish search ranking, traffic, revenue, market share or overall competitive position. Verify those separately using search and sales data.");
    section("Website and market visibility",web);
    section("Three priorities to work on now",r.dimensions.slice(0,3).map((d,i)=>(i+1)+". "+d.name+". "+d.action));
-   const industry=[a.model==="b2b"?"Focus on organisations that need your products or services. Explain the problem you solve, how the offer works and what a buyer should do next.":r.industrySpecific[3],a.location?"Prioritise customers in "+location+" and confirm which areas you can serve reliably.":r.industrySpecific[4],r.industrySpecific[5]].filter(Boolean);
+   const industry=[a.model==="b2b"?"Focus on organisations that need your products or services. Explain the problem you solve, how the offer works and what a buyer should do next.":r.industrySpecific[3],a.location?"Prioritise customers in "+location+" and confirm which areas you can serve reliably. "+r.reach:r.industrySpecific[4],r.industrySpecific[5]].filter(Boolean);
    if(a.model==="b2b")industry.push("Identify the person who makes the buying decision, the problem they need to solve and what evidence they need before asking for a quotation or demonstration.");
    section("Customer and marketing strategy",[...industry,...r.channels]);
    if(r.coverage>0)section("Business readiness",["You answered "+r.coverage+" of seven optional readiness questions. The average of those answers is "+r.score+"/100; it is not an industry benchmark.",...r.dimensions.filter(d=>d.score!==null).map(d=>d.name+": "+d.score+"/100. "+d.action)]);
@@ -59,6 +75,7 @@
    const supplied=r.baseline.filter(s=>!s.includes("not available")&&!s.includes("incomplete"));
    section("Measuring success",[
     "Keep a simple weekly record of "+r.metrics[0]+", "+r.metrics[1]+" and "+r.metrics[2]+". Also record where enquiries come from and the time or money spent winning and serving customers.",
+    ...r.goalGuidance.map(g=>g.goal+": "+g.metric),
     ...supplied,
     ...(supplied.length===0?["No comparable financial or conversion figures were supplied, so there is no reliable revenue, conversion or return-on-investment estimate. Record 30 days of actual results before setting numerical targets."]:[])
    ]);
