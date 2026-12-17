@@ -244,6 +244,8 @@ async def visibility_lifespan(app_instance):
             from . import tenant_autopilot, tenant_social, tenant_social_extra
             if tenant_autopilot.enabled():tasks.append(asyncio.create_task(tenant_autopilot.loop(db,send_mail,smtp_configured,SITE)))
             if tenant_social.enabled():
+                from . import mastodon_client
+                tasks.append(asyncio.create_task(mastodon_client.startup()))
                 tasks.append(asyncio.create_task(tenant_social.loop(db)))
                 tasks.append(asyncio.create_task(tenant_social_extra.run(db)))
             if pilot_access.enabled():

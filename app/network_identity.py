@@ -24,7 +24,21 @@ PROVIDERS = {
 SLUGS = {name.lower(): name for name in PROVIDERS}
 
 
+def dynamic_client(name):
+    return name == "Mastodon" and not any("MASTODON_"+k in os.environ for k in
+                                          ("CLIENT_ID","CLIENT_SECRET","IDENTITY_APPROVED"))
+
+
 def setting(name, key):
+    if dynamic_client(name) and key in ("CLIENT_ID","CLIENT_SECRET"):
+        from . import mastodon_client
+        try:
+            pair = mastodon_client.credentials()
+        except Exception:
+            return ""
+        if not pair:
+            return ""
+        return {"CLIENT_ID":pair[0],"CLIENT_SECRET":pair[1]}[key]
     return os.getenv(name.upper()+"_"+key, "").strip()
 
 
@@ -34,7 +48,7 @@ def ready(name):
     if name == "WhatsApp" and not (re.fullmatch(r"v\d{2}\.0", os.getenv("META_GRAPH_VERSION",""))
                                     and base.valid_id(setting(name,"LOGIN_CONFIG_ID"))):
         return False
-    return bool(setting(name,"IDENTITY_APPROVED") == "true" and setting(name,"CLIENT_ID")
+    return bool((dynamic_client(name) or setting(name,"IDENTITY_APPROVED") == "true") and setting(name,"CLIENT_ID")
                 and setting(name,"CLIENT_SECRET"))
 
 
