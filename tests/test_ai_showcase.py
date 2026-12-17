@@ -49,7 +49,7 @@ def test_social_and_ai_showcase_routes(tmp_path,monkeypatch):
         assert "CC BY 4.0" in svg.text
         h=c.get("/")
         assert 'id="social-channels"' in h.text
-        assert "VAYRAI<br><em>AI-powered</em><br>business growth." in h.text
+        assert "<span class=\"hero-slogan\">AI-powered business growth</span>" in h.text
         r=c.get("/intelligence/try?task=assistant")
         assert r.status_code==200
         assert 'value="assistant" selected' in r.text

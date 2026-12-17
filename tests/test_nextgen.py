@@ -31,3 +31,33 @@ def test_real_png_and_mp4(tmp_path):
     with Image.open(tmp_path/"campaign.png") as im:
         assert im.size==(640,360) and im.format=="PNG"
     assert (tmp_path/"campaign.mp4").read_bytes()[4:8]==b"ftyp"
+
+
+def test_language_and_public_customer_links_are_disjoint(monkeypatch,tmp_path):
+    from app import tenant_autopilot
+    monkeypatch.setattr(main,"DATABASE",str(tmp_path/"routes.db"))
+    monkeypatch.setattr(n,"enabled",lambda:True)
+    monkeypatch.setenv("NEXTGEN_EXPERIMENT_ENABLED","false")
+    key="fixture-company-001"
+    allowed=[]
+    def public_posts(c,tid):
+        assert tid=="biz"
+        return allowed
+    monkeypatch.setattr(tenant_autopilot,"public_posts",public_posts)
+    with TestClient(main.app) as client:
+        with main.db() as c:
+            c.execute("INSERT INTO tenants(id,email,business,plan,created_at,public_id) VALUES(?,?,?,?,?,?)",
+                      ("biz","demo@example.invalid","Example Company","professional",main.iso(),key))
+        for lang,labels in n.COPY.items():
+            result=client.get("/campaign/"+lang)
+            assert result.status_code==200 and labels[0] in result.text
+            assert 'href="/assessment"' in result.text and 'href="/subscription?ref=campaign"' in result.text
+            assert "va_campaign_visitor" not in result.cookies and "no-store" in result.headers["cache-control"]
+        assert client.get("/campaign/"+key).status_code==404
+        allowed.append(dict(topic="Public idea",caption="Approved example",created_at=main.iso()))
+        monkeypatch.setattr(n,"enabled",lambda:False)
+        assert client.get("/campaign/en").status_code==404
+        assert client.get("/campaign/unsupported").status_code==404
+        result=client.get("/campaign/"+key)
+        assert result.status_code==200 and "Approved example" in result.text
+        assert f'href="/lead/{key}"' in result.text and "no-store" in result.headers["cache-control"]

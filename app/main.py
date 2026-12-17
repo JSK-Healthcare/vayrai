@@ -1475,6 +1475,9 @@ async def tenant_autopilot_settings(request:Request,token:str=Form(...),industry
 
 @app.get("/campaign/{public_id}",response_class=HTMLResponse)
 async def tenant_campaign(request:Request,public_id:str):
+    # One route owns this URL shape. Language codes cannot be tenant IDs.
+    if public_id in nextgen.COPY:
+        return await international_campaign(request, public_id)
     from . import tenant_autopilot
     if not re.fullmatch(r"[A-Za-z0-9_-]{12,64}",public_id):raise HTTPException(404,"Campaign unavailable")
     with db() as c:
@@ -3078,7 +3081,6 @@ async def newsletter_signup(request:Request,email:str=Form(...),consent:str=Form
             print("VAYRAI_NEWSLETTER confirmation_delivery_uncertain",flush=True)
     return page("message.html",request,title="Check your inbox",message="If eligible, you will receive an email asking you to confirm your subscription. No educational marketing emails will be sent unless you confirm.")
 
-@app.get("/campaign/{language}",response_class=HTMLResponse)
 async def international_campaign(request:Request,language:str):
     if not nextgen.enabled() or language not in nextgen.COPY:raise HTTPException(404,"Campaign unavailable")
     variant="A"; visitor=None

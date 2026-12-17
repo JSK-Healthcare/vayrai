@@ -3,19 +3,52 @@
 {% block description %}Get a free personalised business growth diagnostic with sector-specific recommendations, seven readiness dimensions, financial baselines and a practical 90-day action plan.{% endblock %}
 {% block content %}
 <style>
-.assessment-pro .assessment-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(235px,1fr));gap:16px}
+.assessment-pro .assessment-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:16px}
 .assessment-pro fieldset{margin:22px 0;padding:18px;border:1px solid #326477;border-radius:14px;min-width:0}
 .assessment-pro .assessment-optional{margin:18px 0;padding:14px;border:1px solid #326477;border-radius:12px}.assessment-pro .assessment-optional summary{cursor:pointer;color:#7be9c8;padding:5px 0}.assessment-pro legend{padding:0 9px;font-weight:700;color:#7be9c8}.assessment-pro label{display:block}
 .assessment-pro .assessment-result h3{margin-top:26px}.assessment-pro .assessment-result h4{margin-top:18px}
 .assessment-pro .assessment-result li{margin:7px 0}.assessment-pro .assessment-dimension{border-left:3px solid #35dfb3;padding-left:12px}
 .assessment-pro .assessment-choice-group{display:grid;gap:8px;margin-top:10px}.assessment-pro .assessment-choice{display:flex;align-items:flex-start;gap:10px;padding:10px;border:1px solid #326477;border-radius:8px;cursor:pointer}.assessment-pro .assessment-choice:has(input:checked){border-color:#35dfd3;background:rgba(53,223,211,.10)}.assessment-pro .assessment-choice input{width:18px;height:18px;flex:none;margin:2px 0 0;accent-color:#16aeb2}.assessment-pro textarea{width:100%;min-height:150px;box-sizing:border-box;resize:vertical;padding:12px;border:1px solid #326477;border-radius:10px;background:#0b2030;color:#fff;font:inherit}.assessment-pro .assessment-choice-heading{font-weight:700;margin:0 0 5px}
 @media print{nav,footer,.consent-strip,.assessment-intro,#assessment-pro-form,.report-actions,.no-print{display:none!important}body,main,.assessment-card,#report-content{background:white!important;color:black!important;box-shadow:none!important;border:none!important}#report-content *{color:black!important}#report-content h2,#report-content h3,#report-content h4{break-after:avoid}#report-content li{break-inside:avoid}}
+#assessment-pro-form{grid-template-columns:minmax(0,1fr);min-width:0}
+#assessment-pro-form :is(input,select,fieldset,details,label,button),#assessment-report .welcome-button{min-width:0;max-width:100%;box-sizing:border-box;white-space:normal;overflow-wrap:anywhere}
+@media screen{
+#assessment-report :is(h2,h3){color:#f4faff}
+#assessment-report p,#assessment-pro-form p{color:#c7daed}
+#assessment-report .week-scenario{color:#e4fcff}
+#assessment-report .welcome-button.secondary{color:#ddecfa}
+#assessment-report h2{border:0;padding:0;margin:10px 0 18px}
+#assessment-report .report-actions{display:flex;flex-wrap:wrap;gap:12px}
+#assessment-report .report-actions p{margin:4px 0}
+#assessment-report .week-cost p{margin:16px 0}
+#assessment-report .week-grid p{line-height:1.5}
+}
+#assessment-report{scroll-margin-top:110px;overflow-wrap:anywhere}
+#report-content small,.week-grid strong,#unit-result{color:#77eee6;font-weight:700}
+#report-content h3{margin:8px 0 18px;font-size:clamp(1.4rem,3vw,2rem)}
+.week-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:14px;margin:18px 0}
+.week-grid>div,.week-scenario,.week-cost{padding:18px;border-radius:14px;background:#0a2339;border:1px solid #295069;color:#e6f3fb}
+.week-grid p{margin:8px 0 0}.week-scenario{border-left:4px solid #24dce4}
+.week-cost{width:100%;box-sizing:border-box;margin:10px 0}
+.week-cost summary{cursor:pointer;font-weight:700}.week-cost output{display:block;margin-top:10px}
+#unit-margin{display:block;max-width:100%;box-sizing:border-box;margin:8px 0}
+#assessment-pro-form,.assessment-pro .assessment-choice-heading{scroll-margin-top:115px}
+.assessment-pro .assessment-choice-group,.assessment-pro .assessment-fields>*{min-width:0;overflow-wrap:anywhere}
+.assessment-pro [hidden]{display:none!important}
+.assessment-pro .sample-card{padding:20px 22px;margin:0 0 24px;background:#0a2339;border:1px solid #326477;border-left:4px solid #24dce4;border-radius:14px}
+.assessment-pro .sample-card p{color:#d6e7f5;margin:0 0 12px}
+#example-message{color:#7af2ed;font-weight:700}
+.assessment-pro .sample-card .welcome-button{max-width:100%;white-space:normal}
 </style>
 <div class="assessment assessment-pro">
 <header class="assessment-intro"><div class="welcome-kicker">COMPLIMENTARY BUSINESS DIAGNOSTIC · VAYRAI</div>
 <h1>Your business. Your growth plan.</h1>
 <p>Tell us about your business and its website. Receive a professionally written growth report in PDF format, with practical recommendations and a 90-day action plan.</p>
 <p class="welcome-small">No credit card or email required. Your questionnaire and PDF stay in your browser. If you request website research, only the public website and optional competitor hostnames are sent to VAYRAI and Google PageSpeed Insights, where available. We inspect public homepage information and technical signals, not private accounts. Do not enter private customer, patient or employee information. Website findings are not search rankings or market share.</p></header>
+<aside class="sample-card no-print" id="sample-card">
+<p><strong>See a sample before you start.</strong> Explore how a fictional bookkeeping firm could follow up on 40 enquiries. Try its seven-day plan and download the report. Your own answers stay in place.</p>
+<button class="welcome-button secondary" type="button" id="view-sample" disabled>Preview a sample report</button>
+</aside>
 <div class="assessment-card"><form id="assessment-pro-form" autocomplete="off">
 <fieldset><legend>01 · Your business</legend><div class="assessment-fields">
 <label>Business website domain<input name="website" maxlength="253" placeholder="example.com (or no website yet)" required></label>
@@ -57,10 +90,17 @@
 </form><noscript><p>Please enable JavaScript to generate your private report.</p></noscript></div>
 <section class="assessment-card" id="assessment-report" hidden aria-labelledby="report-title">
 <div class="welcome-kicker">YOUR PERSONALISED BUSINESS STRATEGY</div>
+<p id="example-message" hidden>Fictional example · All figures are illustrative.</p>
 <h2 id="report-title" tabindex="-1">Your PDF growth report is ready</h2><div id="report-content" class="assessment-result"></div>
-<div class="report-actions"><button class="welcome-button primary" id="download-report" type="button">Download your VAYRAI PDF report</button>
-<button class="welcome-button secondary" id="carry-assessment" type="button">Keep report for workspace import</button><p class="fine">Optional: keep the report in this tab for 30 minutes for import into your workspace after sign-in and review. Do not use on shared devices.</p>
+<div class="report-actions"><button class="welcome-button primary" id="leave-sample" type="button" hidden>Start my own free assessment</button><button class="welcome-button primary" id="download-report" type="button">Download your VAYRAI PDF report</button>
+<button class="welcome-button secondary" id="week-tracker" type="button">Download weekly tracker (CSV)</button>
+<button class="welcome-button secondary" id="carry-assessment" type="button">Keep report for workspace import</button><p class="fine" id="carry-detail">Optional: keep the report in this tab for 30 minutes for import into your workspace after sign-in and review. Do not use on shared devices.</p>
+<details class="week-cost"><summary>How many extra sales would cover $300 a month?</summary>
+<p>Subtract the variable costs of winning and delivering one extra sale from its price. Use US dollars. Include fees and refunds where relevant. This calculation covers the subscription alone.</p>
+<label for="unit-margin">Contribution per extra sale (USD)</label>
+<input id="unit-margin" type="text" inputmode="decimal" maxlength="12" autocomplete="off" placeholder="For example, 75">
+<output id="unit-result" for="unit-margin" aria-live="polite"></output></details>
 <a id="assessment-subscribe" class="welcome-button primary" href="/subscription?ref=assessment">Explore Professional — $300/month</a></div></section><p class="no-print"><a href="/website-audit">Compare your website with a competitor →</a> · <a href="/#services">Back to services</a></p></div>
-<script defer src="/static/assessment-pdf.js?v=20261217multi"></script>
-<script defer src="/static/assessment-pro.js?v=20261217multi"></script>
+<script defer src="/static/assessment-pdf.js?v=20261217pilot1"></script>
+<script defer src="/static/assessment-pro.js?v=20261217pilot1"></script>
 {% endblock %}

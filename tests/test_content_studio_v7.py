@@ -56,16 +56,18 @@ def test_tenant_isolation_and_review_states():
             logs=c.execute("SELECT COUNT(*) FROM studio_audit WHERE post_id=?",(post_id,)).fetchone()[0]
             assert logs==4
 
-def test_limits_and_bad_inputs():
+def test_unlimited_editorial_drafts_still_validate_input_and_plan():
     with client_db():
         with main.db() as c:
             seed_tenant(c,tenant())
             for item in [dict(draft(),platform="unknown"),dict(draft(),tone="noisy"),
                          dict(draft(),topic=""),dict(draft(),facts="x"*450)]:
                 with pytest.raises(ValueError):studio.create(c,tenant(),item)
-            for _ in range(12):studio.create(c,tenant(),draft())
-            with pytest.raises(ValueError):studio.create(c,tenant(),draft())
-            assert studio.listing(c,tenant())["quota"]["remaining"]==0
+            # Editorial drafts are unlimited. Paid AI and mission limits are separate.
+            for _ in range(13):studio.create(c,tenant(),draft())
+            assert studio.listing(c,tenant())["quota"]=={"used":13,"limit":None,"remaining":None}
+            with pytest.raises(ValueError):studio.create(c,tenant(plan="unsupported"),draft())
+            assert studio.listing(c,tenant())["quota"]["used"]==13
 
 def test_full_portal_workflow_and_disable_ai_by_default():
     with client_db() as client:

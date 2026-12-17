@@ -61,12 +61,39 @@
  [/e.commerce|shopify|online store|checkout|cart/i,"Online sales: Review product information, checkout friction, fulfilment and conversion."],
  [/automat|manual|workflow|crm|integration/i,"Workflow and integration: Map the requested workflow, confirm permissions and pilot one reversible integration with oversight."],
  [/international|export|new market|expan|global|overseas/i,"Market expansion: Validate demand, delivery, language, currency, compliance and economics in one target market."],
- [/budget|cost|profit|margin|revenue|pricing/i,"Commercial viability: Establish cost and contribution baselines before committing additional spend."],
+ [/budget|cost|profit|margin|revenue|pricing/i,"Before spending more, subtract variable costs from the revenue on each sale. Record what remains to cover overheads and profit."],
  [/lead|enquir|conversion|sales|customer acquisition/i,"Customer acquisition: Define a qualified lead for "+offer+" and test a measurable enquiry-to-sale path."],
  [/retain|retention|repeat|loyalty|churn/i,"Customer retention: Measure repeat outcomes and cancellation reasons; test permission-based follow-up."],
  [/staff|team|hiring|capacity|recruit/i,"Team capacity: Identify an accountable owner, resources and handoff risks before implementing."],
  [/competitor|competition|market research/i,"Competitive research: Compare publicly observable offers and customer journeys; verify assumptions separately."]
  ];return rules.filter(([pattern])=>pattern.test(note)).map(([,action])=>action);
+ }
+ // Use the highest-ranked need. Only comparable, user-supplied counts enter the example.
+ function firstWeek(a,first,n){
+   const offer=safe(a,"offer");
+   const plans={
+     followup:["Follow up on every enquiry","Review the last seven days of enquiries about "+offer+". Count how many received a reply within one business day.","Give each new enquiry one owner, a reply deadline and a next step. Review overdue replies each afternoon.","Compare the share answered within one business day. Track sales separately over the usual buying cycle.","New enquiries","Replies within one business day"],
+     visibility:["Make one offer easier to find","Choose one page or listing for "+offer+". Record its visits and qualified enquiries over the last seven days.","Change just the first sentence to explain who the offer helps. Make the next step easy to find.","Compare qualified enquiries per 100 visits from the same source. Note any change in traffic mix.","Visits from this source","Qualified enquiries"],
+     content:["Answer a real buying question","List three questions prospects asked about "+offer+". Pick the one that most often delays a decision.","Draft one short answer with a concrete example and one next step. Check each claim before sharing.","Compare relevant replies with a similar item on the same channel. Record reach separately.","Views","Relevant replies"],
+     operations:["Remove one repeated task","Choose a recurring step in delivering "+offer+". Time three recent cases and note any errors.","Try a checklist for the same step on comparable work. Keep a person responsible for exceptions.","Compare minutes per case and error counts. Keep the checklist only if quality holds.","Cases handled","Minutes spent"],
+     retention:["Improve the handover after delivery","Review recent deliveries of "+offer+". Count how often customers received clear next steps.","Add a short handover checklist to the normal service process. Respect each customer's contact preferences.","Compare completed handovers per delivery. Check repeat purchases later over the normal renewal period.","Deliveries","Completed handovers"],
+     financial:["Check what each sale contributes","Choose one offer and record sales revenue and direct delivery costs for the last full week.","Log variable costs for the same offer this week, including fulfilment and payment fees. Use one currency.","Subtract direct costs from revenue for each week. Account for volume changes before deciding what to keep.","Revenue","Variable costs"],
+     data:["Find out where enquiries come from","Count enquiries from the last full week with a known source.","For every new enquiry, record a source category and next step. Leave unknown sources marked unknown.","Compare the share with a recorded source. Identify the channel worth checking next.","Enquiries","Known sources"]
+   };
+   const [title,day1,test,review,base,measure]=plans[first.key];
+   let scenario="";
+   if(first.key==="followup" && n.enquiries>0 && n.outcomes!==null && n.outcomes<n.enquiries){
+     const pct=v=>(100*v/n.enquiries).toFixed(2).replace(/\.?0+$/,"")+"%";
+     const from=pct(n.outcomes),to=pct(n.outcomes+1);
+     if(from!==to)scenario="Over the last 30 days, "+n.outcomes+" of "+n.enquiries+" enquiries converted ("+from+"). One more conversion at the same volume would mean "+(n.outcomes+1)+" of "+n.enquiries+" ("+to+"). This example is not a forecast.";
+   }
+   return {title,day1,test,review,base,measure,scenario};
+ }
+ function breakEven(value){
+   const m=/^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(String(value).trim());
+   if(!m)return null;
+   const cents=Number(m[1])*100+Number((m[2]||"").padEnd(2,"0"));
+   return cents>0?Math.ceil(30000/cents):null;
  }
  function build(a){
    a={...a};
@@ -121,10 +148,10 @@
    if(n.marketingSpend!==null&&n.outcomes!==null&&n.outcomes>0)baseline.push("Marketing spend per completed outcome: "+money(n.marketingSpend/n.outcomes)+". This is not attributed customer acquisition cost.");
    if(n.hours!==null)baseline.push("Reported weekly repetitive administrative workload: "+n.hours+" hours. Measure actual time saved after a pilot.");
    const first=dimensions[0],second=dimensions[1],third=dimensions[2];
-   const sizeAdvice={solo:"As an owner-only business, select one manageable pilot and avoid unsustainable workload.",small:"Assign one owner per pilot and use a lightweight weekly review.",medium:"Assign owners across marketing, sales and delivery; standardise handoffs.",large:"Coordinate departmental owners, budgets and a phased rollout.",enterprise:"Set business-unit owners, governance, integration review and phased deployment.",global:"Coordinate regional teams, localisation, data governance, procurement and executive review."}[a.size]||"Confirm team capacity and accountability before expanding.";
+   const sizeAdvice={solo:"As an owner-only business, select one manageable pilot and avoid unsustainable workload.",small:"Choose one person to lead the test and review results each week.",medium:"Assign owners across marketing, sales and delivery; standardise handoffs.",large:"Coordinate departmental owners, budgets and a phased rollout.",enterprise:"Set business-unit owners, governance, integration review and phased deployment.",global:"Coordinate regional teams, localisation, data governance, procurement and executive review."}[a.size]||"Confirm team capacity and accountability before expanding.";
    const extraGuidance=customPlan(additional,offer,location);
    const requestedDimensions=dimensions.filter(d=>emphasis.has(d.key)||block.has(d.key)||focus.has(d.key));
-   return {business:name,industry:p[0],context,score,coverage,readiness,level:score===null?"Not assessed":score<40?"Foundations":score<75?"Developing":"Optimisation",dimensions,selected,goalGuidance,requestedDimensions,additional,extraGuidance,sizeAdvice,reach,phase,priority:selected.goal.map(v=>goalPlans[v][0]).join("; "),summary:goalGuidance.map(v=>v.action).join(" ")+" "+phase,baseline,
+   return {week:firstWeek(a,first,n),business:name,industry:p[0],context,score,coverage,readiness,level:score===null?"Not assessed":score<40?"Foundations":score<75?"Developing":"Optimisation",dimensions,selected,goalGuidance,requestedDimensions,additional,extraGuidance,sizeAdvice,reach,phase,priority:selected.goal.map(v=>goalPlans[v][0]).join("; "),summary:goalGuidance.map(v=>v.action).join(" ")+" "+phase,baseline,
     industrySpecific:[p[6],p[7],p[8],segment,reach,constraint],
     roadmap:[
       ["Days 1–7 · establish baseline",p[6]+" "+g[2]+" "+constraint],
@@ -139,7 +166,7 @@
     note:"This is an individualised, rules-based diagnostic from your own answers. Any score is a transparent self-reported maturity index for answered dimensions only, not an industry benchmark, independent audit or prediction. Unanswered dimensions are unassessed; recommendations are provisional until validated. No website inspection or external AI analysis was performed."
    };
  }
- if(typeof module!=="undefined"){module.exports={profiles,choices,build};return;}
+ if(typeof module!=="undefined"){module.exports={profiles,choices,build,breakEven};return;}
 
  const $=id=>document.getElementById(id),form=$("assessment-pro-form"),status=$("assessment-status"),report=$("assessment-report"),content=$("report-content");
  if(!form)return;
@@ -152,6 +179,29 @@
  function updateFocus(){const p=profiles[industry.value];checkOptions("industryFocus",p?{offer:p[1],intake:p[2]+" intake / "+p[3],delivery:p[5],repeat:p[4],unknown:"Not yet known"}:{});}
  industry.addEventListener("change",updateFocus);
  const add=(tag,text,parent=content)=>{const e=document.createElement(tag);e.textContent=String(text);parent.append(e);return e;};
+ function showWeek(r){
+   const w=r.week;
+   content.replaceChildren();
+   add("small","FIRST WEEK  /  "+r.business);
+   add("h3",w.title);
+   if(w.scenario)add("p",w.scenario).className="week-scenario";
+   const list=add("div","");list.className="week-grid";
+   for(const [label,body] of [["Day 1",w.day1],["Days 2–6",w.test],["Day 7",w.review]]){
+     const item=add("div","",list);add("strong",label,item);add("p",body,item);
+   }
+   $("week-tracker").onclick=()=>{
+     const lines=[["Period",w.base,w.measure,"Notes"],["Previous week","","",""]];
+     for(let i=1;i<=7;i++)lines.push(["Day "+i,"","",""]);
+     const href=URL.createObjectURL(new Blob([lines.map(row=>row.join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}));
+     const link=document.createElement("a");link.download="VAYRAI-week.csv";link.href=href;
+     document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(href),3000);
+   };
+   $("unit-margin").value="";$("unit-result").textContent="";
+ }
+ $("unit-margin").addEventListener("input",e=>{
+   const value=e.target.value.trim(),count=breakEven(value);
+   $("unit-result").textContent=!value?"":count===null?"Enter a positive USD amount with up to two decimal places.":count.toLocaleString("en-US")+" additional "+(count===1?"sale":"sales")+" per month would cover the $300 fee at that contribution. Actual results will vary.";
+ });
  const submit=form.querySelector("button[type=submit]");
  async function observe(a){
    if(a.researchConsent!=="yes")return {status:"Website research was not requested.",sites:[]};
@@ -162,22 +212,62 @@
      return await res.json();
    }catch(e){return {status:"Website research could not be completed. No website findings have been estimated.",sites:[]};}
  }
+ const sampleButton=$("view-sample"),back=$("leave-sample");
+ function setMode(isExample){
+   $("example-message").hidden=back.hidden=!isExample;
+   const formCard=form.closest(".assessment-card");
+   if(isExample)formCard.before(report);else formCard.after(report);
+   for(const id of ["carry-assessment","carry-detail","assessment-subscribe"])$(id).hidden=isExample;
+   $("report-title").textContent=isExample?"Sample business growth report":"Your PDF growth report is ready";
+ }
+ function reveal(){
+   report.hidden=false;$("report-title").focus({preventScroll:true});report.scrollIntoView({block:"start"});
+ }
+ // The example never submits the form, copies user inputs or creates a funnel event.
+ function example(){
+   if(submit.disabled)return;
+   const a={business:"Example Advisory (fictional)",offer:"monthly bookkeeping",
+     website:"no website yet",location:"Cape Town",industry:"professional",model:"b2b",
+     stage:"established",channel:["referral"],goal:["sales","profit"],size:"small",market:"local",
+     bottleneck:["conversion"],followup:"partial",data:"some",enquiries:40,outcomes:8,
+     additional:"We have no advertising budget. Two people share the inbox and need to coordinate replies."};
+   const r=build(a);
+   const sample=window.VayraiAssessmentPDF.compose(a,r,{sites:[],status:"Fictional example. No website was inspected."});
+   active={...sample,example:true};
+   status.textContent="";
+   setMode(true);showWeek(r);reveal();
+ }
+ sampleButton.disabled=false;
+ sampleButton.addEventListener("click",example);
+ back.addEventListener("click",()=>{
+   report.hidden=true;active=null;status.textContent="";
+   if(location.hash==="#example")history.replaceState(null,"",location.pathname+location.search);
+   form.elements.website.focus({preventScroll:true});
+   form.scrollIntoView({block:"start"});
+ });
+ let version=0;
+ form.addEventListener("input",()=>{
+   version++;active=null;report.hidden=true;status.textContent="";
+ });
  form.addEventListener("submit",async e=>{
-   e.preventDefault();if(submit.disabled)return;submit.disabled=true;active=null;report.hidden=true;
+   const requestVersion=version;
+   e.preventDefault();if(submit.disabled)return;submit.disabled=sampleButton.disabled=true;active=null;report.hidden=true;
    try{const fd=new FormData(form);const a=Object.fromEntries(fd);for(const k of multiKeys)a[k]=fd.getAll(k);const r=build(a);
      if(!a.website.trim()||!a.location.trim()||!a.stage)throw Error("Complete the business website, market and stage questions.");
      status.textContent=a.researchConsent==="yes"?"Reviewing your public website and preparing the report…":"Preparing your PDF report…";
      const evidence=await observe(a);
+     if(requestVersion!==version){status.textContent="Your answers changed. Generate a fresh report.";return;}
      active=window.VayraiAssessmentPDF.compose(a,r,evidence);
-     content.replaceChildren();add("p","Prepared for "+r.business+". Your report includes a business summary, website findings where available, priorities, a practical 90-day plan and measures of success.");
-     add("p",evidence.status||"Public website research completed.");report.hidden=false;$("report-title").focus();
+     setMode(false);showWeek(r);
+     add("p",evidence.status||"Public website research completed.");reveal();
      const checkout=$("assessment-subscribe");if(checkout)checkout.href="/subscription?ref=assessment&goal="+encodeURIComponent(r.selected.goal[0]);
      status.textContent="Your PDF report is ready. Your answers remain in this browser.";
      fetch("/assessment/completed",{method:"POST",credentials:"same-origin",cache:"no-store"}).catch(()=>{});
-   }catch(err){status.textContent=err.message||"Please review the fields.";report.hidden=true;active=null;}finally{submit.disabled=false;}
+   }catch(err){status.textContent=err.message||"Please review the fields.";report.hidden=true;active=null;}finally{submit.disabled=sampleButton.disabled=false;}
  });
  const carry=$("carry-assessment");
- if(carry)carry.addEventListener("click",()=>{if(!active)return;try{const reportText=window.VayraiAssessmentPDF.asText(active);if(reportText.length>22000)throw Error("Report exceeds import limit");sessionStorage.setItem("vayrai-assessment-transfer-v1",JSON.stringify({created:Date.now(),report:reportText}));status.textContent="Report saved temporarily in this tab. Sign in to your workspace and review the report before importing.";}catch(err){status.textContent="Temporary transfer unavailable."; }});
+ if(carry)carry.addEventListener("click",()=>{if(!active||active.example)return;try{const reportText=window.VayraiAssessmentPDF.asText(active);if(reportText.length>22000)throw Error("Report exceeds import limit");sessionStorage.setItem("vayrai-assessment-transfer-v1",JSON.stringify({created:Date.now(),report:reportText}));status.textContent="Report saved temporarily in this tab. Sign in to your workspace and review the report before importing.";}catch(err){status.textContent="Temporary transfer unavailable."; }});
  $("download-report").addEventListener("click",async()=>{if(!active)return;const button=$("download-report");button.disabled=true;try{await window.VayraiAssessmentPDF.download(active);status.textContent="Your PDF has been prepared.";}catch(e){status.textContent="PDF could not be generated. Please try again."; }finally{button.disabled=false;}});
  submit.disabled=false;
+ if(location.hash==="#example")example();
 })();
