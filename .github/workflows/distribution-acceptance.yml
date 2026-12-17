@@ -1,0 +1,13 @@
+name: Distribution acceptance
+on:
+  push:
+    branches: [distribution-acceptance-20261217]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - run: python tests/check_distribution_acceptance.py
