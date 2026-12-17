@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+{% block title %}Review a Mastodon post{% endblock %}
+{% block content %}
+<section class="card">
+{% if authorise_url %}
+<h1>Choose your Mastodon account</h1>
+<p>VAYRAI will ask mastodon.social for account and post permissions. You’ll review the account, audience and text before publishing.</p>
+<a class="button" rel="noreferrer" href="{{authorise_url}}">Continue to mastodon.social</a>
+{% else %}
+<h1>Review your post</h1>
+<p>From <strong>@{{draft.username}}@mastodon.social</strong></p>
+<p>Audience · <strong>{{audience}}</strong></p>
+<blockquote style="white-space:pre-wrap;overflow-wrap:anywhere">{{draft.content}}</blockquote>
+<form method="post" action="/portal/social/mastodon/finish">
+<input type="hidden" name="nonce" value="{{nonce}}">
+<label><input type="checkbox" name="confirm" value="yes" required> I approve this exact post for the account and audience shown above.</label>
+<button name="action" value="publish">Publish once</button>
+<button name="action" value="cancel" formnovalidate>Cancel</button>
+</form>
+<p>Review expires in ten minutes. VAYRAI requests revocation after publication or cancellation. If you leave without finishing, you can revoke VAYRAI Content Studio in Mastodon’s authorised apps.</p>
+{% endif %}
+</section>
+{% endblock %}

@@ -1,4 +1,16 @@
 {% extends 'base.html' %}{% block title %}Connected social accounts{% endblock %}{% block content %}<section><div class="eyebrow">Subscriber distribution centre</div><h1>Connect your business accounts</h1><p>Choose a business account and review its permissions. Daily publishing is available only for supported destinations with your separate approval.</p><div class="card"><h2>Universal connection dashboard</h2><p>Manage your authorised business accounts in one place. A directory entry is not a connected account; verified identities do not imply publishing permission.</p><div class="cards">{% for p in providers %}<article class="card"><h3><svg width="22" height="22" aria-hidden="true" style="vertical-align:middle;margin-right:7px"><use href="/static/social-brands.svg#{{p.icon}}"></use></svg>{{p.name}}</h3><p><strong>{{p.status}}</strong></p><p>{{p.requirement}}</p>{% if p.implemented %}<a class="button alt" href="#{{p.anchor}}">Manage {{p.name}}</a>{% elif p.identity_check|default(false) %}<p class="fine">Account verification is unavailable. You can still prepare copy in Content Studio.</p>{% else %}<p class="fine">Private content planning only; no API connection or publication yet.</p>{% endif %}</article>{% endfor %}</div></div>
+{% if mastodon_publish|default(false) %}
+<section class="card" id="mastodon-post">
+<h2>Publish a Mastodon post</h2>
+<p>Use a mastodon.social account. This requires separate permission from the read-only account check. You can review or cancel before sending.</p>
+<form method="post" action="/portal/social/mastodon/start">
+<input type="hidden" name="token" value="{{token}}">
+<label>Post text<textarea name="content" required maxlength="500" rows="5"></textarea></label>
+<label>Audience<select name="audience"><option value="private">Followers only</option><option value="unlisted">Public, less visible</option><option value="public">Public</option></select></label>
+<button>Choose account and review</button>
+</form>
+</section>
+{% endif %}
 {% for p in providers if p.identity_check|default(false) and p.implemented %}
 <section class="card" id="{{p.anchor}}">
 <h2>{{p.name}} account check</h2>
