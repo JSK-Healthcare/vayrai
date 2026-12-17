@@ -24,7 +24,7 @@
  model:{b2c:"Consumers",b2b:"Businesses",mixed:"Both businesses and consumers",community:"Members / community"},
  market:{local:"Local or regional",national:"National",international:"International"},
  stage:{launch:"Pre-launch / new business",early:"Early trading",established:"Established",scale:"Scaling"},
- size:{solo:"Owner only",small:"2–10 people",medium:"11–50 people",large:"51+ people"},
+ size:{solo:"Owner only",small:"2–10 people",medium:"11–50 people",large:"51–250 people",enterprise:"251–1,000 people",global:"1,001+ people"},
  channel:{none:"No consistent channel",search:"Search / local discovery",social:"Social media",referral:"Referrals / partnerships",marketplace:"Marketplaces / directories",email:"Opt-in email",paid:"Paid advertising",mixed:"Multiple channels"},
  visibility:{low:"Hard to find / inconsistent information",some:"Visible but not measured",strong:"Accurate, measured presence"},
  followup:{manual:"Untracked or inconsistent",partial:"Tracked, some manual handoffs",organized:"Assigned, measured, reliable"},
@@ -50,11 +50,31 @@
  const numeric=["enquiries","outcomes","revenue","variableCost","marketingSpend","hours"];
  function safe(a,k){return typeof a[k]==="string"?a[k].trim().slice(0,120):"";}
  const essential=["model","goal","channel","bottleneck"];
+ const multiKeys=["goal","bottleneck","channel","constraint","industryFocus"];
+ const exclusiveKeys={channel:"none",bottleneck:"unclear",constraint:"none",industryFocus:"unknown"};
+ function selections(a,k){const raw=Array.isArray(a[k])?a[k]:a[k]?[a[k]]:[];if(raw.some(v=>typeof v!=="string"||!Object.hasOwn(choices[k],v)))throw Error("Review selected answers.");const values=[...new Set(raw)];if(values.length>1&&values.includes(exclusiveKeys[k]))throw Error("Select either the unsure/none answer or specific answers, not both.");return values;}
+ const labels=(k,vs)=>vs.map(v=>choices[k][v]).join("; ");
+ function customPlan(note,offer,location){
+ const rules=[
+ [/seo|search ranking|google|discoverab|website traffic/i,"Search visibility: Audit search intent, indexability and landing pages for "+offer+" in "+location+"; measure qualified search enquiries."],
+ [/social media|instagram|facebook|tiktok|linkedin|content|brand awareness/i,"Content and social visibility: Identify relevant channels, prepare reviewed content and measure attributable enquiries."],
+ [/e.commerce|shopify|online store|checkout|cart/i,"Online sales: Review product information, checkout friction, fulfilment and conversion."],
+ [/automat|manual|workflow|crm|integration/i,"Workflow and integration: Map the requested workflow, confirm permissions and pilot one reversible integration with oversight."],
+ [/international|export|new market|expan|global|overseas/i,"Market expansion: Validate demand, delivery, language, currency, compliance and economics in one target market."],
+ [/budget|cost|profit|margin|revenue|pricing/i,"Commercial viability: Establish cost and contribution baselines before committing additional spend."],
+ [/lead|enquir|conversion|sales|customer acquisition/i,"Customer acquisition: Define a qualified lead for "+offer+" and test a measurable enquiry-to-sale path."],
+ [/retain|retention|repeat|loyalty|churn/i,"Customer retention: Measure repeat outcomes and cancellation reasons; test permission-based follow-up."],
+ [/staff|team|hiring|capacity|recruit/i,"Team capacity: Identify an accountable owner, resources and handoff risks before implementing."],
+ [/competitor|competition|market research/i,"Competitive research: Compare publicly observable offers and customer journeys; verify assumptions separately."]
+ ];return rules.filter(([pattern])=>pattern.test(note)).map(([,action])=>action);
+ }
  function build(a){
    a={...a};
    if(!Object.hasOwn(profiles,a.industry))throw Error("Choose an industry.");
-   for(const k of essential)if(!Object.hasOwn(choices[k],a[k]))throw Error("Complete the seven essential questions.");
-   for(const k of Object.keys(choices))if(!essential.includes(k)&&a[k]!==undefined&&a[k]!==null&&a[k]!==""&&!Object.hasOwn(choices[k],a[k]))throw Error("Review optional selections.");
+   const selected=Object.fromEntries(multiKeys.map(k=>[k,selections(a,k)]));
+   for(const k of essential)if(multiKeys.includes(k)?!selected[k].length:!Object.hasOwn(choices[k],a[k]))throw Error("Complete the essential questions and select at least one answer in each required group.");
+   for(const k of Object.keys(choices))if(!multiKeys.includes(k)&&a[k]!==undefined&&a[k]!==null&&a[k]!==""&&!Object.hasOwn(choices[k],a[k]))throw Error("Review optional selections.");
+   const additional=typeof a.additional==="string"?a.additional.trim().slice(0,1500).replace(/\s+/g," "):"";
    const name=safe(a,"business"); if(!name)throw Error("Enter your business name.");
    const offer=safe(a,"offer");if(!offer)throw Error("Describe your product or service.");
    const location=safe(a,"location")||choices.market[a.market]||"Market not specified";
@@ -64,9 +84,9 @@
    const unit=currency==="OTHER"?"local currency":currency;
    // Patient-facing practices and business-to-business healthcare vendors need different advice.
    const supplier=a.industry==="clinic"&&a.model==="b2b"&&/\b(software|devices?|equipment|suppl(?:y|ier|ies)|distribut(?:ion|or)|technology|systems?|saas)\b/i.test(offer);
-   const p=profiles[supplier?"healthsupplier":a.industry],g=goalPlans[a.goal];
+   const p=profiles[supplier?"healthsupplier":a.industry],g=goalPlans[selected.goal[0]],goalGuidance=selected.goal.map(v=>({goal:choices.goal[v],action:goalPlans[v][1],metric:goalPlans[v][2],test:goalPlans[v][3]}));
    const actions={
-     visibility:[p[6],"Audit the accuracy and next-step clarity of "+offer+" across "+choices.channel[a.channel].toLowerCase()+".","Compare qualified demand by source and maintain accurate offer information."],
+     visibility:[p[6],"Audit the accuracy and next-step clarity of "+offer+" across "+labels("channel",selected.channel).toLowerCase()+".","Compare qualified demand by source and maintain accurate offer information."],
      followup:[supplier||a.industry==="healthsupplier"?"Keep buyer enquiries in one place, assign someone to follow up, and record which enquiries lead to a demonstration, quotation or sale.":"Keep all customer enquiries in one place, assign someone to respond and record the outcome.","Standardise handoff, response and next-step templates for "+offer+".","Review "+p[3]+" weekly and investigate genuine lost opportunities."],
      content:["Write one useful FAQ about "+offer+" and review every claim.","Create a four-week editorial calendar for "+offer+"; repurpose one reviewed asset.","Compare qualified outcomes from content; stop low-value repetitive posts."],
      operations:["Map "+p[5]+" and test one low-risk administrative handoff.","Record exceptions and test one documented workflow with a staff reviewer.","Monitor time saved, errors and exception recovery before scaling."],
@@ -74,20 +94,21 @@
      financial:[p[7],"Compare contribution for "+offer+" and its acquisition and delivery costs.","Reconcile contribution, fixed costs, refunds and taxes before expanding paid acquisition."],
      data:["Record a comparable 30-day baseline for "+p[2]+" and "+p[3]+".","Standardise the definition and source of each qualified outcome.","Review cohort-level results and sample sizes; avoid attributing correlation to causation."]
    };
-   const emphasis={customers:"visibility",sales:"followup",content:"content",operations:"operations",profit:"financial",retention:"retention"}[a.goal];
-   const block={demand:"visibility",conversion:"followup",capacity:"operations",margin:"financial",retention:"retention",unclear:"data"}[a.bottleneck];
-   const focus={offer:"visibility",intake:"followup",delivery:"operations",repeat:"retention",unknown:"data"}[a.industryFocus];
-   const dimensions=Object.keys(levels).map(k=>{const maturity=levels[k].indexOf(a[k]);const known=maturity>=0;return {key:k,name:names[k],maturity:known?maturity:null,score:known?maturity*50:null,priority:(known?(2-maturity)*3:3)+(k===emphasis?3:0)+(k===block?3:0)+(k===focus?2:0),action:known?actions[k][maturity]:actions[k][0]};}).sort((x,y)=>y.priority-x.priority);
+   const emphasis=new Set(selected.goal.map(v=>({customers:"visibility",sales:"followup",content:"content",operations:"operations",profit:"financial",retention:"retention"})[v]));
+   const block=new Set(selected.bottleneck.map(v=>({demand:"visibility",conversion:"followup",capacity:"operations",margin:"financial",retention:"retention",unclear:"data"})[v]));
+   const focus=new Set(selected.industryFocus.map(v=>({offer:"visibility",intake:"followup",delivery:"operations",repeat:"retention",unknown:"data"})[v]));
+   const dimensions=Object.keys(levels).map(k=>{const maturity=levels[k].indexOf(a[k]);const known=maturity>=0;return {key:k,name:names[k],maturity:known?maturity:null,score:known?maturity*50:null,priority:(known?(2-maturity)*3:3)+(emphasis.has(k)?3:0)+(block.has(k)?3:0)+(focus.has(k)?2:0),action:known?actions[k][maturity]:actions[k][0]};}).sort((x,y)=>y.priority-x.priority);
    const assessed=dimensions.filter(d=>d.score!==null);
    const score=assessed.length?Math.round(assessed.reduce((sum,d)=>sum+d.score,0)/assessed.length):null;
    const coverage=assessed.length;
    const readiness=score===null?"Not scored — optional maturity answers not supplied":score+"/100 · "+(coverage===7?"":"Partial · ")+(score<40?"Foundations":score<75?"Developing":"Optimisation");
    const context=[
     [choices.stage[a.stage],choices.size[a.size],choices.model[a.model],location].filter(Boolean).join(" · "),
-    "Offer: "+offer+". Primary channel: "+choices.channel[a.channel]+".",
-    "Objective: "+choices.goal[a.goal]+". Reported bottleneck: "+choices.bottleneck[a.bottleneck]+"."
+    "Offer: "+offer+". Primary channel: "+labels("channel",selected.channel)+".",
+    "Objective: "+labels("goal",selected.goal)+". Reported bottleneck: "+labels("bottleneck",selected.bottleneck)+"."
    ];
-   const constraint={time:"Limit the pilot to one workflow and a short weekly review.",budget:"Use existing tools and organic channels first; keep paid spend unchanged.",skills:"Use a checklist and a supervised implementation before expanding.",capacity:"Do not stimulate more demand than the team can deliver; resolve bottlenecks first.",compliance:"Require an accountable reviewer and check applicable rules before publishing or automating.",none:"Use one small, reversible experiment before scaling."}[a.constraint]||"Start with one small, reversible experiment and confirm available resources before expanding.";
+   const constraintPlans={time:"Limit the pilot to one workflow and a short weekly review.",budget:"Use existing tools and organic channels first; keep paid spend unchanged.",skills:"Use a checklist and a supervised implementation before expanding.",capacity:"Do not stimulate more demand than the team can deliver; resolve bottlenecks first.",compliance:"Require an accountable reviewer and check applicable rules before publishing or automating.",none:"Use one small, reversible experiment before scaling."};
+   const constraint=selected.constraint.map(v=>constraintPlans[v]).join(" ")||"Start with one small, reversible experiment and confirm available resources before expanding.";
    const segment={b2c:"Make the offer easy to understand, compare and purchase or book.",b2b:"Clarify decision-maker needs, qualification criteria, evidence and sales-cycle handoffs.",mixed:"Separate consumer and business paths rather than treating every enquiry alike.",community:"Clarify participation requirements and resource constraints; use outcome metrics instead of assuming profit."}[a.model];
    const reach={local:"Prioritise accurate location, service area, hours and local discovery.",national:"Check national delivery/service coverage and region-specific messaging.",international:"Localise one priority market at a time; check language, currency, availability and applicable requirements."}[a.market]||"Confirm the geographic market and service coverage before selecting an acquisition channel.";
    const phase={launch:"Test whether your offer attracts the right customers before spending heavily.",early:"Build a reliable way to turn enquiries into customers.",established:"Use your sales records to find where potential customers are being lost.",scale:"Increase spending or capacity only when your sales and delivery process works reliably."}[a.stage]||"Check available resources before expanding.";
@@ -100,7 +121,10 @@
    if(n.marketingSpend!==null&&n.outcomes!==null&&n.outcomes>0)baseline.push("Marketing spend per completed outcome: "+money(n.marketingSpend/n.outcomes)+". This is not attributed customer acquisition cost.");
    if(n.hours!==null)baseline.push("Reported weekly repetitive administrative workload: "+n.hours+" hours. Measure actual time saved after a pilot.");
    const first=dimensions[0],second=dimensions[1],third=dimensions[2];
-   return {business:name,industry:p[0],context,score,coverage,readiness,level:score===null?"Not assessed":score<40?"Foundations":score<75?"Developing":"Optimisation",dimensions,priority:g[0],summary:g[1]+" "+phase,baseline,
+   const sizeAdvice={solo:"As an owner-only business, select one manageable pilot and avoid unsustainable workload.",small:"Assign one owner per pilot and use a lightweight weekly review.",medium:"Assign owners across marketing, sales and delivery; standardise handoffs.",large:"Coordinate departmental owners, budgets and a phased rollout.",enterprise:"Set business-unit owners, governance, integration review and phased deployment.",global:"Coordinate regional teams, localisation, data governance, procurement and executive review."}[a.size]||"Confirm team capacity and accountability before expanding.";
+   const extraGuidance=customPlan(additional,offer,location);
+   const requestedDimensions=dimensions.filter(d=>emphasis.has(d.key)||block.has(d.key)||focus.has(d.key));
+   return {business:name,industry:p[0],context,score,coverage,readiness,level:score===null?"Not assessed":score<40?"Foundations":score<75?"Developing":"Optimisation",dimensions,selected,goalGuidance,requestedDimensions,additional,extraGuidance,sizeAdvice,reach,phase,priority:selected.goal.map(v=>goalPlans[v][0]).join("; "),summary:goalGuidance.map(v=>v.action).join(" ")+" "+phase,baseline,
     industrySpecific:[p[6],p[7],p[8],segment,reach,constraint],
     roadmap:[
       ["Days 1–7 · establish baseline",p[6]+" "+g[2]+" "+constraint],
@@ -109,8 +133,8 @@
       ["Days 61–90 · review and decide",third.name+": "+third.action+" Compare like-for-like outcomes, workload and costs against the starting baseline. Scale only if the evidence supports it."]
     ],
     metrics:[p[2]+" per comparable 30-day period",p[3],p[4]+" (where applicable)",g[2],"Review actual delivery cost and quality alongside demand."],
-    channels:[p[9],a.channel==="paid"?"Check sales and costs before spending more on advertising.":a.channel==="none"?"Choose one channel to test first; you have not reported an established channel.":"Improve your current channel before testing one alternative."],
-    governance:p[10]+" "+(a.constraint==="compliance"?"Keep a named approval owner.":"Keep human review for claims, spending, sensitive decisions and external publishing."),
+    channels:[p[9],selected.channel.includes("paid")?"Check sales and costs before spending more on advertising.":selected.channel.includes("none")?"Choose one channel to test first; you have not reported an established channel.":"Improve your current channel before testing one alternative."],
+    governance:p[10]+" "+(selected.constraint.includes("compliance")?"Keep a named approval owner.":"Keep human review for claims, spending, sensitive decisions and external publishing."),
     fit:"VAYRAI Professional costs USD 300/month. Consider its assessment, reviewed campaign drafts, planning and supported workflows only if the pilot demonstrates value. External publishing and third-party integrations require authorisation. No revenue or outcome is guaranteed.",
     note:"This is an individualised, rules-based diagnostic from your own answers. Any score is a transparent self-reported maturity index for answered dimensions only, not an industry benchmark, independent audit or prediction. Unanswered dimensions are unassessed; recommendations are provisional until validated. No website inspection or external AI analysis was performed."
    };
@@ -123,8 +147,9 @@
  const industry=form.elements.industry;
  function option(select,value,label){const o=document.createElement("option");o.value=value;o.textContent=label;select.append(o);}
  for(const [k,p] of Object.entries(profiles))option(industry,k,p[0]);
- for(const [k,opts] of Object.entries(choices)){if(k==="industryFocus")continue;for(const [v,label] of Object.entries(opts))option(form.elements[k],v,label);}
- function updateFocus(){const select=form.elements.industryFocus;select.replaceChildren();option(select,"","Not specified");const p=profiles[industry.value];if(!p)return;option(select,"offer",p[1]);option(select,"intake",p[2]+" intake / "+p[3]);option(select,"delivery",p[5]);option(select,"repeat",p[4]);option(select,"unknown","Not yet known");}
+ function checkOptions(k,opts){const group=document.getElementById("multi-"+k);group.replaceChildren();const exclusive=exclusiveKeys[k];for(const [v,label] of Object.entries(opts)){const l=document.createElement("label"),i=document.createElement("input"),s=document.createElement("span");l.className="assessment-choice";i.type="checkbox";i.name=k;i.value=v;s.textContent=label;l.append(i,s);group.append(l);i.addEventListener("change",()=>{if(!i.checked||!exclusive)return;for(const other of group.querySelectorAll("input"))if(other!==i&&(v===exclusive||other.value===exclusive))other.checked=false;});}}
+ for(const [k,opts] of Object.entries(choices)){if(k==="industryFocus")continue;if(multiKeys.includes(k))checkOptions(k,opts);else for(const [v,label] of Object.entries(opts))option(form.elements[k],v,label);}
+ function updateFocus(){const p=profiles[industry.value];checkOptions("industryFocus",p?{offer:p[1],intake:p[2]+" intake / "+p[3],delivery:p[5],repeat:p[4],unknown:"Not yet known"}:{});}
  industry.addEventListener("change",updateFocus);
  const add=(tag,text,parent=content)=>{const e=document.createElement(tag);e.textContent=String(text);parent.append(e);return e;};
  const submit=form.querySelector("button[type=submit]");
@@ -139,14 +164,14 @@
  }
  form.addEventListener("submit",async e=>{
    e.preventDefault();if(submit.disabled)return;submit.disabled=true;active=null;report.hidden=true;
-   try{const a=Object.fromEntries(new FormData(form));const r=build(a);
+   try{const fd=new FormData(form);const a=Object.fromEntries(fd);for(const k of multiKeys)a[k]=fd.getAll(k);const r=build(a);
      if(!a.website.trim()||!a.location.trim()||!a.stage)throw Error("Complete the business website, market and stage questions.");
      status.textContent=a.researchConsent==="yes"?"Reviewing your public website and preparing the report…":"Preparing your PDF report…";
      const evidence=await observe(a);
      active=window.VayraiAssessmentPDF.compose(a,r,evidence);
      content.replaceChildren();add("p","Prepared for "+r.business+". Your report includes a business summary, website findings where available, priorities, a practical 90-day plan and measures of success.");
      add("p",evidence.status||"Public website research completed.");report.hidden=false;$("report-title").focus();
-     const checkout=$("assessment-subscribe");if(checkout)checkout.href="/subscription?ref=assessment&goal="+encodeURIComponent(a.goal);
+     const checkout=$("assessment-subscribe");if(checkout)checkout.href="/subscription?ref=assessment&goal="+encodeURIComponent(r.selected.goal[0]);
      status.textContent="Your PDF report is ready. Your answers remain in this browser.";
      fetch("/assessment/completed",{method:"POST",credentials:"same-origin",cache:"no-store"}).catch(()=>{});
    }catch(err){status.textContent=err.message||"Please review the fields.";report.hidden=true;active=null;}finally{submit.disabled=false;}
