@@ -2127,6 +2127,12 @@ def public_marketing_origin():
     return global_visibility.origin(SITE)
 
 
+@app.api_route("/tiktokeTAI5qjDnV93JgdjNGZscc0h8wtWTIz6.txt", methods=["GET", "HEAD"], include_in_schema=False)
+async def tiktok_site_verification():
+    from fastapi.responses import PlainTextResponse
+    return PlainTextResponse("tiktok-developers-site-verification=eTAI5qjDnV93JgdjNGZscc0h8wtWTIz6")
+
+
 @app.get("/"+global_visibility.KEY+".txt")
 async def visibility_indexnow_key():
     from fastapi.responses import PlainTextResponse
