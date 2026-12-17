@@ -80,7 +80,38 @@
     ...(supplied.length===0?["No comparable financial or conversion figures were supplied, so there is no reliable revenue, conversion or return-on-investment estimate. Record 30 days of actual results before setting numerical targets."]:[])
    ]);
    section("Important safeguards",[r.governance,"The recommendations are based on your answers and any observed website evidence. They are a starting point for implementation, not a guarantee of sales or an independent business audit."]);
-   section("How VAYRAI can support you",["VAYRAI Professional (USD 300 per month) can help turn this plan into reviewed campaign drafts, research, planning and supported workflows. Third-party connections and publishing require separate authorisation. Start with the three priorities above and assess the value delivered before expanding."]);
+   const agentTeams={
+     customers:["Marketing, Research, Creative and Sales Intelligence","Research the target audience and competing offers; prioritise discoverability; prepare useful content and campaign drafts; qualify and measure enquiries through authorised workflows."],
+     sales:["Sales, Marketing, Customer and Engineering Intelligence","Review the enquiry-to-sale path; identify friction and handoff gaps; prepare response and conversion experiments; verify results against comparable outcomes."],
+     content:["Creative, Marketing, Research and Governance Intelligence","Develop a brand-aligned editorial plan; research and verify claims; prepare channel-specific creative assets; review performance before iterating."],
+     operations:["Operations, Engineering, Customer and Governance Intelligence","Map repetitive tasks and service handoffs; identify appropriate integrations; test bounded automation with oversight; monitor exceptions, time and quality."],
+     profit:["Financial, Sales, Operations and Executive Intelligence","Compare actual contribution, acquisition and delivery costs; identify inefficient work; propose budget and offer experiments for review; measure commercial results."],
+     retention:["Customer, Sales, Creative and Research Intelligence","Review repeat outcomes and service feedback; identify retention opportunities; prepare useful follow-up and educational drafts; measure repeat business with consent."]
+   };
+   section("Your coordinated AI growth workforce",[
+     "VAYRAI's workforce architecture comprises 100 specialist agent roles across 10 intelligence departments, coordinated through executive planning. For "+r.business+", the proposed deployment focuses on your selected goals, not a requirement to activate every role or run every tool.",
+     "Executive Intelligence (8 roles) sets measurable objectives, assigns priorities and reconciles departmental recommendations. Research Intelligence (10) gathers and verifies evidence. Marketing Intelligence (15) develops acquisition and channel strategies. Creative Intelligence (10) prepares brand-aligned content and creative work.",
+     "Sales Intelligence (12) reviews lead qualification, pipeline and conversion. Customer Intelligence (10) supports onboarding, service and retention. Financial Intelligence (8) reviews costs, revenue and contribution. Operations Intelligence (12) coordinates tasks, capacity and workflow improvements.",
+     "Engineering Intelligence (8) reviews reliability, integrations and technical quality. Governance Intelligence (7) monitors privacy, permission boundaries, quality and escalation. These teams share approved objectives and evidence within the relevant business workspace.",
+     ...r.selected.goal.map((key,i)=>r.goalGuidance[i].goal+" | Lead departments: "+agentTeams[key][0]+". "+agentTeams[key][1]+" Success measure: "+r.goalGuidance[i].metric),
+     ...(r.additional?["Your additional requirements can be translated into reviewed departmental missions. "+(r.extraGuidance.length?"Use the specific recommendations in Additional business context to scope the work.":"Confirm scope, target outcomes and evidence needs before assigning work.")]:[]),
+     "Scale and market approach: "+r.sizeAdvice+" "+r.reach
+   ]);
+   section("How the departments work together",[
+     "1. Align: Review your assessment, confirm baseline measures, desired targets, available resources and authorised data sources. Executive Intelligence creates an ordered work plan with ownership and success criteria.",
+     "2. Research and prepare: Research and Marketing share evidence with Sales and Creative; Operations and Engineering identify dependencies, delivery capacity and feasible integrations; Financial Intelligence checks commercial assumptions.",
+     "3. Coordinate and execute: Eligible, enabled internal missions may be queued and processed without repeated prompts. Agents prepare research, drafts, analyses and recommended actions, with supported recurring workflows operating within configured quotas, permissions and review gates.",
+     "4. Review and improve: Customer, Sales and Financial Intelligence compare available results with the agreed baseline. Governance checks evidence and risk; Executive Intelligence reprioritises the next work cycle based on measured progress and blockers.",
+     "External publishing, new spending, sensitive data access and irreversible changes require the appropriate permissions and approvals. Individual agent capabilities, external integrations, execution frequency and model availability depend on the enabled service configuration. No result or target is guaranteed."
+   ]);
+   section("Daily progress reporting and accountability",[
+     "Proposed Professional reporting experience for "+r.business+": after workspace activation, import and review this assessment, agree targets, connect authorised sources and choose reporting preferences, including recipient and time zone.",
+     "The proposed daily executive digest would consolidate completed work by department, work in progress, next priorities, measurable KPI changes against baseline, evidence gaps, blockers and decisions requiring your approval. Where no reliable data is available, it should state that rather than estimate results.",
+     ...r.goalGuidance.map(g=>"Your reporting focus - "+g.goal+": "+g.metric),
+     "Delivery plan: a secure workspace summary and an optional daily email notification to an authorised business recipient, once per-client daily delivery is enabled and verified. Sensitive detail should remain within the private workspace. Email acceptance is not proof of inbox delivery.",
+     "Availability: this complimentary assessment is an immediate downloadable PDF, not an enrolment in ongoing reporting. Customer-specific automated daily email reporting is a planned capability and is not currently verified as available for every customer. Existing workspace reports and eligible opt-in recurring missions can be used where enabled. No daily email is initiated by completing this assessment."
+   ]);
+   section("How VAYRAI can support you",["VAYRAI Professional (USD 300 per month) can help turn this plan into reviewed campaign drafts, research, planning and supported workflows. Activate your workspace, review the assessment and confirm the first measurable missions. Third-party connections and publishing require separate authorisation. Start with the three priorities above and assess the value delivered before expanding."]);
    return {business:r.business,website:plain(a.website),industry:r.industry,date:new Date().toISOString().slice(0,10),sections};
  }
  function asText(r){return ["VAYRAI | AI-powered business growth","Business growth report: "+r.business,r.website,r.date,...r.sections.flatMap(s=>["",s.title,...s.paragraphs])].join("\n");}
