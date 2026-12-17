@@ -1,0 +1,137 @@
+"""Single-use, private TikTok video review for the verified JSK sandbox account."""
+import time, secrets
+from urllib.parse import urlencode, urlsplit
+import httpx
+from . import tenant_social as base, network_identity as net, pilot_access
+
+TENANT = pilot_access.ID
+COOKIE = "__Host-vayrai-tk-publish"
+API = "https://open.tiktokapis.com/v2/post/publish/"
+LIMIT = 16*1024*1024
+
+def require(ok):
+    if not ok:
+        raise ValueError("TikTok sandbox check failed")
+
+def gate():
+    require(net.sandbox(TENANT,"TikTok") and "TikTok" in net.listing(TENANT))
+
+def session(browser,nonce,stage,data=None):
+    require(base.valid_nonce(browser) and base.valid_nonce(nonce))
+    now=int(time.time())
+    with base.store() as c:
+        c.execute("CREATE TABLE IF NOT EXISTS tiktok_pilot(browser TEXT PRIMARY KEY, nonce TEXT, stage TEXT, expires INTEGER, payload BLOB)")
+        c.execute("DELETE FROM tiktok_pilot WHERE expires<=?",(now,))
+        binding=(base.hashval(browser),base.hashval(nonce),stage)
+        if data is not None:
+            c.execute("INSERT OR REPLACE INTO tiktok_pilot VALUES(?,?,?,?,?)",
+                      (*binding,now+900,base.encode(TENANT,stage,data)))
+            return
+        row=c.execute("DELETE FROM tiktok_pilot WHERE browser=? AND nonce=? AND stage=? AND expires>? RETURNING payload",(*binding,now)).fetchone()
+        require(row)
+        return base.decode(TENANT,stage,row[0])
+
+def start():
+    gate()
+    browser,state=secrets.token_urlsafe(32),secrets.token_urlsafe(32)
+    session(browser,state,"login",{})
+    args=dict(client_key=net.setting("TikTok","SANDBOX_CLIENT_ID"),scope="video.publish",
+              state="post_"+state,response_type="code",redirect_uri=net.callback("TikTok"))
+    return net.PROVIDERS["TikTok"][0]+"?"+urlencode(args),browser
+
+async def api(h,token,path,body):
+    res=await h.post(API+path+"/",headers=base.headers(token),json=body)
+    res.raise_for_status()
+    obj=res.json()
+    require(obj["error"]["code"]=="ok")
+    return obj["data"]
+
+async def creator(h,token):
+    info=await api(h,token,"creator_info/query",{})
+    require(info.get("creator_nickname") and info.get("creator_username","").lower()=="jskhealthcare")
+    require("SELF_ONLY" in info["privacy_level_options"] and info["max_video_post_duration_sec"]>=3)
+    return info
+
+async def connect(browser,state,code):
+    gate()
+    require(state.startswith("post_") and 0<len(code)<=4096)
+    session(browser,state[5:],"login")
+    async with httpx.AsyncClient(timeout=15,trust_env=False) as h:
+        auth=base.result(await h.post(net.PROVIDERS["TikTok"][1],data=dict(
+            client_key=net.setting("TikTok","SANDBOX_CLIENT_ID"),
+            client_secret=net.setting("TikTok","SANDBOX_CLIENT_SECRET"),code=code,
+            grant_type="authorization_code",redirect_uri=net.callback("TikTok"))))
+        require("video.publish" in auth["scope"].split(","))
+        with base.store() as c:
+            row=c.execute("SELECT evidence FROM network_checks WHERE tenant=? AND network=? AND expires>?",
+                (TENANT,"TikTok-sandbox",int(time.time()))).fetchone()
+        require(row and base.decode(TENANT,"check:TikTok-sandbox",row[0])["id"]==auth["open_id"])
+        token=auth["access_token"]
+        info=await creator(h,token)
+    nonce=secrets.token_urlsafe(32)
+    session(browser,nonce,"consent",{"token":token})
+    return info,nonce
+
+def duration(video):
+    require(16<=len(video)<=LIMIT and video[4:8]==b"ftyp")
+    def number(b):return int.from_bytes(b,"big")
+    def find(data,kind):
+        pos=0
+        for _ in range(1024):
+            require(pos+8<=len(data))
+            size=number(data[pos:pos+4])
+            require(size>=8 and pos+size<=len(data))
+            if data[pos+4:pos+8]==kind:return data[pos+8:pos+size]
+            pos+=size
+        raise ValueError
+    header=find(find(memoryview(video),b"moov"),b"mvhd")
+    require(header and header[0] in (0,1))
+    offset=20 if header[0] else 12
+    end=offset+(12 if header[0] else 8)
+    require(len(header)>=end)
+    scale=number(header[offset:offset+4])
+    require(scale)
+    return number(header[offset+4:end])/scale
+
+def metadata(f,info,seconds):
+    require(f.get("consent")=="yes" and f.get("privacy")=="SELF_ONLY")
+    require("SELF_ONLY" in info["privacy_level_options"] and 3<=seconds<=info["max_video_post_duration_sec"])
+    require(not f.get("partner") and bool(f.get("commercial"))==bool(f.get("brand")))
+    title=f.get("title","").strip()
+    require(len(title.encode("utf-16-le"))<=4400)
+    post=dict(title=title,privacy_level="SELF_ONLY",brand_content_toggle=False,
+              brand_organic_toggle=bool(f.get("brand")),is_aigc=bool(f.get("ai")))
+    for key in ("comment","duet","stitch"):
+        require(not f.get(key) or info.get(key+"_disabled",True) is False)
+        post["disable_"+key]=not bool(f.get(key))
+    return post
+
+async def publish(browser,f,video):
+    gate()
+    require(f.get("consent")=="yes")
+    seconds=duration(video)
+    token=session(browser,f["nonce"],"consent")["token"]
+    async with httpx.AsyncClient(timeout=45,trust_env=False,follow_redirects=False) as h:
+        post=metadata(f,await creator(h,token),seconds)
+        size=len(video)
+        init=await api(h,token,"video/init",dict(post_info=post,source_info=dict(
+            source="FILE_UPLOAD",video_size=size,chunk_size=size,total_chunk_count=1)))
+        url=urlsplit(init["upload_url"])
+        require(url.scheme=="https" and url.netloc=="open-upload.tiktokapis.com")
+        result=await h.put(init["upload_url"],content=video,headers={
+            "Content-Type":"video/mp4","Content-Range":f"bytes 0-{size-1}/{size}"})
+        require(result.status_code==201)
+        nonce=secrets.token_urlsafe(32)
+        session(browser,nonce,"status",dict(token=token,publish_id=init["publish_id"]))
+        return nonce
+
+async def status(browser,nonce):
+    gate()
+    saved=session(browser,nonce,"status")
+    async with httpx.AsyncClient(timeout=15,trust_env=False) as h:
+        data=await api(h,saved["token"],"status/fetch",{"publish_id":saved["publish_id"]})
+    if data["status"] in ("PUBLISH_COMPLETE","FAILED"):
+        return data["status"],None
+    new=secrets.token_urlsafe(32)
+    session(browser,new,"status",saved)
+    return "PROCESSING",new

@@ -1,0 +1,37 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>TikTok video review | VAYRAI</title>
+<style>
+*{box-sizing:border-box}body{background:#061322;color:#eef9ff;font:16px/1.45 system-ui;margin:0}main{max-width:1060px;margin:3vh auto;padding:24px}header{color:#4ae5ed;font-weight:700;letter-spacing:.1em}h1{font-size:clamp(25px,4vw,38px);margin:16px 0 4px}p{color:#c0d4e6;margin:10px 0}section{padding:22px;background:#0c2235;border:1px solid #235066;border-radius:16px;margin-top:16px}a{color:#52ecf5}.grid{display:grid;grid-template-columns:4fr 5fr;gap:18px}video{width:100%;height:260px;background:#050f1a;margin:15px 0;border-radius:10px}input,textarea,select,button,.cta{font:inherit}textarea,select{width:100%;padding:10px;border-radius:8px;background:#061523;color:white;border:1px solid #497688}input[type=file]{max-width:100%}input[type=checkbox]{accent-color:#31e4e7;width:18px;height:18px;vertical-align:middle}button,.cta{background:#42e3eb;color:#031727;padding:12px 18px;border:none;border-radius:9px;display:inline-block;font-weight:700;text-decoration:none;cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}label{display:block;margin:10px 0}small{color:#acc8db}#hint{color:#ffe2a3}@media(max-width:750px){.grid{display:block}main{padding:14px}section{padding:15px}}
+</style></head><body><main><header>VAYRAI &nbsp; / &nbsp; TIKTOK SANDBOX</header>
+{% if link %}
+<section><h1>Review a TikTok video</h1><p>Connect the verified JSK Healthcare test account to request permission to publish. You will review your video and choose settings before any upload.</p>
+<p>Only private visibility is available during testing. The review expires after 15 minutes.</p>
+<a class="cta" href="{{link}}" rel="noreferrer">Continue to TikTok</a></section>
+{% elif creator %}
+<h1>Post to TikTok</h1><p>Posting as <strong>{{creator.creator_nickname}} · @{{creator.creator_username}}</strong></p>
+<form id="review" action="/portal/social/tiktok/submit" method="post" enctype="multipart/form-data">
+<input type="hidden" name="action" value="publish"><input type="hidden" name="nonce" value="{{nonce}}">
+<div class="grid"><section><label for="video">Choose your original video</label>
+<input type="file" name="video" id="video" accept="video/mp4" required>
+<video controls playsinline id="preview" data-limit="{{creator.max_video_post_duration_sec}}"></video>
+<small>MP4 · 16 MiB maximum · 3–{{creator.max_video_post_duration_sec}} seconds</small>
+<label>Caption<textarea rows="3" name="title" maxlength="2200" placeholder="Write a caption and hashtags"></textarea></label>
+<p>Your video stays on this device until you choose Post privately.</p></section>
+<section><label>Who can watch this video?
+<select name="privacy" required><option value="" disabled selected>Choose an audience</option>
+{% for choice in creator.privacy_level_options %}<option value="{{choice}}" {% if choice!='SELF_ONLY' %}disabled{% endif %}>{{{'SELF_ONLY':'Only me','PUBLIC_TO_EVERYONE':'Everyone','MUTUAL_FOLLOW_FRIENDS':'Friends','FOLLOWER_OF_CREATOR':'Followers'}.get(choice,choice)}}{% if choice!='SELF_ONLY' %} · unavailable in sandbox{% endif %}</option>{% endfor %}
+</select></label><small>Only private posts are permitted during this test.</small>
+{% for key,label in [('comment','comments'),('duet','Duet'),('stitch','Stitch')] %}
+<label><input type="checkbox" name="{{key}}" {% if creator.get(key+'_disabled',true) %}disabled{% endif %}> Allow {{label}} {% if creator.get(key+'_disabled',true) %}<small>Off in TikTok settings</small>{% endif %}</label>{% endfor %}
+<hr><label><input type="checkbox" name="ai"> AI-generated content</label>
+<label><input type="checkbox" name="commercial"> Disclose commercial content</label>
+<div id="brands" hidden><label><input type="checkbox" name="brand"> Your brand</label><label><input type="checkbox" name="partner"> Branded content</label>
+<small>Paid partnerships cannot be private. They are unavailable in this sandbox.</small><p id="label"></p></div>
+<p>By posting, you agree to TikTok’s <span id="paid" hidden><a href="https://www.tiktok.com/legal/page/global/bc-policy/en" target="_blank" rel="noreferrer">Branded Content Policy</a> and </span><a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noreferrer">Music Usage Confirmation</a>.</p>
+<label><input type="checkbox" name="consent" value="yes" required> I have the rights to this video and authorise this private upload to TikTok.</label>
+<p id="hint" role="status"></p><button id="send" disabled>Post privately</button>
+<small>Processing may take a few minutes.</small></section></div></form>
+<script src="/static/tiktok-review.js" defer></script>
+{% else %}
+<section><h1>{{ {'PROCESSING':'TikTok is processing your video','PUBLISH_COMPLETE':'Private post complete','FAILED':'TikTok could not publish the video'}[result] }}</h1>
+{% if nonce %}<p>Processing may take a few minutes. Check the status before submitting another video.</p><form method="post" action="/portal/social/tiktok/submit"><input type="hidden" name="nonce" value="{{nonce}}"><input type="hidden" name="action" value="status"><button>Check status</button></form>{% endif %}</section>
+{% endif %}</main></body></html>

@@ -9,6 +9,13 @@
 <label>Audience<select name="audience"><option value="private">Followers only</option><option value="unlisted">Public, less visible</option><option value="public">Public</option></select></label>
 <button>Choose account and review</button>
 </form>
+{% if p.sandbox|default(false) and p.observed %}
+<form method="post" action="/portal/social/tiktok/start">
+<input type="hidden" name="token" value="{{token}}">
+<p>Direct Post needs separate permission. Sandbox videos are private and require your approval each time.</p>
+<button>Review a TikTok video</button>
+</form>
+{% endif %}
 </section>
 {% endif %}
 {% for p in providers if p.identity_check|default(false) and p.implemented %}

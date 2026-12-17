@@ -286,6 +286,7 @@ async def security_headers(request: Request, call_next):
         allowed_posts={"/subscribe","/checkout/resume","/paypal/webhook","/portal/access",
                        "/portal/workforce/action","/internal/workforce/tick",
                        "/portal/pause","/preferences/analytics","/preferences/ga4","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/assessment/research","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/onboarding","/portal/onboarding/activate","/portal/evidence","/portal/growth-workbench","/portal/reporting/google/start","/portal/reporting/remove","/portal/commerce/verify","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage","/portal/social/instagram/verify","/portal/social/youtube/start","/portal/social/youtube/remove","/portal/social/threads/start","/portal/social/threads/remove","/portal/social/channel","/portal/social/identity","/portal/social/channel/send","/portal/social/mastodon/start","/portal/social/mastodon/finish"}
+        allowed_posts.update({"/portal/social/tiktok/start","/portal/social/tiktok/submit"})
         if omni2.enabled():
             allowed_posts.update({"/portal/nexus/knowledge","/portal/omni/action","/portal/growth","/portal/operations","/portal/studio/draft","/portal/studio/review","/portal/studio/local-pack","/portal/studio/render-media","/portal/nexus/action","/portal/omni2/intake"})
             if os.getenv("OMNI2_CRM_INTAKE_ENABLED")=="true" and re.fullmatch(r"/lead/[A-Za-z0-9_-]{12,64}",request.url.path):allowed_posts.add(request.url.path)
@@ -309,6 +310,10 @@ async def security_headers(request: Request, call_next):
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
+    if request.url.path.startswith("/portal/social/tiktok/") or request.url.path=="/portal/social/identity/tiktok/callback":
+        response.headers["Content-Security-Policy"] += "; media-src 'self' blob:"
+        response.headers["Cache-Control"]="private, no-store"
+        response.headers["Referrer-Policy"]="no-referrer"
     if request.url.path in ("/subscription", "/subscribe") and os.getenv("PAYPAL_LIVE_BUTTON_ENABLED", "false").lower() == "true":
         response.headers["Content-Security-Policy"] = response.headers["Content-Security-Policy"].replace("form-action 'self'", "form-action 'self' https://www.paypal.com")
         response.headers["Content-Security-Policy"] += "; script-src 'self' 'unsafe-inline' https://www.paypal.com https://www.paypalobjects.com; connect-src 'self' https://www.paypal.com https://www.sandbox.paypal.com; frame-src https://www.paypal.com https://www.sandbox.paypal.com; img-src 'self' data: https://www.paypal.com https://www.paypalobjects.com"
@@ -1586,6 +1591,62 @@ async def social_identity_action(request:Request, token:str=Form(...), provider:
     return response
 
 
+def tiktok_pilot_gate():
+    with db() as c:
+        if not pilot_access.eligible(c,pilot_access.ID) or not tenant_autopilot_eligible(c,pilot_access.ID):
+            raise HTTPException(403,"Private pilot unavailable")
+
+
+@app.post("/portal/social/tiktok/start")
+async def tiktok_begin(request:Request,token:str=Form(...)):
+    from . import tiktok_post as tk
+    social_origin(request)
+    throttle(request,"tt-start",5)
+    if nexus_tenant(token)["id"]!=tk.TENANT:
+        raise HTTPException(403,"Private pilot only")
+    tiktok_pilot_gate()
+    try:
+        url,browser=tk.start()
+    except Exception:
+        raise HTTPException(403,"Verify the test account first.") from None
+    response=page("tiktok_review.html",request,link=url)
+    response.set_cookie(tk.COOKIE,browser,max_age=2700,secure=True,httponly=True,samesite="lax",path="/")
+    return response
+
+
+async def tiktok_review_callback(request,state,code):
+    from . import tiktok_post as tk
+    tiktok_pilot_gate()
+    try:
+        info,nonce=await tk.connect(request.cookies.get(tk.COOKIE),state,code)
+    except Exception:
+        return page("message.html",request,title="TikTok Direct Post unavailable",message="Check that the verified sandbox account can post privately and authorise video publishing. No video was sent.")
+    return page("tiktok_review.html",request,creator=info,nonce=nonce)
+
+
+@app.post("/portal/social/tiktok/submit")
+async def tiktok_submit(request:Request):
+    from . import tiktok_post as tk
+    social_origin(request)
+    throttle(request,"tt-upload",4)
+    tiktok_pilot_gate()
+    browser=request.cookies.get(tk.COOKIE)
+    length=request.headers.get("content-length","")
+    if not tk.base.valid_nonce(browser) or not length.isdigit() or not 0<int(length)<=tk.LIMIT+65536:
+        raise HTTPException(400,"Check the session and video size")
+    try:
+        async with request.form(max_files=1,max_fields=16) as f:
+            if f.get("action")=="status":
+                status,nonce=await tk.status(browser,f.get("nonce"))
+            else:
+                tk.require(f.get("action")=="publish" and f["video"].content_type=="video/mp4")
+                nonce=await tk.publish(browser,f,await f["video"].read(tk.LIMIT+1))
+                status="PROCESSING"
+        return page("tiktok_review.html",request,result=status,nonce=nonce)
+    except Exception:
+        return page("message.html",request,title="TikTok could not confirm the result",message="Check your private TikTok profile before trying again. Return to Social accounts to restart the review.")
+
+
 @app.get("/portal/social/identity/{slug}/callback",response_class=HTMLResponse)
 async def social_identity_result(request:Request,slug:str,state:str="",code:str="",error:str=""):
     from . import network_identity as net
@@ -1593,6 +1654,8 @@ async def social_identity_result(request:Request,slug:str,state:str="",code:str=
     name=net.SLUGS.get(slug)
     if not name or request.url.hostname!="www.vayrai.com":
         raise HTTPException(404,"Unknown provider")
+    if name=="TikTok" and state.startswith("post_"):
+        return await tiktok_review_callback(request,state,"" if error else code)
     try:
         tenant,payload=net.take(name,state,request.cookies.get(net.cookie(name),""))
         if error:
