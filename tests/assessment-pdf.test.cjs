@@ -32,6 +32,8 @@ test("long client metadata remains present in selectable PDF text",()=>{
  const pdf=Buffer.from(buildPDF(r,null)).toString("latin1");
  assert.match(pdf,/PREPARED FOR/);
  assert.match(pdf,/ASSESSMENT DATE/);
- assert.match(pdf,/example/);
+ const rendered=[...pdf.matchAll(/ Tm \(([^\r\n]*)\) Tj ET/g)].map(m=>m[1]).join("");
+ assert.ok(rendered.includes(r.website),"full website retained across wrapped lines");
+ assert.ok(rendered.includes(r.business),"full business name retained across wrapped lines");
  assert.match(pdf,/startxref/);
 });
