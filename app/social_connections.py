@@ -83,10 +83,13 @@ def catalog(data,more,instagram,youtube=(),threads=(),tenant_id=None):
     for item in social.directory():
         name=item["name"]
         if name in net.PROVIDERS:
-            ready=net.ready(name)
+            test=net.sandbox(tenant_id,name)
+            ready=test or net.ready(name)
             observed=checked.get(name)
             status="Identity verified within 24 hours" if observed else "Ready to verify" if ready else "Awaiting app configuration or approval"
-            rows.append(dict(name=name,icon=item["icon"],status=status,ready=ready,connected=0,
+            if test:
+                status="Private sandbox · "+status
+            rows.append(dict(name=name,icon=item["icon"],status=status,ready=ready,connected=0,sandbox=test,
                              requirement=REQUIREMENTS[name],anchor=name.lower(),implemented=ready or bool(observed),
                              identity_check=True,observed=observed))
             continue

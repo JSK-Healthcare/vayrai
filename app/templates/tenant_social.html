@@ -14,6 +14,7 @@
 {% for p in providers if p.identity_check|default(false) and p.implemented %}
 <section class="card" id="{{p.anchor}}">
 <h2>{{p.name}} account check</h2>
+{% if p.sandbox|default(false) %}<p>Private TikTok sandbox test. Choose the authorised JSK Healthcare account. This check requests your account ID and display name.</p>{% endif %}
 <p>This checks your account for 24 hours. VAYRAI discards the provider token after verification. Publishing and messaging remain off.</p>
 {% if p.name=='Mastodon' %}<p>Only accounts on mastodon.social are supported.</p>{% endif %}
 <form method="post" action="/portal/social/identity">

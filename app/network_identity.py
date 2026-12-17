@@ -73,8 +73,17 @@ def schema(c):
         c.execute("DELETE FROM "+table+" WHERE expires<=?", (int(time.time()),))
 
 
+def sandbox(tenant, name):
+    if name != "TikTok" or not tenant or setting(name,"IDENTITY_APPROVED") == "true":
+        return False
+    from . import pilot_access
+    return bool(tenant == pilot_access.ID and pilot_access.enabled() and base.enabled()
+                and setting(name,"SANDBOX_CLIENT_ID") and setting(name,"SANDBOX_CLIENT_SECRET"))
+
+
 def start(tenant, name, account=""):
-    if not tenant or not ready(name):
+    test = sandbox(tenant, name)
+    if not tenant or not (test or ready(name)):
         raise ValueError
     if name == "WhatsApp" and not base.valid_id(account):
         raise ValueError
@@ -82,6 +91,8 @@ def start(tenant, name, account=""):
     url, _, scope = PROVIDERS[name]
     args = {"client_key" if name=="TikTok" else "client_id":setting(name,"CLIENT_ID"),
             "scope":scope, "state":state, "response_type":"code", "redirect_uri":callback(name)}
+    if test:
+        args["client_key"] = setting(name,"SANDBOX_CLIENT_ID")
     if name in ("X","Mastodon"):
         digest = hashlib.sha256(verifier.encode()).digest()
         args.update(code_challenge=base64.urlsafe_b64encode(digest).decode().rstrip("="), code_challenge_method="S256")
@@ -90,7 +101,7 @@ def start(tenant, name, account=""):
     if name == "WhatsApp":
         args.pop("scope")
         args.update(config_id=setting(name,"LOGIN_CONFIG_ID"),override_default_response_type="true")
-    payload = base.encode(tenant,"auth:"+name,{"verifier":verifier,"account":account if name=="WhatsApp" else ""})
+    payload = base.encode(tenant,"auth:"+name,{"test":test,"verifier":verifier,"account":account if name=="WhatsApp" else ""})
     with base.store() as c:
         schema(c)
         c.execute("INSERT OR REPLACE INTO network_auth VALUES (?,?,?,?,?,?)",
@@ -99,7 +110,7 @@ def start(tenant, name, account=""):
 
 
 def take(name, state, browser):
-    if not ready(name) or not base.valid_nonce(state) or not base.valid_nonce(browser):
+    if name not in PROVIDERS or not base.valid_nonce(state) or not base.valid_nonce(browser):
         raise ValueError
     with base.store() as c:
         schema(c)
@@ -108,13 +119,23 @@ def take(name, state, browser):
                         (name,base.hashval(state),base.hashval(browser),int(time.time()))).fetchone()
     if not row:
         raise ValueError
-    return row[0],base.decode(row[0],"auth:"+name,row[1])
+    payload = base.decode(row[0],"auth:"+name,row[1])
+    if payload.get("test"):
+        if not sandbox(row[0],name):
+            raise ValueError
+        payload["test_tenant"] = row[0]
+    elif not ready(name):
+        raise ValueError
+    return row[0],payload
 
 
 async def verify(name, code, payload):
-    if not ready(name) or not 1 <= len(code) <= 4096:
+    test = payload.get("test",False)
+    allowed = sandbox(payload.get("test_tenant"),name) if test else ready(name)
+    if not allowed or not 1 <= len(code) <= 4096:
         raise ValueError
-    client, secret = setting(name,"CLIENT_ID"), setting(name,"CLIENT_SECRET")
+    prefix = "SANDBOX_" if test else ""
+    client, secret = setting(name,prefix+"CLIENT_ID"), setting(name,prefix+"CLIENT_SECRET")
     endpoint = PROVIDERS[name][1].format(version=os.getenv("META_GRAPH_VERSION"))
     body = dict(code=code,grant_type="authorization_code",redirect_uri=callback(name))
     auth = None
@@ -181,7 +202,9 @@ async def verify(name, code, payload):
 
 
 def save(tenant,name,uid):
-    if not ready(name):
+    if sandbox(tenant,name):
+        name = "TikTok-sandbox"
+    elif not ready(name):
         raise ValueError
     evidence = base.encode(tenant,"check:"+name,{"id":uid})
     with base.store() as c:
@@ -195,8 +218,16 @@ def listing(tenant):
         return {}
     with base.store() as c:
         schema(c)
-        return {name:observed for name,observed in c.execute(
+        checks = {name:observed for name,observed in c.execute(
             "SELECT network,observed FROM network_checks WHERE tenant=? AND expires>?",(tenant,int(time.time())))}
+
+
+    test_check = checks.pop("TikTok-sandbox",None)
+    if sandbox(tenant,"TikTok"):
+        checks.pop("TikTok",None)
+        if test_check:
+            checks["TikTok"] = test_check
+    return checks
 
 
 def remove(tenant,name):
@@ -204,5 +235,7 @@ def remove(tenant,name):
         schema(c)
         with c:
             c.execute("BEGIN IMMEDIATE")
+            if name == "TikTok":
+                c.execute("DELETE FROM network_checks WHERE tenant=? AND network='TikTok-sandbox'",(tenant,))
             for table in ("network_auth","network_checks"):
                 c.execute("DELETE FROM "+table+" WHERE tenant=? AND network=?",(tenant,name))

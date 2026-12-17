@@ -186,3 +186,46 @@ def test_route_requires_consent_and_active_tenant(monkeypatch):
         data["confirm"]="publish"
         assert submit().status_code==200
         assert sent==[("a","Telegram","-1001234567","Test only")]
+
+
+def test_tiktok_sandbox_isolation(storage,monkeypatch):
+    from app import pilot_access
+    name="TikTok"
+    tenant=pilot_access.ID
+    monkeypatch.setattr(pilot_access,"enabled",lambda:True)
+    monkeypatch.delenv("TIKTOK_IDENTITY_APPROVED")
+    monkeypatch.setenv("TIKTOK_SANDBOX_CLIENT_ID","sandbox-key")
+    monkeypatch.setenv("TIKTOK_SANDBOX_CLIENT_SECRET","test-only")
+    assert not net.ready(name)
+    with pytest.raises(ValueError):
+        net.start("other",name)
+    url,cookie=net.start(tenant,name)
+    args=parse_qs(urlsplit(url).query)
+    assert args["client_key"]==["sandbox-key"] and args["scope"]==["user.info.basic"]
+    assert "test-only" not in url
+    state=args["state"][0]
+    owner,payload=net.take(name,state,cookie)
+    assert owner==tenant
+    with pytest.raises(ValueError):
+        net.take(name,state,cookie)
+    def mock(req):
+        if req.method=="POST":
+            assert b"client_key=sandbox-key" in req.content and b"client_secret=test-only" in req.content
+            return httpx.Response(200,json={"access_token":"demo-access-only","open_id":"123456"})
+        assert req.method=="GET" and req.url.path=="/v2/user/info/"
+        return httpx.Response(200,json={"data":{"user":{"open_id":"123456"}}})
+    client=httpx.AsyncClient
+    monkeypatch.setattr(httpx,"AsyncClient",lambda **kw:client(transport=httpx.MockTransport(mock),**kw))
+    uid=asyncio.run(net.verify(name,"code",payload))
+    net.save(owner,name,uid)
+    assert name in net.listing(owner) and name not in net.listing("other")
+    monkeypatch.setenv("TIKTOK_IDENTITY_APPROVED","true")
+    assert name not in net.listing(owner)
+    with pytest.raises(ValueError):
+        asyncio.run(net.verify(name,"code",payload))
+    monkeypatch.delenv("TIKTOK_IDENTITY_APPROVED")
+    net.remove(owner,name)
+    assert not net.listing(owner)
+    monkeypatch.setattr(pilot_access,"enabled",lambda:False)
+    with pytest.raises(ValueError):
+        net.start(owner,name)
