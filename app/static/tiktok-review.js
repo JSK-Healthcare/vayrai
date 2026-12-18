@@ -21,6 +21,8 @@ function refresh() {
 }
 fields.video.onchange = () => {
   valid = false;
+  fields.consent.checked = false;
+  el('paste-message').textContent = '';
   if (url) URL.revokeObjectURL(url);
   preview.removeAttribute('src');
   preview.load();
@@ -31,6 +33,44 @@ fields.video.onchange = () => {
   }
   refresh();
 };
+// Only handle a paste in the dedicated field. No clipboard reads, remote
+// fetches or form fields containing encoded media are required.
+const pasteBox = el('paste-video'), pasteTools = el('paste-tools');
+const pasteLimit = 1024 * 1024, prefix = 'data:video/mp4;base64,';
+function importVideo(file, value) {
+  pasteBox.value = '';
+  if (sending) return;
+  try {
+    if (!file) {
+      if (!value.startsWith(prefix) || value.length > prefix.length + 4 * Math.ceil(pasteLimit / 3)) throw Error();
+      const bytes = Uint8Array.from(atob(value.slice(prefix.length)), c => c.charCodeAt(0));
+      if (bytes.length < 16 || String.fromCharCode(...bytes.subarray(4,8)) !== 'ftyp') throw Error();
+      file = new File([bytes], 'pasted-video.mp4', {type:'video/mp4'});
+    }
+    if (file.type !== 'video/mp4' || !file.size || file.size > pasteLimit) throw Error();
+    const list = new DataTransfer();
+    list.items.add(file);
+    fields.video.files = list.files;
+    fields.video.dispatchEvent(new Event('change', {bubbles:true}));
+    pasteTools.open = false;
+  } catch {
+    fields.video.value = '';
+    fields.video.dispatchEvent(new Event('change', {bubbles:true}));
+    el('paste-message').textContent = 'Paste one MP4 up to 1 MiB or use Choose File.';
+    refresh();
+  }
+}
+if (pasteBox && typeof DataTransfer === 'function') {
+  pasteTools.hidden = false;
+  pasteBox.onpaste = event => {
+    event.preventDefault();
+    const data = event.clipboardData;
+    const files = data?.files;
+    if (files?.length) importVideo(files.length === 1 ? files[0] : null, '');
+    else importVideo(null, data?.getData('text/plain') || '');
+  };
+  pasteBox.oninput = () => importVideo(null, pasteBox.value);
+}
 preview.onloadeddata = () => {
   valid = preview.videoWidth > 0 && preview.duration >= 3 && preview.duration <= Number(preview.dataset.limit);
   refresh();
