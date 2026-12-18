@@ -12,6 +12,8 @@ from app import main, youtube_publishing as studio
 def test_youtube_portal(monkeypatch):
     conn=sqlite3.connect(":memory:",isolation_level=None)
     conn.row_factory=sqlite3.Row
+    conn.execute("CREATE TABLE counters(key TEXT PRIMARY KEY,count INTEGER)")
+    monkeypatch.setattr(main,"db",lambda:nullcontext(conn))
     cipher=Fernet(Fernet.generate_key())
     monkeypatch.setattr(studio.base,"enabled",lambda:True)
     monkeypatch.setattr(studio.base,"store",lambda:nullcontext(conn))
