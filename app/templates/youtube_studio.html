@@ -1,0 +1,80 @@
+{% extends 'base.html' %}
+{% block title %}YouTube publishing | VAYRAI{% endblock %}
+{% block content %}
+{% set s=studio %}
+{% macro fields(action,item='') %}
+<input type="hidden" name="token" value="{{token}}">
+<input type="hidden" name="ref" value="{{s.ref|default('')}}">
+<input type="hidden" name="action" value="{{action}}">
+<input type="hidden" name="item" value="{{item}}">
+{% endmacro %}
+{% macro button(action,label,item='') %}
+<form method="post" action="/portal/social/youtube/studio">{{fields(action,item)}}<button>{{label}}</button></form>
+{% endmacro %}
+<section>
+<p>VAYRAI / Social accounts</p><h1>YouTube publishing</h1>
+{% if message %}<p role="alert">{{message}}</p>{% endif %}
+<p><a href="/privacy#youtube">Google data and retention</a> · <a href="https://www.youtube.com/t/terms">YouTube terms</a> · <a href="https://myaccount.google.com/permissions">Revoke Google access</a></p>
+{% if not s.live %}<p role="status">Delivery is disabled. No new uploads or replies can be approved.</p>{% endif %}
+{% if not s.connected %}
+<div class="card"><h2>Connect a channel</h2>
+{% if s.available %}
+<p>Google grants broad access to manage videos and comments. VAYRAI uses it to check your channel, retrieve recent comments and send individual approved videos or replies. No deletion tools are provided.</p>
+<form method="post" action="/portal/social/youtube/studio">{{fields('connect')}}
+<label><input type="checkbox" name="consent" required value="{{notice}}"> I accept the updated privacy notice and YouTube terms and authorise encrypted offline access for this workspace.</label>
+<button>Connect with Google</button></form>
+{% else %}<p>Publishing access is unavailable for this workspace. You can still use the separate identity check where enabled.</p>{% endif %}</div>
+{% else %}
+<div class="card"><h2>{{s.title}}</h2><p>{{s.channel}} · {{'Paused' if s.paused else 'Connected'}}</p>
+<p>Pause stops monitoring and returns queued items to draft. Actions already in flight may finish. Disconnect removes local records and requests revocation of the Google grant, which can affect other permissions for this app.</p>
+{% if s.paused %}{{button('resume','Resume without sending drafts')}}{% else %}{{button('pause','Pause all YouTube activity')}}{% endif %}
+{{button('disconnect','Disconnect and erase local records')}}{{button('open','Refresh status')}}
+</div>
+{% if s.available and not s.paused %}
+<div class="card"><h2>Prepare a video</h2><p>MP4 up to 32 MiB. Drafts expire after 24 hours. Upload begins at the selected time. YouTube processing can delay availability.</p>
+<form method="post" enctype="multipart/form-data" action="/portal/social/youtube/studio">{{fields('video')}}
+<label>MP4 file<input type="file" name="file" accept="video/mp4" required></label>
+<label>Title<input required name="title" maxlength="100"></label>
+<label>Description<textarea name="description" maxlength="5000"></textarea></label>
+<label>Visibility<select name="visibility" required><option value="">Choose visibility</option><option value="private">Private</option><option value="unlisted">Unlisted</option><option value="public">Public</option></select></label>
+{% for key,label in [('kids','Made for kids?'),('synthetic','Contains realistic altered or synthetic media?')] %}
+<label>{{label}}<select name="{{key}}" required><option value="">Choose</option><option value="yes">Yes</option><option value="no">No</option></select></label>{% endfor %}
+<label>Start upload in UTC within 7 days, or leave blank for the next worker run after approval<input type="datetime-local" name="when"></label>
+<button>Save for review</button></form></div>
+<div class="card"><h2>Recent YouTube comments</h2>
+<p>Latest 25 video threads · {{s.seen or 'No recent check'}}. Monitoring checks every 30 minutes while delivery is enabled.</p>
+{{button('check','Check now')}}
+{% if s.watching %}{{button('stop','Stop monitoring')}}{% elif s.live %}{{button('watch','Enable monitoring')}}{% endif %}
+{% for x in s.inbox %}
+<article><h3><a href="https://www.youtube.com/watch?v={{x.video|urlencode}}&amp;lc={{x.parent|urlencode}}">{{x.title}}</a> · {{s.title}}</h3>
+<p><strong>{{x.author}}</strong></p><p style="white-space:pre-wrap">{{x.text}}</p>
+{% if x.reply %}<form method="post" action="/portal/social/youtube/studio">{{fields('reply')}}
+<input type="hidden" name="parent" value="{{x.parent}}">
+<label>Public reply as {{s.title}}<textarea required name="reply" maxlength="2000"></textarea></label>
+<label>Optional send time in UTC<input type="datetime-local" name="when"></label><button>Save reply for review</button></form>{% endif %}</article>
+{% endfor %}</div>
+{% endif %}
+<h2>Review and delivery</h2>
+<p>Accepted means YouTube returned a receipt. Verify visibility and processing on YouTube. For unconfirmed items, check YouTube before creating another draft.</p>
+{% for x in s['items'] %}{% set d=x.data %}
+<article class="card"><h3>{{x.kind|title}} · {{x.status}} · {{x.id[:8]}}</h3>
+<p>{{s.title}} · {{d.channel}} · {{x.when}}</p>
+{% if x.kind=='video' %}
+<h4>{{d.title}}</h4><p style="white-space:pre-wrap">{{d.description}}</p>
+<p>{{d.visibility}} · Made for kids {{d.kids}} · Synthetic media {{d.synthetic}} · Subscriber notifications off</p>
+{% if x.status in ['draft','queued'] %}<form method="post" target="_blank" rel="noopener" action="/portal/social/youtube/studio">{{fields('preview',x.id)}}<button>Preview saved video</button></form>{% endif %}
+{% if d.get("receipt") %}<a href="https://www.youtube.com/watch?v={{d.receipt|urlencode}}">YouTube video · {{d.actual}}</a>{% endif %}
+{% else %}
+<h4>{{d.target.title}} · {{s.title}}</h4>
+<p>{{d.target.author}} · {{d.target.text}}</p><p style="white-space:pre-wrap">Public reply as {{s.title}} · {{d.reply}}</p>
+{% if d.get("receipt") %}<a href="https://www.youtube.com/watch?v={{d.target.video|urlencode}}&amp;lc={{d.receipt|urlencode}}">View reply</a>{% endif %}
+{% endif %}
+{% if x.status=='draft' and s.live and not s.paused %}
+<form method="post" action="/portal/social/youtube/studio">{{fields('approve',x.id)}}
+<label><input type="checkbox" name="consent" required value="{{notice}}"> I reviewed this exact content, have the rights to share it and authorise this {{x.kind}} on the channel at the time and visibility shown.</label>
+<button>Approve {{x.kind}} and queue</button></form>{% endif %}
+{% if x.status in ['draft','queued'] %}{{button('cancel','Cancel and delete item',x.id)}}{% endif %}</article>
+{% else %}<p>No items yet.</p>{% endfor %}
+<h2>Activity and consent</h2>{% for at,event,item in s.events %}<p>{{at}} · {{event}} {{item}}</p>{% endfor %}
+{% endif %}</section>
+{% endblock %}
