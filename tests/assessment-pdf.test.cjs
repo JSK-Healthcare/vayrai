@@ -46,7 +46,7 @@ test("agent strategy is tailored to every selected goal without unverified deliv
  assert.match(t,/Lead departments: Operations, Engineering, Customer and Governance Intelligence/);
  assert.match(t,/Lead departments: Financial, Sales, Operations and Executive Intelligence/);
  assert.match(t,/Daily progress reporting and accountability/);
- assert.match(t,/Customer-specific automated daily email reporting is a planned capability/);
+ assert.match(t,/Ongoing autonomous work and daily reporting are Professional workspace features/);
  assert.match(t,/No daily email is initiated/);
  assert.ok(buildPDF(r,null).length>1000);
 });

@@ -30,7 +30,9 @@ def import_assessment(c,t,report):
     # Entire existing downloadable text report, including baseline and roadmap.
     # User provided, not independently verified. No automatic model transmission.
     report=report.strip()
-    if not report.startswith("VAYRAI · Individualised business assessment") or not all(x in report for x in ("Executive diagnosis","Readiness:","90-day roadmap","Governance")):raise ValueError("Paste the complete VAYRAI assessment text export")
+    legacy=report.startswith("VAYRAI · Individualised business assessment") and all(x in report for x in ("Executive diagnosis","Readiness:","90-day roadmap","Governance"))
+    current=report.startswith("VAYRAI | AI-powered business growth\nBusiness growth report: ") and all(x in report for x in ("Executive summary","90-day action plan","Important safeguards","How VAYRAI can support you"))
+    if not (legacy or current):raise ValueError("Paste the complete VAYRAI assessment text export")
     if len(report)>22000 or any(ord(x)<32 and x not in "\n\r\t" for x in report):raise ValueError("Invalid assessment export")
     save(c,t,"assessment","Customer-supplied assessment; self-reported, not independently verified.\n"+report)
 def aggregate(c,t,k,week,values,currency=""):

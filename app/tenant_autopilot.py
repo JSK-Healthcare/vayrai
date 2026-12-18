@@ -95,6 +95,54 @@ def next_step(s, previous):
     return "Choose one buyer question and prepare a short answer in Content Studio. Give the reader one clear way to enquire."
 
 
+def executive_summary(c,t,day):
+    """Tenant-local, evidence-only summary; no cross-tenant data or customer identifiers."""
+    if not eligible(c,t):raise ValueError("Professional workspace unavailable")
+    cfg=settings(c,t)
+    prefs=onboarding_preferences(c,t)
+    s=stats(c,t,day)
+    previous=(datetime.fromisoformat(day).date()-timedelta(days=1)).isoformat()
+    prior=stats(c,t,previous)
+    scope=workforce.scope_for(t)
+    missions={r[0]:int(r[1]) for r in c.execute("SELECT state,COUNT(*) FROM workforce_missions WHERE scope=? GROUP BY state",(scope,))}
+    ready_today=int(c.execute("SELECT COUNT(*) FROM workforce_missions WHERE scope=? AND state IN ('awaiting_review','reviewed') AND updated_at>=? AND updated_at<?",(scope,day,(datetime.fromisoformat(day).date()+timedelta(days=1)).isoformat())).fetchone()[0])
+    score={"records":[],"rows":[]}
+    available=False
+    try:
+        if growth_scorecard.ready():
+            score=growth_scorecard.snapshot(c,scope)
+            available=True
+    except Exception:pass
+    metrics=[r for r in score["rows"] if r["delta"] is not None]
+    objective=workforce.OBJECTIVES.get(prefs["objective"],"Confirm your objective") if prefs["onboarded"] else "Complete guided onboarding to confirm your business objective"
+    channel=workforce.CHANNELS.get(prefs["channel"],"Not specified") if prefs["onboarded"] else "Not specified"
+    next_action=next_step(s,prior["enquiries"])
+    if missions.get("awaiting_review",0):next_action="Review your pending specialist mission deliverables before approving implementation. "+next_action
+    return {"day":day,"objective":objective,"channel":channel,"activity":s,"prior_enquiries":prior["enquiries"],
+            "enquiry_delta":s["enquiries"]-prior["enquiries"],"mission_states":missions,"review_ready_today":ready_today,
+            "metrics":metrics,"score_available":available,"baseline_week":score["records"][0]["week"] if score["records"] else None,
+            "recent_week":score["records"][-1]["week"] if score["records"] else None,"next_action":next_action,
+            "email_state":value(c,t,"report-result:"+day),"email_reserved":bool(value(c,t,"report:"+day)),
+            "reports_enabled":cfg["reports"],"autopilot_enabled":cfg["enabled"]}
+
+def executive_email(summary,site):
+    s=summary["activity"];m=summary["mission_states"]
+    lines=["VAYRAI | DAILY EXECUTIVE GROWTH REPORT",summary["day"]+" UTC snapshot (not a completed trading day).",
+        "", "EXECUTIVE PRIORITY",summary["objective"],"Selected channel: "+summary["channel"],
+        "", "MARKETING AND CREATIVE","Studio records created: "+str(s["drafts"]),"Hosted campaign posts created: "+str(s["published"]),
+        "", "SALES AND CUSTOMER","Recorded enquiries: "+str(s["enquiries"])+" (prior full day: "+str(summary["prior_enquiries"])+")",
+        "Enquiries are not sales. No attributed revenue inferred.",
+        "", "OPERATIONS AND SPECIALIST WORKFORCE","Queued missions: "+str(m.get("queued",0)),
+        "Review-ready missions (current): "+str(m.get("awaiting_review",0)),
+        "Reviewed missions (current): "+str(m.get("reviewed",0)),
+        "Review-ready or reviewed missions updated today: "+str(summary["review_ready_today"]),
+        "", "FINANCIAL AND PERFORMANCE EVIDENCE"]
+    if summary["metrics"]:
+        lines.append("Comparable subscriber-reported completed-week measures available: "+str(len(summary["metrics"]))+". Review actual values and movements securely in your workspace; no financial amounts are included in email.")
+    else:lines.append("Comparable completed-week measures unavailable. Record baseline and recent figures; no results estimated.")
+    lines.extend(["","GOVERNANCE AND NEXT ACTION",summary["next_action"],"External publishing, spending and sensitive actions remain permission-bound. Counts reflect recorded platform work, not all 100 roles running or completed external actions.","","Access your private executive summary and growth scorecard: "+site+"/portal/access","Manage or pause daily reporting in Autonomous Growth Director."])
+    return "\n".join(lines)+"\n"
+
 async def work(db,t,day):
     with db() as c:
         created=create_daily(c,t,day)
@@ -128,14 +176,12 @@ async def report(db,t,send_mail,site,day):
     with db() as c:
         if not gate(c,t) or not settings(c,t)["reports"]:return False
         row=c.execute("SELECT email,public_id FROM tenants WHERE id=?",(t,)).fetchone()
-        s=stats(c,t,day)
-        previous=(datetime.fromisoformat(day).date()-timedelta(days=1)).isoformat()
-        prev=int(c.execute("SELECT COUNT(*) FROM leads WHERE tenant_id=? AND created_at>=? AND created_at<?",(t,previous,day)).fetchone()[0])
+        summary=executive_summary(c,t,day)
         public=public_allowed(c,t)
         if not commercial_growth.reserve_once(c,key(t,"report:"+day)):return False
         dest=row["email"]
         public_id=row["public_id"]
-    body=("Your autonomous VAYRAI workspace report — "+day+" UTC\n\nStudio records created: "+str(s["drafts"])+"\nHosted campaign posts created: "+str(s["published"])+"\nRecorded enquiries today: "+str(s["enquiries"])+" (prior day: "+str(prev)+")\nActive or review-ready workforce missions: "+str(s["missions"])+"\n\nRecommended next step\n"+next_step(s,prev)+"\n\nEnquiries are not sales. Social posts and external marketing emails require separately connected and authorised channels.\nClient login: "+site+"/portal/access\n")
+    body=executive_email(summary,site)
     if public:body+="Your public campaign page: "+site+"/campaign/"+str(public_id)+"\n"
     try:
         from . import tenant_social
