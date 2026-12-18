@@ -5,7 +5,7 @@ import pytest
 from app import tenant_autopilot as a, enterprise_evidence as e
 
 def setup(monkeypatch):
-    c=sqlite3.connect(":memory:")
+    c=sqlite3.connect(":memory:",isolation_level=None)
     c.row_factory=sqlite3.Row
     c.executescript("""
     CREATE TABLE counters(key TEXT PRIMARY KEY,count INTEGER);
