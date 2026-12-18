@@ -91,22 +91,36 @@ def budget(c):
         result.update({"owner_reconciled_surplus_usd":float(surplus.quantize(Decimal("0.01"))),"recommended_reinvestment_usd":float(recommendation.quantize(Decimal("0.01"))),"recommendation":"Planning only: maximum 20% of positive owner-reconciled rolling surplus, limited by the owner cap. No funds will be spent automatically."})
     except (ArithmeticError,KeyError,ValueError):pass
     return result
-def platform_plan():
-    platforms=("linkedin","facebook","instagram","x","threads","tiktok","youtube","pinterest","bluesky")
-    profiles={x["name"].lower() for x in social.configured_profiles()}
-    prompts={
-        "linkedin":"Which business handoff creates the most repeated work? Start with one measurable improvement.",
-        "facebook":"A practical checklist: capture enquiries, assign responsibility, follow through. What would you add?",
-        "instagram":"Save this workflow idea: choose one process, define success, test it and review.",
-        "x":"One workflow. One measurable improvement. Review before scaling.",
-        "threads":"What's the first business task you would simplify with AI?",
-        "tiktok":"Video idea: show a fictional enquiry workflow in three simple steps.",
-        "youtube":"Video outline: explain one repetitive task, demonstrate a planning workflow and discuss limitations.",
-        "pinterest":"Save a practical business automation checklist for your next planning session.",
-        "bluesky":"Start small: map one workflow and test one improvement."
-    }
-    return [{"platform":p,"profile_configured":p in profiles,"publishing_target_configured":bool(publishing.target(p)),
-        "state":"review_required" if publishing.target(p) else "draft_only","caption":prompts[p]+" Explore VAYRAI's free assessment: https://www.vayrai.com/assessment"} for p in platforms]
+def platform_plan(run_day=None, history=None):
+    from . import editorial
+    profiles = {x["name"].lower() for x in social.configured_profiles()}
+    story = editorial.story(run_day or day())
+    rows = []
+    for channel in editorial.CHANNELS:
+        copy = editorial.caption(story, channel)
+        flags = editorial.review(copy, channel, (history or {}).get(channel, ()))
+        target = bool(publishing.target(channel))
+        rows.append({"platform":channel, "profile_configured":channel in profiles,
+                     "publishing_target_configured":target, "review_flags":flags,
+                     "state":"needs_revision" if flags else ("review_required" if target else "draft_only"),
+                     "caption":copy})
+    return rows
+
+
+def prior_captions(c, run_day):
+    from . import editorial
+    history = {channel: [] for channel in editorial.CHANNELS}
+    rows = c.execute("SELECT body FROM growth_director_drafts WHERE channel='os_nextgen' AND run_day<? ORDER BY run_day DESC LIMIT 14", (run_day,))
+    for row in rows:
+        try:
+            for item in json.loads(row["body"])["social"]:
+                if item["platform"] in history and isinstance(item["caption"], str):
+                    history[item["platform"]].append(item["caption"][:3000])
+        except (ValueError, KeyError, TypeError):
+            continue
+    return history
+
+
 async def evidence():
     country=list(research_live.COUNTRIES)[datetime.now(timezone.utc).date().toordinal()%len(research_live.COUNTRIES)]
     company=list(research_live.COMPANIES)[datetime.now(timezone.utc).date().toordinal()%len(research_live.COMPANIES)]
@@ -122,8 +136,9 @@ async def cycle(db,reserve_once):
         experiment=optimize(c)
         if not reserve_once(c,"nextgen:daily:"+d):return {"enabled":True,"status":"already_run","experiment":experiment["status"]}
         risk=retention(c);finance=budget(c)
+        previous=prior_captions(c,d)
     sources=await evidence()
-    result={"research":sources,"experiment":experiment,"retention":risk,"budget":finance,"social":platform_plan(),"languages":list(LANG_NAMES),"ai_capacity":"Existing verified free router; no paid fallback"}
+    result={"research":sources,"experiment":experiment,"retention":risk,"budget":finance,"social":platform_plan(d,previous),"languages":list(LANG_NAMES),"ai_capacity":"Existing verified free router; no paid fallback"}
     with db() as c:
         c.execute("INSERT INTO growth_director_drafts(id,run_day,channel,headline,body,state) VALUES(?,?,?,?,?,?)",(d+":os_nextgen",d,"os_nextgen","Next-generation marketing intelligence",json.dumps(result,ensure_ascii=False),"awaiting_review"))
     return {"enabled":True,"status":"recorded","source_retrieved":sum(r["status"]=="retrieved" for r in sources),"experiment":experiment["status"]}

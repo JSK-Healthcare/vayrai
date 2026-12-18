@@ -53,3 +53,33 @@ async def daily(db,send_mail,site,reserve_once):
             "Your paid VAYRAI workspace is available. If you have not started yet, request a secure access link at "+site+"/portal/access . Choose one business objective, open the relevant workspace, and record a starting baseline. Need help? Reply to support@vayrai.com. This is a service message about your existing account, not a marketing email. Manage or cancel future renewals in your PayPal account: https://www.paypal.com/myaccount/autopay/ .")
         sent+=int(bool(accepted))
     return {"enabled":True,"service_help_accepted":sent}
+
+
+def entry(c, visitor, src):
+    """Anonymous first touch only. Never persist query strings, names or form values."""
+    from .editorial import SOURCES
+    if not enabled() or not growth.visitor_ok(visitor):
+        return False
+    source = src if src in SOURCES else "unattributed"
+    return c.execute("""INSERT OR IGNORE INTO growth_events
+        (event_name,experiment,actor_hash,variant,created_at)
+        VALUES('assessment_entry',?,?,?,?)""",
+        (EXPERIMENT, growth.anonymize(visitor), source, growth.stamp())).rowcount > 0
+
+
+def sources(c, now):
+    """First recorded entry in the last 30 days. Require events in order."""
+    from .editorial import SOURCES
+    if not enabled():
+        return None
+    rows = c.execute("""SELECT a.variant, COUNT(*), COUNT(b.actor_hash), COUNT(d.actor_hash)
+        FROM growth_events a
+        LEFT JOIN growth_events b ON a.experiment=b.experiment AND a.actor_hash=b.actor_hash
+            AND b.event_name='assessment_completed' AND b.created_at>=a.created_at AND b.created_at<=?
+        LEFT JOIN growth_events d ON b.experiment=d.experiment AND b.actor_hash=d.actor_hash
+            AND d.event_name='assessment_checkout_view' AND d.created_at>=b.created_at AND d.created_at<=?
+        WHERE a.experiment=? AND a.event_name='assessment_entry' AND a.created_at>=?
+            AND a.created_at<=? GROUP BY a.variant ORDER BY COUNT(*) DESC, a.variant""",
+        (now.isoformat(), now.isoformat(), EXPERIMENT, (now-timedelta(days=30)).isoformat(), now.isoformat()))
+    return [{"source":row[0],"entries":int(row[1]),"completed":int(row[2]),"plan_views":int(row[3])}
+            for row in rows if row[0] in SOURCES or row[0]=="unattributed"]

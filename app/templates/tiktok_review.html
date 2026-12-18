@@ -2,7 +2,7 @@
 <style>
 *{box-sizing:border-box}body{background:#061322;color:#eef9ff;font:16px/1.45 system-ui;margin:0}main{max-width:1060px;margin:3vh auto;padding:24px}header{color:#4ae5ed;font-weight:700;letter-spacing:.1em}h1{font-size:clamp(25px,4vw,38px);margin:16px 0 4px}p{color:#c0d4e6;margin:10px 0}section{padding:22px;background:#0c2235;border:1px solid #235066;border-radius:16px;margin-top:16px}a{color:#52ecf5}.grid{display:grid;grid-template-columns:4fr 5fr;gap:18px}video{width:100%;height:260px;background:#050f1a;margin:15px 0;border-radius:10px}input,textarea,select,button,.cta{font:inherit}textarea,select{width:100%;padding:10px;border-radius:8px;background:#061523;color:white;border:1px solid #497688}input[type=file]{max-width:100%}input[type=checkbox]{accent-color:#31e4e7;width:18px;height:18px;vertical-align:middle}button,.cta{background:#42e3eb;color:#031727;padding:12px 18px;border:none;border-radius:9px;display:inline-block;font-weight:700;text-decoration:none;cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}label{display:block;margin:10px 0}small{color:#acc8db}#hint{color:#ffe2a3}@media(max-width:750px){.grid{display:block}main{padding:14px}section{padding:15px}}
 details{margin:12px 0 0}summary{cursor:pointer;color:#52ecf5}#paste-message{color:#ffe2a3}section{min-width:0}
-</style></head><body><main><header>VAYRAI &nbsp; / &nbsp; TIKTOK SANDBOX</header>
+</style></head><body><main><header>VAYRAI &nbsp; / &nbsp; TIKTOK PRIVATE PILOT</header>
 {% if link %}
 <section><h1>Review a TikTok video</h1><p>Connect the verified JSK Healthcare test account to request permission to publish. You will review your video and choose settings before any upload.</p>
 <p>Only private visibility is available during testing. The review expires after 15 minutes.</p>
@@ -33,7 +33,7 @@ details{margin:12px 0 0}summary{cursor:pointer;color:#52ecf5}#paste-message{colo
 <hr><label><input type="checkbox" name="ai"> AI-generated content</label>
 <label><input type="checkbox" name="commercial"> Disclose commercial content</label>
 <div id="brands" hidden><label><input type="checkbox" name="brand"> Your brand</label><label><input type="checkbox" name="partner"> Branded content</label>
-<small>Paid partnerships cannot be private. They are unavailable in this sandbox.</small><p id="label"></p></div>
+<small>Paid partnerships cannot be private. They are unavailable in this private pilot.</small><p id="label"></p></div>
 <p>By posting, you agree to TikTok’s <span id="paid" hidden><a href="https://www.tiktok.com/legal/page/global/bc-policy/en" target="_blank" rel="noreferrer">Branded Content Policy</a> and </span><a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noreferrer">Music Usage Confirmation</a>.</p>
 <label><input type="checkbox" name="consent" value="yes" required> I have the rights to this video and authorise this private upload to TikTok.</label>
 <p id="hint" role="status"></p><button id="send" disabled>Post privately</button>

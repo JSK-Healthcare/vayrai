@@ -4,6 +4,10 @@ import os
 import re
 import secrets
 import uuid
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+from . import editorial
 from datetime import datetime, timezone, timedelta
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, Field
@@ -26,12 +30,76 @@ def target(platform):
         return value if re.fullmatch(r"did:plc:[a-z2-7]{24}",value) else ""
     return ""
 
+@contextmanager
+def durable_queue(runtime, create=True):
+    """Keep owner jobs outside the fixed 44-table commercial PostgreSQL schema.
+
+    Do not fall back to ephemeral storage. All workers claim via this service.
+    Only a private persistent mount may hold the production queue.
+    """
+    if isinstance(runtime, sqlite3.Connection):
+        if create:
+            init(runtime)
+        yield runtime
+        return
+    root = Path(os.getenv("VAYRAI_PERSISTENT_MOUNT", "/nonexistent")).resolve()
+    if not root.is_mount() or os.getenv("NEXUS_DURABLE_STORAGE_VERIFIED") != "true":
+        raise HTTPException(503, "Persistent publishing storage unavailable")
+    directory = root / "private-brand-publishing"
+    if directory.is_symlink():
+        raise HTTPException(503, "Invalid queue directory")
+    path = directory / "jobs.sqlite3"
+    if not create and not path.exists():
+        yield None
+        return
+    if create:
+        directory.mkdir(mode=0o700, exist_ok=True)
+        directory.chmod(0o700)
+        fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        os.close(fd)
+    if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o077:
+        raise HTTPException(503, "Private queue file required")
+    conn = sqlite3.connect(path.as_uri() + ("?mode=rw" if create else "?mode=ro"),
+                           uri=True, timeout=10, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    try:
+        if create:
+            init(conn)
+        yield conn
+    finally:
+        conn.close()
+
+
+def delivery_counts(runtime, day):
+    """Only platform receipts for this UTC day count as published."""
+    counts = {"confirmed_today": 0, "queued": 0, "review": 0, "claimed": 0}
+    with durable_queue(runtime, create=False) as c:
+        if c is None or not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='brand_publish_jobs'").fetchone():
+            return counts
+        for state, n in c.execute("SELECT state,COUNT(*) FROM brand_publish_jobs WHERE state IN ('queued','review','claimed') GROUP BY state"):
+            counts[state] = int(n)
+        counts["confirmed_today"] = int(c.execute("""SELECT COUNT(*) FROM brand_publish_jobs
+            WHERE state='published' AND receipt IS NOT NULL AND receipt<>'' AND substr(updated,1,10)=?""",(day,)).fetchone()[0])
+    return counts
+
+
+def valid_receipt(platform, dest, receipt):
+    if platform=="linkedin":
+        return bool(re.fullmatch(r"urn:li:(?:share|ugcPost|activity):[0-9]+", receipt))
+    if platform=="facebook":
+        return bool(re.fullmatch(re.escape(dest)+r"_[0-9]+", receipt))
+    if platform=="bluesky":
+        return bool(re.fullmatch(r"at://"+re.escape(dest)+r"/app\.bsky\.feed\.post/[A-Za-z0-9._~-]+", receipt))
+    return False
+
+
 def init(c):
     c.execute("""CREATE TABLE IF NOT EXISTS brand_publish_jobs (
     id TEXT PRIMARY KEY, platform TEXT NOT NULL, target TEXT NOT NULL,
     caption TEXT NOT NULL, due TEXT NOT NULL, state TEXT NOT NULL,
     created TEXT NOT NULL, updated TEXT NOT NULL, lease TEXT, receipt TEXT,
     UNIQUE(platform,target,caption,due))""")
+    c.execute("CREATE UNIQUE INDEX IF NOT EXISTS brand_unique_receipt ON brand_publish_jobs(platform,receipt) WHERE state='published' AND receipt IS NOT NULL AND receipt<>''")
 
 class Draft(BaseModel):
     platform: str
@@ -77,8 +145,7 @@ def install(app, db, require_operator, autonomy):
         if not t-timedelta(minutes=1)<=due<=t+timedelta(days=90):
             raise HTTPException(422,"Schedule outside allowed window")
         job=uuid.uuid4().hex
-        with db() as c:
-            init(c)
+        with db() as runtime, durable_queue(runtime) as c:
             c.execute("BEGIN IMMEDIATE")
             try:
                 existing=c.execute("SELECT id FROM brand_publish_jobs WHERE platform=? AND target=? AND caption=? AND due=?",
@@ -86,6 +153,13 @@ def install(app, db, require_operator, autonomy):
                 if existing:
                     c.execute("COMMIT")
                     return {"id":existing["id"],"duplicate":True}
+                recent=c.execute("""SELECT caption FROM brand_publish_jobs
+                    WHERE platform=? AND target=? AND state<>'cancelled' AND due>=? AND due<=?
+                    ORDER BY due DESC LIMIT 100""",
+                    (data.platform,dest,(due-timedelta(days=14)).isoformat(),(due+timedelta(days=14)).isoformat()))
+                flags=editorial.review(caption,data.platform,(row[0] for row in recent))
+                if flags:
+                    raise HTTPException(422,"Caption needs review: "+", ".join(flags))
                 c.execute("INSERT INTO brand_publish_jobs(id,platform,target,caption,due,state,created,updated) VALUES(?,?,?,?,?,'queued',?,?)",
                     (job,data.platform,dest,caption,due.isoformat(),t.isoformat(),t.isoformat()))
                 c.execute("COMMIT")
@@ -122,16 +196,14 @@ def install(app, db, require_operator, autonomy):
     @app.get("/internal/brand-publishing/jobs")
     def listing(request: Request):
         require_operator(request)
-        with db() as c:
-            init(c)
+        with db() as runtime, durable_queue(runtime) as c:
             return {"enabled":enabled(),"jobs":[dict(r) for r in c.execute(
                 "SELECT id,platform,target,caption,due,state,updated,receipt FROM brand_publish_jobs ORDER BY created DESC LIMIT 100")]}
 
     @app.post("/internal/brand-publishing/jobs/{job}/cancel")
     def cancel(job: str,request: Request):
         require_operator(request)
-        with db() as c:
-            init(c)
+        with db() as runtime, durable_queue(runtime) as c:
             changed=c.execute("UPDATE brand_publish_jobs SET state='cancelled',updated=? WHERE id=? AND state='queued'",(now().isoformat(),job)).rowcount
         if changed!=1: raise HTTPException(409,"Only unclaimed jobs can be cancelled")
         return {"state":"cancelled"}
@@ -140,11 +212,10 @@ def install(app, db, require_operator, autonomy):
     def claim(request: Request):
         worker_auth(request)
         t=now()
-        with db() as c:
-            init(c)
+        with db() as runtime, durable_queue(runtime) as c:
             c.execute("BEGIN IMMEDIATE")
             try:
-                gate(c)
+                gate(runtime)
                 # Never retry a post whose result may have reached a provider.
                 c.execute("UPDATE brand_publish_jobs SET state='review',updated=? WHERE state='claimed' AND updated<?",
                     (t.isoformat(),(t-timedelta(minutes=10)).isoformat()))
@@ -173,8 +244,14 @@ def install(app, db, require_operator, autonomy):
         if data.state not in ("published","review") or (data.state=="published" and not data.receipt):
             raise HTTPException(422,"Invalid delivery result")
         hashed=hashlib.sha256(data.lease.encode()).hexdigest()
-        with db() as c:
-            init(c)
+        with db() as runtime, durable_queue(runtime) as c:
+            if data.state=="published":
+                row=c.execute("SELECT platform,target FROM brand_publish_jobs WHERE id=? AND state='claimed' AND lease=?",
+                              (job,hashed)).fetchone()
+                if not row:
+                    raise HTTPException(409,"Lease no longer active; reconcile manually")
+                if not valid_receipt(row[0],row[1],data.receipt):
+                    raise HTTPException(422,"Unrecognised provider receipt")
             changed=c.execute("UPDATE brand_publish_jobs SET state=?,receipt=?,updated=?,lease=NULL WHERE id=? AND state='claimed' AND lease=?",
                 (data.state,data.receipt,now().isoformat(),job,hashed)).rowcount
         if changed!=1: raise HTTPException(409,"Lease no longer active; reconcile manually")

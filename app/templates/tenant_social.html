@@ -14,7 +14,7 @@
 {% for p in providers if p.identity_check|default(false) and p.implemented %}
 <section class="card" id="{{p.anchor}}">
 <h2>{{p.name}} account check</h2>
-{% if p.sandbox|default(false) %}<p>Private TikTok sandbox test. Choose the authorised JSK Healthcare account. This check requests your account ID and display name.</p>{% endif %}
+{% if p.sandbox|default(false) %}<p>Private TikTok sandbox test. Choose the authorised JSK Healthcare account. This check requests your account ID.</p>{% endif %}
 <p>This checks your account for 24 hours. VAYRAI discards the provider token after verification. Publishing and messaging remain off.</p>
 {% if p.name=='Mastodon' %}<p>Only accounts on mastodon.social are supported.</p>{% endif %}
 <form method="post" action="/portal/social/identity">
@@ -29,10 +29,10 @@
 <button name="action" value="start">Verify with {{p.name}}</button>
 {% endif %}
 </form>
-{% if p.sandbox|default(false) and p.observed %}
+{% if (p.sandbox|default(false) or p.private_post|default(false)) and p.observed %}
 <form method="post" action="/portal/social/tiktok/start">
 <input type="hidden" name="token" value="{{token}}">
-<p>Direct Post needs separate permission. Sandbox videos are private and require your approval each time.</p>
+<p>Direct Post needs separate permission. Pilot videos are private and require your approval each time.</p>
 <button>Review a TikTok video</button>
 </form>
 {% endif %}

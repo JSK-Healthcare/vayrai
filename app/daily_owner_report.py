@@ -73,6 +73,9 @@ def render(db, now):
             return out
         section("2. COMMERCIAL RESULTS AND PROGRESSION",growth)
         section("ASSESSMENT AND ACTIVATION",lambda:adoption(c))
+        from . import distribution_report
+        section("ORGANIC DISTRIBUTION AND MEASUREMENT",
+                lambda:distribution_report.describe(distribution_report.snapshot(c,now.astimezone(timezone.utc))))
         def next_actions():
             latest = omni4.read_draft(c,omni4.CHANNEL)
             data = (latest or {}).get("data",{})

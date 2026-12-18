@@ -6,7 +6,9 @@ from datetime import datetime, timezone
 def root():
     return Path(os.getenv("VAYRAI_PERSISTENT_MOUNT","/var/data"))/"brand-campaign-media"
 
-def render(directory):
+def render(directory, day=None):
+    if day is not None:
+        return render_daily(directory, day)
     from PIL import Image, ImageDraw, ImageFont
     import imageio_ffmpeg
     directory=Path(directory)
@@ -32,11 +34,30 @@ def render(directory):
         os.replace(work/"slide0.png",directory/"campaign.png")
         os.replace(work/"campaign.mp4",directory/"campaign.mp4")
     return {"image":"campaign.png","video":"campaign.mp4","production":"local branded templates","duration_seconds":6}
+def render_daily(directory, day):
+    from . import brand_studio, creative_factory, editorial
+    story = editorial.story(day)
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    with creative_factory.LOCK, tempfile.TemporaryDirectory(dir=directory) as td:
+        work = Path(td)
+        size = brand_studio.SIZES["landscape"]
+        (work/"campaign.png").write_bytes(brand_studio.still(story, size))
+        (work/"campaign.mp4").write_bytes(brand_studio.movie(story, size, work))
+        for name in ("campaign.png","campaign.mp4"):
+            os.replace(work/name, directory/name)
+    return {"image":"campaign.png","video":"campaign.mp4","duration_seconds":brand_studio.LENGTH}
+
+
 def daily(day):
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}",day):raise ValueError("Invalid media day")
     base=root();target=base/day
-    if all((target/name).is_file() for name in ("campaign.png","campaign.mp4")):return {"image":"campaign.png","video":"campaign.mp4","duration_seconds":6}
-    result=render(target)
+    if all((target/name).is_file() for name in ("campaign.png","campaign.mp4")):
+        from PIL import Image
+        with Image.open(target/"campaign.png") as im:
+            duration=20 if im.width==1920 else 6
+        return {"image":"campaign.png","video":"campaign.mp4","duration_seconds":duration}
+    result=render(target,day)
     for directory in sorted((p for p in base.iterdir() if p.is_dir() and re.fullmatch(r"\d{4}-\d{2}-\d{2}",p.name)),key=lambda x:x.name,reverse=True)[7:]:
         for name in ("campaign.png","campaign.mp4"):
             (directory/name).unlink(missing_ok=True)
