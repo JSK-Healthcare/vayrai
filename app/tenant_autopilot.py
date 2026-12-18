@@ -78,10 +78,23 @@ def public_posts(c,t):
     if not public_allowed(c,t):return []
     return [dict(r) for r in c.execute("SELECT topic,caption,created_at FROM studio_posts WHERE tenant_id=? AND state='auto_published' ORDER BY created_at DESC LIMIT 7",(t,))]
 def stats(c,t,day):
-    return {"drafts":int(c.execute("SELECT COUNT(*) FROM studio_posts WHERE tenant_id=? AND created_at>=?",(t,day)).fetchone()[0]),
-            "published":int(c.execute("SELECT COUNT(*) FROM studio_posts WHERE tenant_id=? AND state='auto_published' AND created_at>=?",(t,day)).fetchone()[0]),
-            "enquiries":int(c.execute("SELECT COUNT(*) FROM leads WHERE tenant_id=? AND created_at>=?",(t,day)).fetchone()[0]),
+    until=(datetime.fromisoformat(day).date()+timedelta(days=1)).isoformat()
+    return {"drafts":int(c.execute("SELECT COUNT(*) FROM studio_posts WHERE tenant_id=? AND created_at>=? AND created_at<?",(t,day,until)).fetchone()[0]),
+            "published":int(c.execute("SELECT COUNT(*) FROM studio_posts WHERE tenant_id=? AND state='auto_published' AND created_at>=? AND created_at<?",(t,day,until)).fetchone()[0]),
+            "enquiries":int(c.execute("SELECT COUNT(*) FROM leads WHERE tenant_id=? AND created_at>=? AND created_at<?",(t,day,until)).fetchone()[0]),
             "missions":int(c.execute("SELECT COUNT(*) FROM workforce_missions WHERE scope=? AND state IN ('queued','awaiting_review','reviewed')",(workforce.scope_for(t),)).fetchone()[0])}
+def next_step(s, previous):
+    if s["enquiries"]>0:
+        return "Assign each enquiry to one person. Record the next agreed action and count how many progress to a booking."
+    if previous:
+        return "Compare the source of yesterday's enquiries with today's activity. Test the enquiry form before changing your offer."
+    if s["published"]:
+        return "Open your hosted campaign on a phone. Check the enquiry link and make the next step clear in the first paragraph."
+    if s["drafts"]:
+        return "Review the draft for accuracy and choose one channel you have authorised. Check that its enquiry link works."
+    return "Choose one buyer question and prepare a short answer in Content Studio. Give the reader one clear way to enquire."
+
+
 async def work(db,t,day):
     with db() as c:
         created=create_daily(c,t,day)
@@ -122,16 +135,23 @@ async def report(db,t,send_mail,site,day):
         if not commercial_growth.reserve_once(c,key(t,"report:"+day)):return False
         dest=row["email"]
         public_id=row["public_id"]
-    body=("Your autonomous VAYRAI workspace report — "+day+" UTC\n\nStudio records created: "+str(s["drafts"])+"\nHosted campaign posts created: "+str(s["published"])+"\nRecorded enquiries today: "+str(s["enquiries"])+" (prior day: "+str(prev)+")\nActive or review-ready workforce missions: "+str(s["missions"])+"\n\nNext: prepare the next campaign, triage recorded enquiries and review measurable results. Enquiries are not sales. Social posts and external marketing emails require separately connected and authorised channels.\nClient login: "+site+"/portal/access\n")
+    body=("Your autonomous VAYRAI workspace report — "+day+" UTC\n\nStudio records created: "+str(s["drafts"])+"\nHosted campaign posts created: "+str(s["published"])+"\nRecorded enquiries today: "+str(s["enquiries"])+" (prior day: "+str(prev)+")\nActive or review-ready workforce missions: "+str(s["missions"])+"\n\nRecommended next step\n"+next_step(s,prev)+"\n\nEnquiries are not sales. Social posts and external marketing emails require separately connected and authorised channels.\nClient login: "+site+"/portal/access\n")
     if public:body+="Your public campaign page: "+site+"/campaign/"+str(public_id)+"\n"
     try:
         from . import tenant_social
         if tenant_social.enabled():
             social=tenant_social.totals(t,day)
             body+="\nSOCIAL DISTRIBUTION\nProvider-confirmed posts today: "+str(social["published"])+"\nUncertain or pending review: "+str(social["review"])+"\nPosts with measured engagement (latest available, up to 30): "+str(social["observed_posts"])+"\n"
-            for k in ("reactions","comments","shares"):
-                body+=k.title()+": "+str(social[k])+"\n"
+            if social["observed_posts"]:
+                for k in ("reactions","comments","shares"):
+                    body+=k.title()+": "+(str(social[k]) if social.get(k) is not None else "unavailable")+"\n"
+            else:
+                body+="No engagement measurements available yet.\n"
+            if social["review"]:
+                body+="Check pending items on the network before retrying to avoid a duplicate post.\n"
             body+="These are partial observed engagement counts, not reach, sales or attributed conversions. Unavailable metrics are not zero.\n"
+        else:
+            body+="\nNo connected social reporting available. Check native analytics for posts made directly.\n"
     except Exception:
         body+="\nSocial reporting currently unavailable. No results inferred.\n"
     accepted=await asyncio.to_thread(send_mail,dest,"Your VAYRAI daily business report — "+day,body)

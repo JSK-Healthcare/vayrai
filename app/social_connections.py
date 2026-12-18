@@ -87,9 +87,16 @@ def catalog(data,more,instagram,youtube=(),threads=(),tenant_id=None):
             ready=test or net.ready(name)
             observed=checked.get(name)
             status="Identity verified within 24 hours" if observed else "Ready to verify" if ready else "Awaiting app configuration or approval"
+            private_post = False
+            if name=="TikTok":
+                from . import tiktok_post
+                private_post = tiktok_post.production_pilot(tenant_id)
             if test:
                 status="Private sandbox · "+status
-            rows.append(dict(name=name,icon=item["icon"],status=status,ready=ready,connected=0,sandbox=test,
+            elif name=="TikTok":
+                status+=(" · Private video review available" if private_post else
+                         " · Login Kit verifies identity only. Direct Post is unavailable.")
+            rows.append(dict(name=name,icon=item["icon"],status=status,ready=ready,connected=0,sandbox=test,private_post=private_post,
                              requirement=REQUIREMENTS[name],anchor=name.lower(),implemented=ready or bool(observed),
                              identity_check=True,observed=observed))
             continue

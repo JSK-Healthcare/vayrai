@@ -1,5 +1,5 @@
-"""Single-use, private TikTok video review for the verified JSK sandbox account."""
-import time, secrets
+"""Single-use, private TikTok video review for the verified JSK account."""
+import time, secrets, os
 from urllib.parse import urlencode, urlsplit
 import httpx
 from . import tenant_social as base, network_identity as net, pilot_access
@@ -11,10 +11,37 @@ LIMIT = 16*1024*1024
 
 def require(ok):
     if not ok:
-        raise ValueError("TikTok sandbox check failed")
+        raise ValueError("TikTok private review check failed")
+
+def production_pilot(tenant):
+    """A separate Direct Post approval is mandatory even with live Login Kit."""
+    return bool(tenant == TENANT and pilot_access.enabled() and net.ready("TikTok")
+                and os.getenv("TIKTOK_PRIVATE_DIRECT_POST_APPROVED") == "true"
+                and not net.sandbox(tenant,"TikTok"))
+
 
 def gate():
-    require(net.sandbox(TENANT,"TikTok") and "TikTok" in net.listing(TENANT))
+    sandbox = net.sandbox(TENANT,"TikTok")
+    require((sandbox or production_pilot(TENANT)) and "TikTok" in net.listing(TENANT))
+    return "SANDBOX_" if sandbox else ""
+
+
+def binding(prefix):
+    # Never reuse a sandbox grant after switching environments or accounts.
+    name = "TikTok-sandbox" if prefix else "TikTok"
+    with base.store() as c:
+        row = c.execute("SELECT evidence FROM network_checks WHERE tenant=? AND network=? AND expires>?",
+                        (TENANT,name,int(time.time()))).fetchone()
+    require(row)
+    uid = base.decode(TENANT,"check:"+name,row[0])["id"]
+    return {"mode":name,"client":base.hashval(net.setting("TikTok",prefix+"CLIENT_ID")),"id":uid}
+
+
+def checked_session(browser,nonce,stage):
+    prefix = gate()
+    saved = session(browser,nonce,stage)
+    require(saved.get("binding")==binding(prefix))
+    return prefix, saved
 
 def session(browser,nonce,stage,data=None):
     require(base.valid_nonce(browser) and base.valid_nonce(nonce))
@@ -32,10 +59,10 @@ def session(browser,nonce,stage,data=None):
         return base.decode(TENANT,stage,row[0])
 
 def start():
-    gate()
+    prefix=gate()
     browser,state=secrets.token_urlsafe(32),secrets.token_urlsafe(32)
-    session(browser,state,"login",{})
-    args=dict(client_key=net.setting("TikTok","SANDBOX_CLIENT_ID"),scope="video.publish",
+    session(browser,state,"login",{"binding":binding(prefix)})
+    args=dict(client_key=net.setting("TikTok",prefix+"CLIENT_ID"),scope="video.publish",
               state="post_"+state,response_type="code",redirect_uri=net.callback("TikTok"))
     return net.PROVIDERS["TikTok"][0]+"?"+urlencode(args),browser
 
@@ -55,21 +82,18 @@ async def creator(h,token):
 async def connect(browser,state,code):
     gate()
     require(state.startswith("post_") and 0<len(code)<=4096)
-    session(browser,state[5:],"login")
+    prefix,saved=checked_session(browser,state[5:],"login")
     async with httpx.AsyncClient(timeout=15,trust_env=False) as h:
         auth=base.result(await h.post(net.PROVIDERS["TikTok"][1],data=dict(
-            client_key=net.setting("TikTok","SANDBOX_CLIENT_ID"),
-            client_secret=net.setting("TikTok","SANDBOX_CLIENT_SECRET"),code=code,
+            client_key=net.setting("TikTok",prefix+"CLIENT_ID"),
+            client_secret=net.setting("TikTok",prefix+"CLIENT_SECRET"),code=code,
             grant_type="authorization_code",redirect_uri=net.callback("TikTok"))))
         require("video.publish" in auth["scope"].split(","))
-        with base.store() as c:
-            row=c.execute("SELECT evidence FROM network_checks WHERE tenant=? AND network=? AND expires>?",
-                (TENANT,"TikTok-sandbox",int(time.time()))).fetchone()
-        require(row and base.decode(TENANT,"check:TikTok-sandbox",row[0])["id"]==auth["open_id"])
+        require(saved["binding"]["id"]==auth["open_id"])
         token=auth["access_token"]
         info=await creator(h,token)
     nonce=secrets.token_urlsafe(32)
-    session(browser,nonce,"consent",{"token":token})
+    session(browser,nonce,"consent",{"token":token,"binding":saved["binding"]})
     return info,nonce
 
 def duration(video):
@@ -110,7 +134,8 @@ async def publish(browser,f,video):
     gate()
     require(f.get("consent")=="yes")
     seconds=duration(video)
-    token=session(browser,f["nonce"],"consent")["token"]
+    _,saved=checked_session(browser,f["nonce"],"consent")
+    token=saved["token"]
     async with httpx.AsyncClient(timeout=45,trust_env=False,follow_redirects=False) as h:
         post=metadata(f,await creator(h,token),seconds)
         size=len(video)
@@ -122,12 +147,12 @@ async def publish(browser,f,video):
             "Content-Type":"video/mp4","Content-Range":f"bytes 0-{size-1}/{size}"})
         require(result.status_code==201)
         nonce=secrets.token_urlsafe(32)
-        session(browser,nonce,"status",dict(token=token,publish_id=init["publish_id"]))
+        session(browser,nonce,"status",dict(token=token,publish_id=init["publish_id"],binding=saved["binding"]))
         return nonce
 
 async def status(browser,nonce):
     gate()
-    saved=session(browser,nonce,"status")
+    _,saved=checked_session(browser,nonce,"status")
     async with httpx.AsyncClient(timeout=15,trust_env=False) as h:
         data=await api(h,saved["token"],"status/fetch",{"publish_id":saved["publish_id"]})
     if data["status"] in ("PUBLISH_COMPLETE","FAILED"):

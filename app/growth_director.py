@@ -20,16 +20,6 @@ ROLES = (
     ("director", "Growth Director", "Prioritise the next experiment and check safeguards"),
 )
 
-TOPICS = (
-    ("Stop losing customer enquiries", "An enquiry is not a sale. Start by making sure every form reaches a real inbox, that an acknowledgement is accurate and that follow-up respects consent.", "lead_capture"),
-    ("What to automate first", "Start with repetitive handoffs and reliable lead routing. Keep pricing, promises, spending and sensitive customer decisions under human oversight.", "operations"),
-    ("A practical content workflow", "One well-researched business question can become a helpful article, a short video outline and platform-specific posts. Review claims before publication.", "content"),
-    ("Measure the value of automation", "Track enquiries, qualified leads, booked appointments and service costs separately. Treat any projected revenue as an assumption, not a result.", "measurement"),
-    ("Make business assessments actionable", "A useful assessment should define the current workflow, identify evidence gaps and recommend a small test that a team can actually measure.", "assessment"),
-    ("Build reliable follow-up", "Customer follow-up works best when communications are relevant, permission-based, easy to stop and routed to a real person when needed.", "follow_up"),
-    ("Human oversight for AI agents", "AI can accelerate research and drafting, while access permissions, approval trails and emergency stops protect customers and brand trust.", "governance"),
-)
-
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS growth_director_cycles(
   run_day TEXT PRIMARY KEY,
@@ -73,7 +63,9 @@ def facts(conn):
             "verified_receipts_gross_usd":round(total_usd,2), "consented_assessment_requests":int(opted_in)}
 
 def plan(day, data):
-    topic, body, key = TOPICS[datetime.fromisoformat(day).date().toordinal() % len(TOPICS)]
+    from . import editorial
+    drafts = editorial.drafts(day)
+    topic = drafts[0][1]
     audience = "US-focused small service businesses (hypothesis; not a verified audience)"
     if data["recorded_audit_requests"] < 10:
         priority = "Improve the clarity and usefulness of the free assessment before making traffic or conversion claims."
@@ -90,13 +82,6 @@ def plan(day, data):
         {"agent": "lifecycle", "task": "Draft a helpful opted-in onboarding message and an opt-out-safe follow-up"},
         {"agent": "analytics", "task": "Collect only real, consented first-party engagement and verified subscription outcomes"},
         {"agent": "director", "task": priority},
-    ]
-    drafts = [
-        ("website", topic, body + " VAYRAI offers a free preliminary business assessment to help you choose a practical first step. Explore /assessment. This draft has not been published as a blog article."),
-        ("linkedin", topic + " | A practical idea for growing businesses", body + " What part of your enquiry workflow would you improve first? Explore VAYRAI's free assessment at https://vayrai.com/assessment. Draft only."),
-        ("youtube", "60-second demonstration: " + topic, "Video outline: 1. Explain the real business problem. 2. Demonstrate a supported VAYRAI planning capability using synthetic examples. 3. State limitations clearly. 4. Invite viewers to a free assessment. Script only; no video created."),
-        ("short_video", "One practical growth tip", "Opening hook: " + topic + ". Show a simple, verifiable workflow diagram. Explain one improvement, add subtitles and link to the free assessment. Draft only; no video created."),
-        ("email", "A practical automation checklist", "For recipients who explicitly opted in only: " + body + " Offer the free assessment and a working unsubscribe link. Draft only; no email sent."),
     ]
     return audience, topic, recommendations, drafts
 

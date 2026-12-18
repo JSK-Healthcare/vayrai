@@ -42,8 +42,28 @@ def setting(name, key):
     return os.getenv(name.upper()+"_"+key, "").strip()
 
 
+def tiktok_collision():
+    return any(setting("TikTok", key) and setting("TikTok", key) == setting("TikTok", "SANDBOX_"+key)
+               for key in ("CLIENT_ID","CLIENT_SECRET"))
+
+
+def tiktok_status():
+    if tiktok_collision():
+        return "Blocked. Sandbox and production credentials overlap"
+    if not (setting("TikTok","CLIENT_ID") and setting("TikTok","CLIENT_SECRET")):
+        return "Production Login Kit credentials missing. Publishing unavailable"
+    if not ready("TikTok"):
+        return "Confirm production Login Kit approval and the workspace connection settings"
+    from . import tiktok_post
+    if tiktok_post.production_pilot(tiktok_post.TENANT):
+        return "Login Kit configured. Private pilot requires creator consent. Public posts disabled"
+    return "Production identity connection available. Direct Post is separate and remains disabled"
+
+
 def ready(name):
     if name not in PROVIDERS or not base.enabled():
+        return False
+    if name == "TikTok" and tiktok_collision():
         return False
     if name == "WhatsApp" and not (re.fullmatch(r"v\d{2}\.0", os.getenv("META_GRAPH_VERSION",""))
                                     and base.valid_id(setting(name,"LOGIN_CONFIG_ID"))):
@@ -163,7 +183,9 @@ async def verify(name, code, payload):
             return data
 
         if name == "TikTok":
-            data = await read("https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name")
+            if "scope" in result and "user.info.basic" not in str(result["scope"]).split(","):
+                raise ValueError("TikTok identity scope missing")
+            data = await read("https://open.tiktokapis.com/v2/user/info/?fields=open_id")
             if data.get("error",{}).get("code","ok") != "ok":
                 raise ValueError
             uid = data["data"]["user"]["open_id"]

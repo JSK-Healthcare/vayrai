@@ -86,6 +86,9 @@ def render(p,background=None,background_source=None):
     try:
         with tempfile.TemporaryDirectory() as td:
             work=Path(td);assets={}
+            if p.get("official") and "story" in p:
+                from . import brand_studio
+                return brand_studio.pack(p["story"],work,background,background_source,LIMIT)
             for name,size in SIZES.items():
                 assets[name+".png"]=png(scene(size,p["brand"],*p["scenes"][0],official=p["official"],background=background))
             assets["vertical-motion.mp4"]=motion(p,work,background)
@@ -108,7 +111,10 @@ def private_plan(c,t,post):
     r=c.execute("SELECT topic,audience FROM studio_posts WHERE tenant_id=? AND id=? AND state IN ('draft','approved','calendar_planned')",(t["id"],post)).fetchone()
     if not r:raise ValueError("Unknown private draft")
     return plan(t["business"],r["topic"],r["audience"])
-def brand_plan():return plan("VAYRAI","AI-powered business growth","Business leaders",True)
+def brand_plan(day=None):
+    from . import editorial, nextgen
+    s = editorial.story(day or nextgen.day())
+    return {**plan("VAYRAI",s["question"],"Small business owners",True), "story":s}
 
 async def daily(db,day):
     """One private public-brand production pack per day; safe local fallback."""
@@ -127,7 +133,7 @@ async def daily(db,day):
         try:bg=await neural_media.generate(db);source=neural_media.MODEL
         except (ValueError,OSError,RuntimeError,TimeoutError, __import__("httpx").HTTPError):
             print("VAYRAI_CREATIVE neural_background_unavailable",flush=True)
-    data,manifest=await asyncio.to_thread(render,brand_plan(),bg,source)
+    data,manifest=await asyncio.to_thread(render,brand_plan(day),bg,source)
     with db() as c:
         if autonomy.emergency_stopped(c):return None
     with tempfile.NamedTemporaryFile(dir=dest,delete=False) as f:
@@ -159,7 +165,7 @@ async def verify_neural_upgrade(db):
         with db() as c:
             if autonomy.emergency_stopped(c) or not commercial_growth.reserve_once(c,"creative:upgrade:"+day):return
         bg=await neural_media.generate(db)
-        data,manifest=await asyncio.to_thread(render,brand_plan(),bg,neural_media.MODEL)
+        data,manifest=await asyncio.to_thread(render,brand_plan(day),bg,neural_media.MODEL)
         with db() as c:
             if autonomy.emergency_stopped(c):return
         with tempfile.NamedTemporaryFile(dir=dest,delete=False) as f:

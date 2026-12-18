@@ -599,9 +599,13 @@ async def assessment_completed(request:Request):
     if request.headers.get("origin") not in {SITE,"https://www.vayrai.com","https://vayrai.com"}:raise HTTPException(403,"Same-site request required")
     throttle(request,"assessment-completed",10)
     visitor=request.cookies.get("va_assessment_visitor","")
-    if not growth.visitor_ok(visitor):visitor=growth.new_visitor()
-    with db() as c:customer_success.record(c,"assessment_completed",visitor)
-    response.set_cookie("va_assessment_visitor",visitor,httponly=True,secure=os.getenv("APP_ENV")=="production",samesite="lax",max_age=30*86400)
+    if not growth.visitor_ok(visitor):
+        visitor=growth.new_visitor()
+        response.set_cookie("va_assessment_visitor",visitor,httponly=True,secure=os.getenv("APP_ENV")=="production",samesite="lax",max_age=30*86400)
+    try:
+        with db() as c:customer_success.record(c,"assessment_completed",visitor)
+    except Exception:
+        print("VAYRAI_ASSESSMENT completion_unavailable",flush=True)
     return response
 
 @app.get("/subscription", response_class=HTMLResponse)
@@ -648,18 +652,23 @@ async def legacy_plans(request: Request):
 
 def tracked_landing(request,template,**context):
     # International privacy default: no measurement cookies or A/B event until opt-in.
-    if database_backend() in ("postgres_stage","postgres_pilot","postgres_commercial") or request.cookies.get('va_analytics_consent') != 'yes':
+    if database_backend() in ("postgres_stage","postgres_pilot") or request.cookies.get('va_analytics_consent') != 'yes':
         return page(template,request,variant='A',**context)
     visitor=request.cookies.get('va_vid')
     if not growth.visitor_ok(visitor):
         visitor=growth.new_visitor()
     variant=request.cookies.get('va_home_variant')
-    with db() as c:
-        if variant not in ('A','B'):
-            variant=growth.choose_variant(c,visitor)
-        growth.add_event(c,'landing_view',visitor,variant=variant,experiment=growth.EXPERIMENT)
+    try:
+        with db() as c:
+            if variant not in ('A','B'):
+                variant=growth.choose_variant(c,visitor)
+            growth.add_event(c,'landing_view',visitor,variant=variant,experiment=growth.EXPERIMENT)
+    except Exception:
+        print("VAYRAI_LANDING measurement_unavailable",flush=True)
+        variant="A"
     response=page(template,request,variant=variant,**context)
     secure=os.getenv('APP_ENV')=='production'
+    response.headers["Cache-Control"]="private, no-store"
     response.set_cookie('va_vid',visitor,max_age=60*60*24*30,httponly=True,secure=secure,samesite='lax')
     response.set_cookie('va_home_variant',variant,max_age=60*60*24*30,httponly=True,secure=secure,samesite='lax')
     return response
@@ -707,11 +716,22 @@ async def set_ga4_preference(request:Request,choice:str=Form(...)):
     return response
 
 @app.post('/preferences/analytics')
-async def set_analytics_preference(request: Request, choice: str = Form(...)):
+async def set_analytics_preference(request: Request, choice: str = Form(...), assessment_source: str = Form("")):
+    from .editorial import SOURCES
+    if not public_audit_origin(request):
+        raise HTTPException(403,"Same-site preference required")
     if choice not in ('accept','decline'):
         raise HTTPException(422,'Invalid analytics preference')
-    response=RedirectResponse('/',status_code=303)
+    destination="/"
+    if assessment_source in SOURCES or assessment_source=="unattributed":
+        destination="/assessment"
+        if choice=="accept" and assessment_source in SOURCES:
+            destination+="?src="+assessment_source
+    response=RedirectResponse(destination,status_code=303)
+    response.headers["Cache-Control"]="no-store"
     if choice=='accept':
+        if not growth.visitor_ok(request.cookies.get("va_vid","")):
+            response.set_cookie("va_vid",growth.new_visitor(),httponly=True,secure=os.getenv("APP_ENV")=="production",samesite="lax",max_age=30*86400)
         response.set_cookie('va_analytics_consent','yes',httponly=True,secure=os.getenv('APP_ENV')=='production',samesite='lax',max_age=60*60*24*180)
         response.set_cookie('va_analytics_preference','yes',httponly=True,secure=os.getenv('APP_ENV')=='production',samesite='lax',max_age=60*60*24*180)
     else:
@@ -1623,7 +1643,7 @@ async def tiktok_review_callback(request,state,code):
     try:
         info,nonce=await tk.connect(request.cookies.get(tk.COOKIE),state,code)
     except Exception:
-        return page("message.html",request,title="TikTok Direct Post unavailable",message="Check that the verified sandbox account can post privately and authorise video publishing. No video was sent.")
+        return page("message.html",request,title="TikTok Direct Post unavailable",message="Check the pilot account, private visibility and separate video publishing permission. No video was sent.")
     return page("tiktok_review.html",request,creator=info,nonce=nonce)
 
 
@@ -2790,7 +2810,24 @@ async def welcome_home(request:Request):
 
 @app.get("/assessment",response_class=HTMLResponse)
 async def free_assessment(request:Request):
-    return page("assessment.html",request,fields=assessment.FIELDS,labels=ASSESSMENT_LABELS,assessment_ai_ready=assessment.ready(),assessment_provider_name={"groq":"Groq","router":"an enabled provider from Groq, Google Gemini, OpenRouter or Cloudflare (up to two providers per request)","openai":"OpenAI"}.get(assessment.provider(),"configured provider"))
+    from .editorial import SOURCES
+    src=request.query_params.get("src","")
+    source=src if src in SOURCES else "unattributed"
+    response=page("assessment.html",request,assessment_source=source,fields=assessment.FIELDS,labels=ASSESSMENT_LABELS,assessment_ai_ready=assessment.ready(),assessment_provider_name={"groq":"Groq","router":"an enabled provider from Groq, Google Gemini, OpenRouter or Cloudflare (up to two providers per request)","openai":"OpenAI"}.get(assessment.provider(),"configured provider"))
+    if customer_success.enabled() and request.cookies.get("va_analytics_consent")=="yes":
+        visitor=request.cookies.get("va_assessment_visitor","")
+        try:
+            if not growth.visitor_ok(visitor):
+                visitor=growth.new_visitor()
+            with db() as c:
+                customer_success.entry(c,visitor,source)
+            if not request.cookies.get("va_assessment_visitor")==visitor:
+                response.set_cookie("va_assessment_visitor",visitor,httponly=True,secure=os.getenv("APP_ENV")=="production",samesite="lax",max_age=30*86400)
+        except Exception:
+            print("VAYRAI_ASSESSMENT entry_unavailable",flush=True)
+    response.headers["Cache-Control"]="private, no-store"
+    return response
+
 
 @app.post("/assessment/research")
 async def assessment_research(request:Request,website:str=Form(...),competitor:str=Form(""),consent:str=Form("")):
@@ -3296,12 +3333,14 @@ async def commercial_dashboard(request:Request):
     with db() as c:
         result=commercial_growth.snapshot(c,include_referrals=database_backend()=="postgres_commercial")
         success_metrics=customer_success.snapshot(c) if customer_success.enabled() else None
+        from . import distribution_report
+        distribution=distribution_report.snapshot(c,customer_success.utc())
         agent_execution=omni3_execution.summary(c)
         independent_models=omni3_models.summary(c)
         integrations=omni3_integrations.current(c)
         omni4_report=omni4.read_draft(c,omni4.CHANNEL)
         drafts=[dict(x) for x in c.execute("SELECT run_day,headline,body FROM growth_director_drafts WHERE (channel='ai_review' OR channel LIKE 'os_%') AND channel NOT LIKE 'os_agent3_%' AND channel NOT LIKE 'os_model3_%' ORDER BY run_day DESC,channel LIMIT 30")]
-    return JSONResponse({"metrics":result,"customer_success":success_metrics,"agent_execution":agent_execution,"independent_models":independent_models,"integrations":integrations,"omni4":omni4_report,"ai_campaign_drafts":drafts,"media_day":nextgen.day() if (brand_media.root()/nextgen.day()/"campaign.mp4").is_file() else None,"billing_ready":payment_ready(),"worker_enabled":workforce.ready(),"note":"Gross receipts are not net revenue. MRR is an estimate. No personal details or provider identifiers."},headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow"})
+    return JSONResponse({"metrics":result,"distribution":distribution,"customer_success":success_metrics,"agent_execution":agent_execution,"independent_models":independent_models,"integrations":integrations,"omni4":omni4_report,"ai_campaign_drafts":drafts,"media_day":distribution["day"] if distribution["assets"] else None,"billing_ready":payment_ready(),"worker_enabled":workforce.ready(),"note":"Gross receipts are not net revenue. MRR is an estimate. No personal details or provider identifiers."},headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow"})
 
 @app.get("/growth-scorecard",response_class=HTMLResponse)
 async def growth_scorecard_public(request:Request):
