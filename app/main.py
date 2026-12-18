@@ -1478,9 +1478,10 @@ async def tenant_autopilot_page(request:Request,token:str=""):
     with db() as c:
         if not tenant_autopilot.eligible(c,t["id"]):raise HTTPException(404,"Autopilot unavailable")
         cfg=tenant_autopilot.settings(c,t["id"])
-        stats=tenant_autopilot.stats(c,t["id"],now().date().isoformat())
+        summary=tenant_autopilot.executive_summary(c,t["id"],now().date().isoformat())
+        stats=summary["activity"]
         intake=omni2.intake_enabled(c,t["id"])
-    return page("tenant_autopilot.html",request,token=token,tenant=t,cfg=cfg,stats=stats,intake=intake,industries=workforce.INDUSTRIES)
+    return page("tenant_autopilot.html",request,token=token,tenant=t,cfg=cfg,stats=stats,summary=summary,intake=intake,industries=workforce.INDUSTRIES)
 
 @app.post("/portal/autopilot")
 async def tenant_autopilot_settings(request:Request,token:str=Form(...),industry:str=Form(...),run:str=Form(""),reports:str=Form(""),publish:str=Form(""),ack:str=Form(""),models:str=Form("")):
