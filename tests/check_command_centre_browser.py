@@ -19,7 +19,7 @@ with sync_playwright() as p:
         page.locator("#vc-period").select_option("90")
         expect(page.locator("#vc-leads")).to_have_text("144")
         expect(page.locator("#vc-bars > div")).to_have_count(12)
-        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"),width
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"),(width,page.evaluate("""() => [...document.querySelectorAll(\'body *\')].filter(e=>e.getBoundingClientRect().right>innerWidth+2&&getComputedStyle(e).position!==\'absolute\').slice(0,15).map(e=>[e.tagName,e.className.toString(),Math.round(e.getBoundingClientRect().right)])"""))
         for selector in (".vc-hero",".vc-strip",".vc-grid",".vc-bottom",".vc-panel"):
             for loc in page.locator(selector).all():
                 box=loc.bounding_box()
