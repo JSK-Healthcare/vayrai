@@ -1,0 +1,26 @@
+name: Command centre production recheck
+on:
+  push:
+    branches: [production-qa-command-centre-20261219]
+permissions:
+  contents: read
+jobs:
+  live-responsive-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VAYRAI_QA_ORIGIN: https://www.vayrai.com
+      VAYRAI_QA_RELEASE: 75af58927392bc1b4e9a2868ed348613b44bb9de
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install httpx playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python tests/check_website_visual_quality.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: command-centre-production-evidence
+          path: visual-qa/
