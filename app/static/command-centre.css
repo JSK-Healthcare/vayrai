@@ -8,3 +8,17 @@ body:has(.vc-home){background:#04111e;color:#f4f9ff}body:has(.vc-home) main#main
 /* Keep decorative orbital artwork within its own viewport; never clip controls. */
 .vc-hero-art{overflow:hidden;max-width:100%}.vc-hero-copy,.vc-heading>div,.vc-footer>*,.vc-footer-links,.vc-resources{min-width:0;max-width:100%}.vc-hero-art .vc-art-label{bottom:0}
 @media(max-width:700px){.vc-hero,.vc-grid,.vc-bottom{grid-template-columns:minmax(0,1fr)}.vc-hero-media{min-width:0;max-width:100%}.vc-hero-art{width:100%}.vc-hero h1{overflow-wrap:anywhere}.vc-heading .vc-badge{white-space:normal;max-width:100%}.vc-nav{flex-wrap:wrap}.vc-footer-links,.vc-resources,.vc-footer-details{overflow-wrap:anywhere}}
+
+/* Prominent brand promise and concise capability overview. */
+.vc-home .vc-hero h1{font-size:clamp(2.75rem,5.5vw,5.35rem);line-height:1.02;letter-spacing:-.06em}
+.vc-home .vc-hero-support{font-size:.91rem;color:#8cd3d5;margin-top:10px}
+.vc-capabilities{margin:0 0 44px;scroll-margin-top:24px}
+.vc-capabilities .vc-heading p{font-size:.94rem;margin-top:8px}
+.vc-cap-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.vc-cap-card{min-width:0;border:1px solid #28586b;border-radius:12px;background:linear-gradient(145deg,#12384b,#071d2d 68%);padding:17px 16px;display:grid;align-content:start;gap:8px}
+.vc-cap-icon{color:#71f4e9;font-size:1.45rem;line-height:1;display:block}
+.vc-cap-card h3{font-size:1rem;color:#f4fdff;letter-spacing:-.02em;line-height:1.3}
+.vc-cap-card p{font-size:.82rem;line-height:1.55;color:#b7d0de}
+.vc-home .vc-cap-note{font-size:.72rem;margin-top:12px;line-height:1.6}
+@media(max-width:1050px){.vc-cap-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.vc-home .vc-hero h1{font-size:clamp(2.6rem,9vw,4rem)!important}.vc-cap-grid{grid-template-columns:minmax(0,1fr)}.vc-cap-card{padding:15px;gap:6px}.vc-capabilities{margin-bottom:32px}}
