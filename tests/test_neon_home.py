@@ -10,7 +10,10 @@ def test_neon_home_reference(tmp_path,monkeypatch):
     with TestClient(main.app) as c:
         r=c.get("/")
         assert r.status_code==200
-        assert "Your business." in r.text and "Powered by AI." in r.text
+        assert "AI-powered<br><span>business growth</span>" in r.text
+        assert r.text.count('class="vc-cap-card"')==8
+        assert "Autonomous content creation" in r.text and "Social media management" in r.text
+        assert "Daily executive reporting" in r.text and "Publishing, replies, outreach and spending require" in r.text
         assert r.text.count("data-department=")==10
         assert r.text.count("data-stage=")==5
         assert 'id="vc-goal"' in r.text and 'id="vc-period"' in r.text

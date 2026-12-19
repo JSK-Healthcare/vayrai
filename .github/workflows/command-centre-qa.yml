@@ -1,7 +1,7 @@
 name: Interactive command centre QA
 on:
   push:
-    branches: [interactive-command-centre-20261219]
+    branches: [interactive-command-centre-20261219, homepage-capabilities-20261219]
 permissions:
   contents: read
 jobs:
