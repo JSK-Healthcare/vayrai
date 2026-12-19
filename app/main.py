@@ -248,6 +248,8 @@ async def visibility_lifespan(app_instance):
                 tasks.append(asyncio.create_task(mastodon_posts.startup()))
                 tasks.append(asyncio.create_task(mastodon_client.startup()))
                 tasks.append(asyncio.create_task(tenant_social.loop(db)))
+                from . import youtube_publishing
+                tasks.append(asyncio.create_task(youtube_publishing.loop(yt_workspace_eligible)))
                 tasks.append(asyncio.create_task(tenant_social_extra.run(db)))
             if pilot_access.enabled():
                 print("VAYRAI_JSK_CLIENT_READY "+json.dumps(pilot_access.self_check()),flush=True)
@@ -286,7 +288,7 @@ async def security_headers(request: Request, call_next):
         allowed_posts={"/subscribe","/checkout/resume","/paypal/webhook","/portal/access",
                        "/portal/workforce/action","/internal/workforce/tick",
                        "/portal/pause","/preferences/analytics","/preferences/ga4","/owner/access","/newsletter","/newsletter/confirm","/assessment/completed","/assessment/research","/portal/first-step","/website-audit","/internal/pilot/jsk/baseline","/pilot/jsk/signup","/portal/autopilot","/portal/onboarding","/portal/onboarding/activate","/portal/evidence","/portal/growth-workbench","/portal/reporting/google/start","/portal/reporting/remove","/portal/commerce/verify","/portal/social/start","/portal/social/select","/portal/social/manage","/portal/social/bluesky/connect","/portal/social/linkedin/start","/portal/social/linkedin/select","/portal/social/extra/manage","/portal/social/instagram/verify","/portal/social/youtube/start","/portal/social/youtube/remove","/portal/social/threads/start","/portal/social/threads/remove","/portal/social/channel","/portal/social/identity","/portal/social/channel/send","/portal/social/mastodon/start","/portal/social/mastodon/finish"}
-        allowed_posts.update({"/portal/social/tiktok/start","/portal/social/tiktok/submit"})
+        allowed_posts.update({"/portal/social/youtube/studio","/portal/social/tiktok/start","/portal/social/tiktok/submit"})
         if omni2.enabled():
             allowed_posts.update({"/portal/nexus/knowledge","/portal/omni/action","/portal/growth","/portal/operations","/portal/studio/draft","/portal/studio/review","/portal/studio/local-pack","/portal/studio/render-media","/portal/nexus/action","/portal/omni2/intake"})
             if os.getenv("OMNI2_CRM_INTAKE_ENABLED")=="true" and re.fullmatch(r"/lead/[A-Za-z0-9_-]{12,64}",request.url.path):allowed_posts.add(request.url.path)
@@ -310,7 +312,7 @@ async def security_headers(request: Request, call_next):
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
-    if request.url.path.startswith("/portal/social/tiktok/") or request.url.path=="/portal/social/identity/tiktok/callback":
+    if request.url.path.startswith(("/portal/social/tiktok/","/portal/social/youtube/")) or request.url.path=="/portal/social/identity/tiktok/callback":
         response.headers["Content-Security-Policy"] += "; media-src 'self' blob:"
         response.headers["Cache-Control"]="private, no-store"
         response.headers["Referrer-Policy"]="no-referrer"
@@ -1804,6 +1806,53 @@ async def subscriber_threads_remove(request:Request,token:str=Form(...)):
     except ValueError:raise HTTPException(422,"Identity storage unavailable") from None
     return RedirectResponse("/portal/social?token="+quote(token),status_code=303)
 
+def yt_workspace_eligible(t):
+    with db() as c:
+        return tenant_autopilot_eligible(c,t)
+
+
+@app.post("/portal/social/youtube/studio")
+async def youtube_studio(request:Request):
+    from . import youtube_publishing as studio
+    social_origin(request)
+    throttle(request,"youtube-studio",45)
+    if not request.headers.get("content-length","").isdigit() or int(request.headers["content-length"]) > studio.LIMIT+65536:
+        raise HTTPException(413,"Maximum 32 MiB per MP4")
+    async with request.form(max_files=1,max_fields=20,max_part_size=32768) as f:
+        token=f.get("token","")
+        action,ref,item=f.get("action","open"),f.get("ref",""),f.get("item","")
+        cleanup=action in ("open","pause","disconnect","cancel","stop")
+        t=(portal_tenant(token) if cleanup else nexus_tenant(token))["id"]
+        if not cleanup and not yt_workspace_eligible(t):
+            raise HTTPException(403,"Inactive workspace")
+        message=""
+        try:
+            if action=="connect":
+                studio.require(f.get("consent")==studio.NOTICE)
+                url,browser=studio.start(t)
+                response=page("tenant_youtube_continue.html",request,authorise_url=url,publishing=True)
+                response.set_cookie(studio.COOKIE,browser,max_age=900,secure=True,httponly=True,samesite="lax",path="/")
+                return response
+            if action=="preview":
+                from fastapi.responses import Response
+                return Response(studio.preview(t,ref,item),media_type="video/mp4",headers={"X-Content-Type-Options":"nosniff"})
+            if action=="disconnect":
+                message="Disconnected locally. Check Google Account permissions."
+                if await studio.disconnect(t,ref):
+                    message="Disconnected and revoked at Google."
+            elif action=="check":
+                await studio.monitor(t,ref)
+            elif action in ("video","reply"):
+                media=await f["file"].read(studio.LIMIT+1) if action=="video" else None
+                studio.draft(t,ref,f,media)
+            elif action!="open":
+                studio.control(t,ref,action,item,f.get("consent")==studio.NOTICE)
+        except Exception:
+            message=message or "Action could not be completed. Check the connection, approval, file and UTC schedule, then reopen this page."
+        view=studio.dashboard(t)
+        return page("youtube_studio.html",request,token=token,studio=view,notice=studio.NOTICE,message=message)
+
+
 @app.post("/portal/social/youtube/start")
 async def subscriber_youtube_start(request:Request,token:str=Form(...)):
     from . import youtube_identity as yt
@@ -1821,6 +1870,16 @@ async def subscriber_youtube_start(request:Request,token:str=Form(...)):
 async def subscriber_youtube_callback(request:Request,state:str="",code:str="",error:str=""):
     from . import youtube_identity as yt
     throttle(request,"youtube-callback",10)
+    if state.startswith("pub_"):
+        from . import youtube_publishing as studio
+        try:
+            await studio.finish(state,request.cookies.get(studio.COOKIE,""),"" if error else code,yt_workspace_eligible)
+            message="Channel connected. Reopen YouTube Studio in your private workspace to review content."
+        except Exception:
+            message="Publishing was not connected. Check Google permissions and start again in the workspace."
+        response=page("message.html",request,title="YouTube publishing",message=message)
+        response.delete_cookie(studio.COOKIE,path="/",secure=True,httponly=True,samesite="lax")
+        return response
     try:
         t,verifier=yt.take(state,request.cookies.get(yt.COOKIE,""))
         if error:raise ValueError("Authorisation declined")
