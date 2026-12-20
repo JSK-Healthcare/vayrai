@@ -8,7 +8,7 @@ def test_public_assessment(tmp_path,monkeypatch):
     monkeypatch.setenv("NEXUS_PUBLIC_DEMO_ONLY","true")
     with TestClient(main.app) as c:
         r=c.get("/")
-        assert r.status_code==200 and "Real business challenges" in r.text
+        assert r.status_code==200 and 'href="/assessment">Start free assessment' in r.text
         assert "Skip to content" in r.text
         a=c.get("/assessment")
         assert a.status_code==200 and "No credit card" in a.text

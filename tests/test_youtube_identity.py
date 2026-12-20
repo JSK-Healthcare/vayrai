@@ -91,3 +91,12 @@ def test_social_form_origin(origin,site,host,allowed):
     else:
         with pytest.raises(HTTPException) as exc:social_origin(r)
         assert exc.value.status_code==403
+
+
+@pytest.mark.parametrize("stage", ["token_exchange_rejected", "channel_lookup_rejected"])
+def test_verification_diagnostics_do_not_copy_provider_content(stage):
+    response = httpx.Response(403, json={"error": "private provider details"})
+    with pytest.raises(yt.IdentityCheckError) as err:
+        yt.provider_result(response, stage)
+    assert str(err.value) == err.value.reason == stage
+    assert err.value.__suppress_context__

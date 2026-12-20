@@ -1884,7 +1884,7 @@ async def subscriber_youtube_callback(request:Request,state:str="",code:str="",e
         return response
     try:
         t,verifier=yt.take(state,request.cookies.get(yt.COOKIE,""))
-        if error:raise ValueError("Authorisation declined")
+        if error:raise yt.IdentityCheckError("consent_declined")
         with db() as c:
             if not tenant_autopilot_eligible(c,t):raise ValueError("Account inactive")
         channels=await yt.exchange(code,verifier,t)
@@ -1893,8 +1893,19 @@ async def subscriber_youtube_callback(request:Request,state:str="",code:str="",e
         yt.save(t,channels)
         print("VAYRAI_YOUTUBE identity_check=passed channels="+str(len(channels)),flush=True)
         message="YouTube channel identity verified for 24 hours. Return to your private customer workspace to see the result. No video was uploaded and no access token was retained."
+    except yt.IdentityCheckError as exc:
+        print("VAYRAI_YOUTUBE identity_check=failed reason="+exc.reason,flush=True)
+        hints = {
+            "session_invalid": "Open Social accounts in your workspace and start a fresh verification in the same browser.",
+            "session_expired": "This verification session expired or was already used. Start a fresh verification in your workspace.",
+            "pilot_unavailable": "YouTube verification is unavailable for this workspace.",
+            "consent_declined": "Google permissions were declined. Start again and review the requested channel permission.",
+            "scope_missing": "Google did not grant channel read access. Start again and approve that permission.",
+            "no_channel": "Google returned no channel. Use the Google account that manages the YouTube channel.",
+        }
+        message=hints.get(exc.reason,"Google could not complete the channel check. Try again from Social accounts.")
     except Exception as exc:
-        print("VAYRAI_YOUTUBE identity_check="+type(exc).__name__,flush=True)
+        print("VAYRAI_YOUTUBE identity_check=failed reason="+type(exc).__name__,flush=True)
         message="YouTube identity could not be verified. Reopen your workspace and check permissions or try again."
     response=page("message.html",request,title="YouTube authorisation result",message=message)
     response.delete_cookie(yt.COOKIE,path="/",secure=True,httponly=True,samesite="lax")

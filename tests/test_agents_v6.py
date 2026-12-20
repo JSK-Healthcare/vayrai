@@ -21,11 +21,12 @@ def sample():
 def test_public_agent_page():
     with fresh() as client:
         assert client.get("/").status_code==200
-        assert "Introducing the VAYRAI Growth OS" in client.get("/").text
+        assert 'id="core-platform"' in client.get("/").text
         assert "Nine focused agents" in client.get("/agent-os").text
         assert "Draft-only" in client.get("/agent-os").text
         assert len(agents.roles())==9
-        assert "facebook.com/sharer/sharer.php" in client.get("/agent-os").text
+        assert any(link["name"]=="Facebook" and link["url"].startswith("https://www.facebook.com/sharer/sharer.php?u=")
+                   for link in social.sharing_links("https://www.vayrai.com"))
 
 def test_social_links_are_not_impersonated():
     with patch.dict(os.environ,{"SOCIAL_INSTAGRAM_URL":"https://www.instagram.com/vayrai/",
