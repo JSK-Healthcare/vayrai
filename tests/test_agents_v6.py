@@ -21,7 +21,7 @@ def sample():
 def test_public_agent_page():
     with fresh() as client:
         assert client.get("/").status_code==200
-        assert "Introducing the VAYRAI Growth OS" in client.get("/").text
+        assert 'id="core-platform"' in client.get("/").text
         assert "Nine focused agents" in client.get("/agent-os").text
         assert "Draft-only" in client.get("/agent-os").text
         assert len(agents.roles())==9
