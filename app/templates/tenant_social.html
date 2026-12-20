@@ -33,7 +33,8 @@
 <form method="post" action="/portal/social/tiktok/start">
 <input type="hidden" name="token" value="{{token}}">
 <p>Direct Post needs separate permission. Pilot videos are private and require your approval each time.</p>
-<button>Review a TikTok video</button>
+<button name="mode" value="publish">Review a TikTok video</button>
+{% if p.sandbox|default(false) %}<button name="mode" value="draft">Upload a TikTok draft</button><p>Drafts go to the TikTok inbox for you to finish; they are not published by VAYRAI.</p>{% endif %}
 </form>
 {% endif %}
 </section>

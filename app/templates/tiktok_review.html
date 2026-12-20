@@ -4,8 +4,8 @@
 details{margin:12px 0 0}summary{cursor:pointer;color:#52ecf5}#paste-message{color:#ffe2a3}section{min-width:0}
 </style></head><body><main><header>VAYRAI &nbsp; / &nbsp; TIKTOK PRIVATE PILOT</header>
 {% if link %}
-<section><h1>Review a TikTok video</h1><p>Connect the verified JSK Healthcare test account to request permission to publish. You will review your video and choose settings before any upload.</p>
-<p>Only private visibility is available during testing. The review expires after 15 minutes.</p>
+<section><h1>{{ "Upload a TikTok draft" if draft else "Review a TikTok video" }}</h1><p>Connect the verified JSK Healthcare test account to request {{ "draft upload" if draft else "publishing" }} permission. You will review the video before any transfer.</p>
+<p>{{ "Drafts are not posted automatically. Finish editing in the TikTok app." if draft else "Only private visibility is available during testing." }} The review expires after 15 minutes.</p>
 <a class="cta" href="{{link}}" rel="noreferrer">Continue to TikTok</a></section>
 {% elif creator %}
 <h1>Post to TikTok</h1><p>Posting as <strong>{{creator.creator_nickname}} · @{{creator.creator_username}}</strong></p>
@@ -40,6 +40,7 @@ details{margin:12px 0 0}summary{cursor:pointer;color:#52ecf5}#paste-message{colo
 <small>Processing may take a few minutes.</small></section></div></form>
 <script src="/static/tiktok-review.js?v=2" defer></script>
 {% else %}
-<section><h1>{{ {'PROCESSING':'TikTok is processing your video','PUBLISH_COMPLETE':'Private post complete','FAILED':'TikTok could not publish the video'}[result] }}</h1>
+<section><h1>{{ {'PROCESSING':'TikTok is processing your video','PUBLISH_COMPLETE':'Private post complete','FAILED':'TikTok could not complete the transfer','SEND_TO_USER_INBOX':'Draft sent to your TikTok inbox','DRAFT_PUBLISHED_BY_USER':'Draft completed in TikTok'}[result] }}</h1>
+{% if result=="SEND_TO_USER_INBOX" %}<p>Open the TikTok inbox notification to continue editing and, if you choose, publish in TikTok. VAYRAI has not published this video.</p>{% endif %}
 {% if nonce %}<p>Processing may take a few minutes. Check the status before submitting another video.</p><form method="post" action="/portal/social/tiktok/submit"><input type="hidden" name="nonce" value="{{nonce}}"><input type="hidden" name="action" value="status"><button>Check status</button></form>{% endif %}</section>
 {% endif %}</main></body></html>

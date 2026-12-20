@@ -58,11 +58,14 @@ def session(browser,nonce,stage,data=None):
         require(row)
         return base.decode(TENANT,stage,row[0])
 
-def start():
+def start(mode="publish"):
     prefix=gate()
+    require(mode in ("publish","draft"))
+    # Draft uploads are sandbox-only until separately approved for production.
+    require(mode!="draft" or prefix=="SANDBOX_")
     browser,state=secrets.token_urlsafe(32),secrets.token_urlsafe(32)
-    session(browser,state,"login",{"binding":binding(prefix)})
-    args=dict(client_key=net.setting("TikTok",prefix+"CLIENT_ID"),scope="video.publish",
+    session(browser,state,"login",{"binding":binding(prefix),"mode":mode})
+    args=dict(client_key=net.setting("TikTok",prefix+"CLIENT_ID"),scope="video.upload" if mode=="draft" else "video.publish",
               state="post_"+state,response_type="code",redirect_uri=net.callback("TikTok"))
     return net.PROVIDERS["TikTok"][0]+"?"+urlencode(args),browser
 
@@ -88,12 +91,16 @@ async def connect(browser,state,code):
             client_key=net.setting("TikTok",prefix+"CLIENT_ID"),
             client_secret=net.setting("TikTok",prefix+"CLIENT_SECRET"),code=code,
             grant_type="authorization_code",redirect_uri=net.callback("TikTok"))))
-        require("video.publish" in auth["scope"].split(","))
+        mode=saved.get("mode","publish")
+        require(mode in ("publish","draft") and (mode!="draft" or prefix=="SANDBOX_"))
+        scope="video.upload" if mode=="draft" else "video.publish"
+        require(scope in auth["scope"].split(","))
         require(saved["binding"]["id"]==auth["open_id"])
         token=auth["access_token"]
-        info=await creator(h,token)
+        # Creator info requires video.publish. Do not request it for a draft-only grant.
+        info={"draft":True,"max_video_post_duration_sec":60} if mode=="draft" else await creator(h,token)
     nonce=secrets.token_urlsafe(32)
-    session(browser,nonce,"consent",{"token":token,"binding":saved["binding"]})
+    session(browser,nonce,"consent",{"token":token,"binding":saved["binding"],"mode":mode})
     return info,nonce
 
 def duration(video):
@@ -135,6 +142,7 @@ async def publish(browser,f,video):
     require(f.get("consent")=="yes")
     seconds=duration(video)
     _,saved=checked_session(browser,f["nonce"],"consent")
+    require(saved.get("mode","publish")=="publish")
     token=saved["token"]
     async with httpx.AsyncClient(timeout=45,trust_env=False,follow_redirects=False) as h:
         post=metadata(f,await creator(h,token),seconds)
@@ -147,16 +155,42 @@ async def publish(browser,f,video):
             "Content-Type":"video/mp4","Content-Range":f"bytes 0-{size-1}/{size}"})
         require(result.status_code==201)
         nonce=secrets.token_urlsafe(32)
-        session(browser,nonce,"status",dict(token=token,publish_id=init["publish_id"],binding=saved["binding"]))
+        session(browser,nonce,"status",dict(token=token,publish_id=init["publish_id"],binding=saved["binding"],mode="publish"))
+        return nonce
+
+async def upload_draft(browser,f,video):
+    require(f.get("consent")=="yes")
+    require(3<=duration(video)<=60)
+    prefix,saved=checked_session(browser,f["nonce"],"consent")
+    require(prefix=="SANDBOX_" and saved.get("mode")=="draft")
+    token=saved["token"]
+    async with httpx.AsyncClient(timeout=45,trust_env=False,follow_redirects=False) as h:
+        size=len(video)
+        init=await api(h,token,"inbox/video/init",dict(source_info=dict(
+            source="FILE_UPLOAD",video_size=size,chunk_size=size,total_chunk_count=1)))
+        url=urlsplit(init["upload_url"])
+        require(url.scheme=="https" and url.netloc=="open-upload.tiktokapis.com")
+        result=await h.put(init["upload_url"],content=video,headers={
+            "Content-Type":"video/mp4","Content-Range":f"bytes 0-{size-1}/{size}"})
+        require(result.status_code==201)
+        nonce=secrets.token_urlsafe(32)
+        session(browser,nonce,"status",dict(token=token,publish_id=init["publish_id"],
+                  binding=saved["binding"],mode="draft"))
         return nonce
 
 async def status(browser,nonce):
     gate()
-    _,saved=checked_session(browser,nonce,"status")
+    prefix,saved=checked_session(browser,nonce,"status")
+    mode=saved.get("mode","publish")
+    require(mode in ("publish","draft") and (mode!="draft" or prefix=="SANDBOX_"))
     async with httpx.AsyncClient(timeout=15,trust_env=False) as h:
         data=await api(h,saved["token"],"status/fetch",{"publish_id":saved["publish_id"]})
-    if data["status"] in ("PUBLISH_COMPLETE","FAILED"):
-        return data["status"],None
+    if data["status"]=="FAILED":
+        return "FAILED",None
+    if mode=="draft" and data["status"] in ("SEND_TO_USER_INBOX","PUBLISH_COMPLETE"):
+        return ("SEND_TO_USER_INBOX" if data["status"]=="SEND_TO_USER_INBOX" else "DRAFT_PUBLISHED_BY_USER"),None
+    if mode=="publish" and data["status"]=="PUBLISH_COMPLETE":
+        return "PUBLISH_COMPLETE",None
     new=secrets.token_urlsafe(32)
     session(browser,new,"status",saved)
     return "PROCESSING",new

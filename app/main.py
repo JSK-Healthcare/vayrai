@@ -1624,7 +1624,7 @@ def tiktok_pilot_gate():
 
 
 @app.post("/portal/social/tiktok/start")
-async def tiktok_begin(request:Request,token:str=Form(...)):
+async def tiktok_begin(request:Request,token:str=Form(...),mode:str=Form("publish")):
     from . import tiktok_post as tk
     social_origin(request)
     throttle(request,"tt-start",5)
@@ -1632,10 +1632,10 @@ async def tiktok_begin(request:Request,token:str=Form(...)):
         raise HTTPException(403,"Private pilot only")
     tiktok_pilot_gate()
     try:
-        url,browser=tk.start()
+        url,browser=tk.start(mode)
     except Exception:
         raise HTTPException(403,"Verify the test account first.") from None
-    response=page("tiktok_review.html",request,link=url)
+    response=page("tiktok_review.html",request,link=url,draft=mode=="draft")
     response.set_cookie(tk.COOKIE,browser,max_age=2700,secure=True,httponly=True,samesite="lax",path="/")
     return response
 
@@ -1646,8 +1646,8 @@ async def tiktok_review_callback(request,state,code):
     try:
         info,nonce=await tk.connect(request.cookies.get(tk.COOKIE),state,code)
     except Exception:
-        return page("message.html",request,title="TikTok Direct Post unavailable",message="Check the pilot account, private visibility and separate video publishing permission. No video was sent.")
-    return page("tiktok_review.html",request,creator=info,nonce=nonce)
+        return page("message.html",request,title="TikTok content transfer unavailable",message="Check the pilot account and the requested publishing or draft-upload permission. No video was sent.")
+    return page("tiktok_draft_review.html" if info.get("draft") else "tiktok_review.html",request,creator=info,nonce=nonce)
 
 
 @app.post("/portal/social/tiktok/submit")
@@ -1665,12 +1665,13 @@ async def tiktok_submit(request:Request):
             if f.get("action")=="status":
                 status,nonce=await tk.status(browser,f.get("nonce"))
             else:
-                tk.require(f.get("action")=="publish" and f["video"].content_type=="video/mp4")
-                nonce=await tk.publish(browser,f,await f["video"].read(tk.LIMIT+1))
+                tk.require(f.get("action") in ("publish","draft") and f["video"].content_type=="video/mp4")
+                content=await f["video"].read(tk.LIMIT+1)
+                nonce=await (tk.upload_draft(browser,f,content) if f.get("action")=="draft" else tk.publish(browser,f,content))
                 status="PROCESSING"
         return page("tiktok_review.html",request,result=status,nonce=nonce)
     except Exception:
-        return page("message.html",request,title="TikTok could not confirm the result",message="Check your private TikTok profile before trying again. Return to Social accounts to restart the review.")
+        return page("message.html",request,title="TikTok could not confirm the result",message="Check your TikTok inbox or private profile before trying again. Return to Social accounts to restart the review.")
 
 
 @app.get("/portal/social/identity/{slug}/callback",response_class=HTMLResponse)
