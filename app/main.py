@@ -2365,7 +2365,7 @@ async def editorial_article(slug: str, request: Request):
 async def robots():
     from fastapi.responses import PlainTextResponse
     base=public_marketing_origin()
-    return PlainTextResponse("User-agent: *\\nDisallow: /portal\\nDisallow: /lead/\\nDisallow: /internal/\\nDisallow: /owner\\nDisallow: /paypal/\\nDisallow: /optin/\\nSitemap: "+base+"/sitemap.xml\\n")
+    return PlainTextResponse("User-agent: *\nDisallow: /portal\nDisallow: /lead/\nDisallow: /internal/\nDisallow: /owner\nDisallow: /paypal/\nDisallow: /optin/\nSitemap: "+base+"/sitemap.xml\n")
 
 
 @app.get("/sitemap.xml")
