@@ -1665,12 +1665,13 @@ async def tiktok_submit(request:Request):
             if f.get("action")=="status":
                 status,nonce=await tk.status(browser,f.get("nonce"))
             else:
-                tk.require(f.get("action") in ("publish","draft") and f["video"].content_type=="video/mp4")
+                tk.require(f.get("action") in ("publish","draft") and f["video"].content_type=="video/mp4", "multipart_validation")
                 content=await f["video"].read(tk.LIMIT+1)
                 nonce=await (tk.upload_draft(browser,f,content) if f.get("action")=="draft" else tk.publish(browser,f,content))
                 status="PROCESSING"
         return page("tiktok_review.html",request,result=status,nonce=nonce)
-    except Exception:
+    except Exception as exc:
+        tk.report_failure(exc)
         return page("message.html",request,title="TikTok could not confirm the result",message="Check your TikTok inbox or private profile before trying again. Return to Social accounts to restart the review.")
 
 
