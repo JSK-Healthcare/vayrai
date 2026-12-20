@@ -1,5 +1,5 @@
 """Single-use, private TikTok video review for the verified JSK account."""
-import time, secrets, os
+import time, secrets, os, logging
 from urllib.parse import urlencode, urlsplit
 import httpx
 from . import tenant_social as base, network_identity as net, pilot_access
@@ -8,10 +8,32 @@ TENANT = pilot_access.ID
 COOKIE = "__Host-vayrai-tk-publish"
 API = "https://open.tiktokapis.com/v2/post/publish/"
 LIMIT = 16*1024*1024
+log = logging.getLogger("vayrai.tiktok")
+# Only documented, fixed codes are safe to emit. Never log provider messages,
+# response bodies, upload URLs, access tokens, user IDs or publish IDs.
+SAFE_CODES = frozenset({
+    "ok", "invalid_param", "access_token_invalid", "scope_not_authorized",
+    "privacy_level_option_mismatch", "reached_active_user_cap",
+    "spam_risk_too_many_posts", "spam_risk_user_banned_from_posting",
+    "unaudited_client_can_only_post_to_private_accounts",
+    "url_ownership_unverified", "rate_limit_exceeded", "spam_risk_too_many_pending_share",
+})
+SAFE_PATHS = frozenset({"creator_info/query", "video/init", "inbox/video/init", "status/fetch"})
 
-def require(ok):
+class FlowError(ValueError):
+    def __init__(self, stage):
+        super().__init__("TikTok private review check failed")
+        self.stage = stage
+
+def require(ok, stage="validation"):
     if not ok:
-        raise ValueError("TikTok private review check failed")
+        raise FlowError(stage)
+
+def report_failure(exc):
+    # Never log str(exc) or exc_info; network exceptions may include signed URLs.
+    stage = exc.stage if isinstance(exc, FlowError) else "unexpected"
+    log.warning("tiktok_submit_failed stage=%s exception=%s", stage, type(exc).__name__)
+
 
 def production_pilot(tenant):
     """A separate Direct Post approval is mandatory even with live Login Kit."""
@@ -40,7 +62,7 @@ def binding(prefix):
 def checked_session(browser,nonce,stage):
     prefix = gate()
     saved = session(browser,nonce,stage)
-    require(saved.get("binding")==binding(prefix))
+    require(saved.get("binding")==binding(prefix), "account_binding")
     return prefix, saved
 
 def session(browser,nonce,stage,data=None):
@@ -55,7 +77,7 @@ def session(browser,nonce,stage,data=None):
                       (*binding,now+900,base.encode(TENANT,stage,data)))
             return
         row=c.execute("DELETE FROM tiktok_pilot WHERE browser=? AND nonce=? AND stage=? AND expires>? RETURNING payload",(*binding,now)).fetchone()
-        require(row)
+        require(row, "session_expired_or_consumed")
         return base.decode(TENANT,stage,row[0])
 
 def start(mode="publish"):
@@ -70,11 +92,37 @@ def start(mode="publish"):
     return net.PROVIDERS["TikTok"][0]+"?"+urlencode(args),browser
 
 async def api(h,token,path,body):
-    res=await h.post(API+path+"/",headers=base.headers(token),json=body)
-    res.raise_for_status()
-    obj=res.json()
-    require(obj["error"]["code"]=="ok")
+    stage = path if path in SAFE_PATHS else "unknown_endpoint"
+    try:
+        res=await h.post(API+path+"/",headers=base.headers(token),json=body)
+    except httpx.RequestError:
+        log.warning("tiktok_provider_network_error endpoint=%s", stage)
+        raise FlowError(stage) from None
+    try:
+        obj=res.json()
+        raw_code=obj.get("error", {}).get("code")
+        code=raw_code if isinstance(raw_code, str) and raw_code in SAFE_CODES else "unknown"
+    except (ValueError, AttributeError, TypeError):
+        obj,code={},"invalid_response"
+    if not 200 <= res.status_code < 300 or code != "ok":
+        log.warning("tiktok_provider_error endpoint=%s http_status=%s code=%s",
+                    stage, res.status_code, code)
+        raise FlowError(stage)
+    require(isinstance(obj.get("data"), dict), stage)
     return obj["data"]
+
+async def transfer(h, init, video):
+    url=urlsplit(init["upload_url"])
+    require(url.scheme=="https" and url.netloc=="open-upload.tiktokapis.com", "upload_host")
+    try:
+        result=await h.put(init["upload_url"],content=video,headers={
+            "Content-Type":"video/mp4","Content-Range":f"bytes 0-{len(video)-1}/{len(video)}"})
+    except httpx.RequestError:
+        log.warning("tiktok_transfer_network_error")
+        raise FlowError("upload_put") from None
+    if result.status_code != 201:
+        log.warning("tiktok_transfer_error http_status=%s", result.status_code)
+        raise FlowError("upload_put")
 
 async def creator(h,token):
     info=await api(h,token,"creator_info/query",{})
@@ -149,11 +197,7 @@ async def publish(browser,f,video):
         size=len(video)
         init=await api(h,token,"video/init",dict(post_info=post,source_info=dict(
             source="FILE_UPLOAD",video_size=size,chunk_size=size,total_chunk_count=1)))
-        url=urlsplit(init["upload_url"])
-        require(url.scheme=="https" and url.netloc=="open-upload.tiktokapis.com")
-        result=await h.put(init["upload_url"],content=video,headers={
-            "Content-Type":"video/mp4","Content-Range":f"bytes 0-{size-1}/{size}"})
-        require(result.status_code==201)
+        await transfer(h, init, video)
         nonce=secrets.token_urlsafe(32)
         session(browser,nonce,"status",dict(token=token,publish_id=init["publish_id"],binding=saved["binding"],mode="publish"))
         return nonce
@@ -168,11 +212,7 @@ async def upload_draft(browser,f,video):
         size=len(video)
         init=await api(h,token,"inbox/video/init",dict(source_info=dict(
             source="FILE_UPLOAD",video_size=size,chunk_size=size,total_chunk_count=1)))
-        url=urlsplit(init["upload_url"])
-        require(url.scheme=="https" and url.netloc=="open-upload.tiktokapis.com")
-        result=await h.put(init["upload_url"],content=video,headers={
-            "Content-Type":"video/mp4","Content-Range":f"bytes 0-{size-1}/{size}"})
-        require(result.status_code==201)
+        await transfer(h, init, video)
         nonce=secrets.token_urlsafe(32)
         session(browser,nonce,"status",dict(token=token,publish_id=init["publish_id"],
                   binding=saved["binding"],mode="draft"))
