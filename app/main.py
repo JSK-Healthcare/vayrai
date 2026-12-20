@@ -1250,7 +1250,7 @@ async def tenant_onboarding(request:Request,token:str="",saved:str=""):
 async def tenant_onboarding_save(request:Request,token:str=Form(...),industry:str=Form(...),objective:str=Form(...),channel:str=Form(...),run:str=Form(""),reports:str=Form(""),models:str=Form(""),website:str=Form(""),offering:str=Form(""),audience:str=Form(""),profile_consent:str=Form(""),profile_present:str=Form("")):
     from . import tenant_autopilot, plugplay
     t=nexus_tenant(token)
-    if request.headers.get("origin") not in (None,"https://vayrai.com","https://www.vayrai.com"):raise HTTPException(403,"Invalid origin")
+    social_origin(request)
     throttle(request,"tenant-onboarding",12)
     if any(v not in ("","yes") for v in (run,reports,models)):raise HTTPException(422,"Invalid permission")
     try:
@@ -1272,7 +1272,7 @@ async def tenant_onboarding_save(request:Request,token:str=Form(...),industry:st
 async def tenant_activate(request:Request,token:str=Form(...),confirm:str=Form("")):
     from . import plugplay
     t=nexus_tenant(token)
-    if request.headers.get("origin") not in (None,"https://vayrai.com","https://www.vayrai.com"):raise HTTPException(403,"Invalid origin")
+    social_origin(request)
     throttle(request,"tenant-activate",8)
     if confirm!="yes":raise HTTPException(422,"Confirm private activation")
     try:
