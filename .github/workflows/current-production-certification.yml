@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 15
     env:
       VAYRAI_QA_ORIGIN: https://www.vayrai.com
-      VAYRAI_QA_RELEASE: d0da91c48d2c2ee90af6ce189daf8f8287eb6538
+      VAYRAI_QA_RELEASE: 953d6bbb787c55417aae6a0c982d8e824c896198
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
