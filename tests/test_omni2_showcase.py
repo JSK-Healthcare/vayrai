@@ -9,16 +9,18 @@ def test_omni2_public_showcase(tmp_path,monkeypatch):
     with TestClient(main.app) as c:
         home=c.get("/")
         assert home.status_code==200
-        assert home.text.count('id="omni2-services"')==1
-        assert 'id="omni2-workforce"' in home.text
-        assert 'id="omni2-acquisition"' in home.text
-        assert 'class="cinematic-stage"' in home.text and 'class="neon-dashboard"' in home.text
-        for name in ("Website &amp; SEO Intelligence","Competitor Intelligence","Intelligent CRM &amp; Sales","Private Business Memory","Agency &amp; Branded Exports"):
-            assert name in home.text
-        assert "Ten specialists. One business objective." in home.text
-        assert "No email, credit card or purchase required" in home.text
+        assert 'href="/solutions"' in home.text and 'href="/omni2"' in home.text
+        assert 'href="/workforce"' in home.text and 'href="/assessment"' in home.text
+        assert "Specialist departments" in home.text and "Customer acquisition &amp; sales" in home.text
+        assert "No card required" in home.text
         solutions=c.get("/solutions")
-        assert solutions.status_code==200 and 'id="omni2-services"' in solutions.text
+        assert solutions.status_code==200 and solutions.text.count('id="omni2-services"')==1
+        for name in ("Website &amp; SEO Intelligence","Competitor Intelligence","Intelligent CRM &amp; Sales","Private Business Memory","Agency &amp; Branded Exports"):
+            assert name in solutions.text
+        omni=c.get("/omni2")
+        assert omni.status_code==200
+        assert 'id="omni2-form"' in omni.text and 'id="omni2-output"' in omni.text
+        assert "No automatic publishing, telephone calls, charges or third-party account access" in omni.text
         sub=c.get("/subscription")
         assert sub.status_code==200 and "Ten specialist roles" in sub.text
         assert "12 missions per month" in sub.text

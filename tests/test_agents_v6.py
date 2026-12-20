@@ -19,13 +19,23 @@ def sample():
             "channels":["website","linkedin","instagram"]}
 
 def test_public_agent_page():
-    with fresh() as client:
-        assert client.get("/").status_code==200
-        assert "Introducing the VAYRAI Growth OS" in client.get("/").text
-        assert "Nine focused agents" in client.get("/agent-os").text
-        assert "Draft-only" in client.get("/agent-os").text
+    with patch.dict(os.environ,{"SOCIAL_FACEBOOK_URL":""}), fresh() as client:
+        home=client.get("/")
+        assert home.status_code==200
+        assert 'href="/agent-os"' in home.text
+        agent_page=client.get("/agent-os")
+        assert agent_page.status_code==200 and "Nine focused agents" in agent_page.text
+        assert "Draft-only" in agent_page.text
         assert len(agents.roles())==9
-        assert "facebook.com/sharer/sharer.php" in client.get("/agent-os").text
+        assert 'href="/social"' in agent_page.text
+        assert 'aria-label="Visit VAYRAI on Facebook"' not in agent_page.text
+        with patch.dict(os.environ,{"SOCIAL_FACEBOOK_URL":"https://www.facebook.com/example-vayrai-qa/"}):
+            footer=client.get("/agent-os").text
+        assert 'href="https://www.facebook.com/example-vayrai-qa/"' in footer
+        assert 'aria-label="Visit VAYRAI on Facebook"' in footer
+        share=next(item for item in social.sharing_links("https://vayrai.com")
+                   if item["name"]=="Facebook")
+        assert share["url"]=="https://www.facebook.com/sharer/sharer.php?u=https%3A%2F%2Fvayrai.com"
 
 def test_social_links_are_not_impersonated():
     with patch.dict(os.environ,{"SOCIAL_INSTAGRAM_URL":"https://www.instagram.com/vayrai/",

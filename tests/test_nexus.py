@@ -47,8 +47,10 @@ def test_public_demo_blocks_actions(tmp_path,monkeypatch):
         r=client.get("/nexus?industry=retail&objective=campaign")
         assert r.status_code==200
         assert "Example retail store" in r.text
-        assert client.get("/",follow_redirects=False).status_code==200
-        assert 'href="/assessment">Start free assessment →' in client.get("/").text
+        home=client.get("/",follow_redirects=False)
+        assert home.status_code==200
+        assert 'href="/assessment"' in home.text and "Start free assessment" in home.text
+        assert client.get("/assessment").status_code==200
         assert client.post("/subscribe").status_code==403
         assert client.post("/audit").status_code==403
         assert client.get("/portal/nexus").status_code==403

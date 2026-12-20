@@ -20,4 +20,6 @@ def test_public_demo_solutions(tmp_path,monkeypatch):
         assert c.post("/solutions").status_code==403
         assert c.post("/subscribe").status_code==403
         assert c.post("/internal/workforce/tick").status_code==403
-        assert "/solutions#desk" in c.get("/").text
+        home=c.get("/")
+        assert home.status_code==200 and 'href="/solutions"' in home.text
+        assert 'href="#desk"' in r.text and 'id="desk"' in r.text

@@ -10,7 +10,7 @@ def test_all_public_tools_available(tmp_path,monkeypatch):
         home=c.get("/")
         assert home.status_code==200
         assert 'href="/test-centre"' in home.text
-        assert "<span class=\"hero-slogan\">AI-powered business growth</span>" in home.text
+        assert "AI-powered business growth" in home.text
         test=c.get("/test-centre")
         assert test.status_code==200
         assert test.text.count("Open and test")==19
