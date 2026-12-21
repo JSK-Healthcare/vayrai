@@ -1,5 +1,5 @@
 """Single-use, private TikTok video review for the verified JSK account."""
-import time, secrets, os, logging
+import time, secrets, os, logging, re
 from urllib.parse import urlencode, urlsplit
 import httpx
 from . import tenant_social as base, network_identity as net, pilot_access
@@ -112,21 +112,39 @@ async def api(h,token,path,body):
     return obj["data"]
 
 async def transfer(h, init, video):
-    # TikTok may return its international media ingress as well as the
-    # canonical documented host. Never use a blanket suffix allowlist.
+    # Accept only upload-specific names within TikTok's API domain. The
+    # provider supplies the URL; clients cannot choose the destination.
     allowed_hosts = {"open-upload.tiktokapis.com", "open-upload-i18n.tiktokapis.com"}
+    host_class = "invalid_url"
+    scheme_ok = port_ok = userinfo_ok = fragment_ok = False
     try:
         url = urlsplit(init["upload_url"])
-        allowed = (url.scheme == "https" and url.hostname in allowed_hosts
-                   and url.port in (None, 443) and url.username is None
-                   and url.password is None and not url.fragment)
+        host = url.hostname or ""
+        regional = bool(re.fullmatch(r"upload\.[a-z0-9-]{1,16}\.tiktokapis\.com", host))
+        host_ok = host in allowed_hosts or regional
+        if host in allowed_hosts:
+            host_class = "canonical"
+        elif regional:
+            host_class = "regional_upload"
+        elif host.endswith(".tiktokapis.com"):
+            host_class = "other_tiktok_api"
+        elif host.endswith(".tiktokcdn.com") or host.endswith(".tiktok.com"):
+            host_class = "other_tiktok_domain"
+        else:
+            host_class = "untrusted"
+        scheme_ok = url.scheme == "https"
+        port_ok = url.port in (None, 443)
+        userinfo_ok = url.username is None and url.password is None
+        fragment_ok = not url.fragment
+        allowed = host_ok and scheme_ok and port_ok and userinfo_ok and fragment_ok
     except (KeyError, TypeError, ValueError):
         allowed = False
     if not allowed:
-        # Log a fixed classification only; signed URL and token stay private.
-        log.warning("tiktok_upload_destination_rejected")
+        # Fixed classifications only: never expose a provider URL or token.
+        log.warning("tiktok_upload_destination_rejected host_class=%s https=%s port_ok=%s userinfo_ok=%s fragment_ok=%s",
+                    host_class, scheme_ok, port_ok, userinfo_ok, fragment_ok)
         raise FlowError("upload_host")
-    log.info("tiktok_upload_destination host=%s", url.hostname)
+    log.info("tiktok_upload_destination host_class=%s", host_class)
     try:
         result=await h.put(init["upload_url"],content=video,follow_redirects=False,headers={
             "Content-Type":"video/mp4","Content-Range":f"bytes 0-{len(video)-1}/{len(video)}"})

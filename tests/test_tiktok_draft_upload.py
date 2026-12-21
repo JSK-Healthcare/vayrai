@@ -113,7 +113,8 @@ class DraftTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.tk.status("browser","status"),("PUBLISH_COMPLETE",None))
     async def test_international_upload_host_and_tls_port_accepted(self):
         for url in ("https://open-upload-i18n.tiktokapis.com/upload?upload_token=test",
-                    "https://open-upload.tiktokapis.com:443/video/?upload_token=test"):
+                    "https://open-upload.tiktokapis.com:443/video/?upload_token=test",
+                    "https://upload.us-east.tiktokapis.com/video/?upload_token=test"):
             with self.subTest(url=url):
                 self.client.put.reset_mock()
                 await self.tk.transfer(self.client, {"upload_url":url}, mp4(6))
@@ -127,11 +128,25 @@ class DraftTests(unittest.IsolatedAsyncioTestCase):
                     "https://user@open-upload.tiktokapis.com/upload",
                     "https://open-upload.tiktokapis.com.attacker.example/upload",
                     "https://evil-tiktokapis.com/upload",
+                    "https://upload.us-east.tiktokapis.com.attacker.example/upload",
+                    "https://other.tiktokapis.com/upload",
+                    "https://upload.too.many.tiktokapis.com/upload",
                     "https://open-upload-i18n.tiktokapis.com/upload#fragment",
                     "https://127.0.0.1/upload"):
             with self.subTest(url=url):
                 with self.assertRaises(self.tk.FlowError):
                     await self.tk.transfer(self.client, {"upload_url":url}, mp4(6))
+        self.client.put.assert_not_called()
+    async def test_rejected_destination_logs_only_fixed_classification(self):
+        with self.assertLogs("vayrai.tiktok", level="WARNING") as captured:
+            with self.assertRaises(self.tk.FlowError):
+                await self.tk.transfer(self.client, {"upload_url":"http://unknown.tiktokapis.com:444/upload?upload_token=private-secret"}, mp4(6))
+        output = " ".join(captured.output)
+        self.assertIn("host_class=other_tiktok_api", output)
+        self.assertIn("https=False", output)
+        self.assertIn("port_ok=False", output)
+        self.assertNotIn("private-secret", output)
+        self.assertNotIn("unknown.tiktokapis.com", output)
         self.client.put.assert_not_called()
     async def test_bad_upload_host_rejected(self):
         self.tk.api.return_value={"upload_url":"https://untrusted.example/upload","publish_id":"draft-id"}
