@@ -111,6 +111,28 @@ class DraftTests(unittest.IsolatedAsyncioTestCase):
         self.tk.checked_session.return_value=("SANDBOX_",{"token":"test-token","mode":"publish","publish_id":"direct-id","binding":{"id":"test-id"}})
         self.tk.api.return_value={"status":"PUBLISH_COMPLETE"}
         self.assertEqual(await self.tk.status("browser","status"),("PUBLISH_COMPLETE",None))
+    async def test_international_upload_host_and_tls_port_accepted(self):
+        for url in ("https://open-upload-i18n.tiktokapis.com/upload?upload_token=test",
+                    "https://open-upload.tiktokapis.com:443/video/?upload_token=test"):
+            with self.subTest(url=url):
+                self.client.put.reset_mock()
+                await self.tk.transfer(self.client, {"upload_url":url}, mp4(6))
+                self.client.put.assert_awaited_once()
+                kwargs = self.client.put.call_args.kwargs
+                self.assertFalse(kwargs["follow_redirects"])
+                self.assertNotIn("Authorization", kwargs["headers"])
+    async def test_upload_destination_rejects_unsafe_variants(self):
+        for url in ("http://open-upload.tiktokapis.com/upload",
+                    "https://open-upload.tiktokapis.com:444/upload",
+                    "https://user@open-upload.tiktokapis.com/upload",
+                    "https://open-upload.tiktokapis.com.attacker.example/upload",
+                    "https://evil-tiktokapis.com/upload",
+                    "https://open-upload-i18n.tiktokapis.com/upload#fragment",
+                    "https://127.0.0.1/upload"):
+            with self.subTest(url=url):
+                with self.assertRaises(self.tk.FlowError):
+                    await self.tk.transfer(self.client, {"upload_url":url}, mp4(6))
+        self.client.put.assert_not_called()
     async def test_bad_upload_host_rejected(self):
         self.tk.api.return_value={"upload_url":"https://untrusted.example/upload","publish_id":"draft-id"}
         with self.assertRaises(ValueError): await self.tk.upload_draft("browser",{"consent":"yes","nonce":"review"},mp4(8))
