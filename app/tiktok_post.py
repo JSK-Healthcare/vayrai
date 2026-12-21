@@ -112,10 +112,23 @@ async def api(h,token,path,body):
     return obj["data"]
 
 async def transfer(h, init, video):
-    url=urlsplit(init["upload_url"])
-    require(url.scheme=="https" and url.netloc=="open-upload.tiktokapis.com", "upload_host")
+    # TikTok may return its international media ingress as well as the
+    # canonical documented host. Never use a blanket suffix allowlist.
+    allowed_hosts = {"open-upload.tiktokapis.com", "open-upload-i18n.tiktokapis.com"}
     try:
-        result=await h.put(init["upload_url"],content=video,headers={
+        url = urlsplit(init["upload_url"])
+        allowed = (url.scheme == "https" and url.hostname in allowed_hosts
+                   and url.port in (None, 443) and url.username is None
+                   and url.password is None and not url.fragment)
+    except (KeyError, TypeError, ValueError):
+        allowed = False
+    if not allowed:
+        # Log a fixed classification only; signed URL and token stay private.
+        log.warning("tiktok_upload_destination_rejected")
+        raise FlowError("upload_host")
+    log.info("tiktok_upload_destination host=%s", url.hostname)
+    try:
+        result=await h.put(init["upload_url"],content=video,follow_redirects=False,headers={
             "Content-Type":"video/mp4","Content-Range":f"bytes 0-{len(video)-1}/{len(video)}"})
     except httpx.RequestError:
         log.warning("tiktok_transfer_network_error")
