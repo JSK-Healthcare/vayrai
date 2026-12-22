@@ -113,6 +113,7 @@ class DraftTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.tk.status("browser","status"),("PUBLISH_COMPLETE",None))
     async def test_international_upload_host_and_tls_port_accepted(self):
         for url in ("https://open-upload-i18n.tiktokapis.com/upload?upload_token=test",
+                    "https://open-upload-sg.tiktokapis.com/video/?upload_token=test",
                     "https://open-upload.tiktokapis.com:443/video/?upload_token=test",
                     "https://upload.us-east.tiktokapis.com/video/?upload_token=test"):
             with self.subTest(url=url):
@@ -127,6 +128,8 @@ class DraftTests(unittest.IsolatedAsyncioTestCase):
                     "https://open-upload.tiktokapis.com:444/upload",
                     "https://user@open-upload.tiktokapis.com/upload",
                     "https://open-upload.tiktokapis.com.attacker.example/upload",
+                    "https://open-upload-sg.tiktokapis.com.attacker.example/upload",
+                    "https://open-upload-sg.tiktokapis.com:444/upload",
                     "https://evil-tiktokapis.com/upload",
                     "https://upload.us-east.tiktokapis.com.attacker.example/upload",
                     "https://other.tiktokapis.com/upload",
