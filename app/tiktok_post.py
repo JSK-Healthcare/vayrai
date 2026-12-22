@@ -116,6 +116,7 @@ async def transfer(h, init, video):
     # provider supplies the URL; clients cannot choose the destination.
     allowed_hosts = {"open-upload.tiktokapis.com", "open-upload-i18n.tiktokapis.com"}
     host_class = "invalid_url"
+    diagnostic_host = "withheld"
     scheme_ok = port_ok = userinfo_ok = fragment_ok = False
     try:
         url = urlsplit(init["upload_url"])
@@ -137,12 +138,18 @@ async def transfer(h, init, video):
         userinfo_ok = url.username is None and url.password is None
         fragment_ok = not url.fragment
         allowed = host_ok and scheme_ok and port_ok and userinfo_ok and fragment_ok
+        # A DNS hostname from the authenticated provider response is sufficient
+        # to investigate a rejected TikTok API destination. Do not expose path,
+        # query, fragment, credentials, untrusted names or malformed labels.
+        if (host_class == "other_tiktok_api" and scheme_ok and port_ok and userinfo_ok and fragment_ok
+                and len(host) <= 253 and re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){1,4}tiktokapis\.com", host)):
+            diagnostic_host = host
     except (KeyError, TypeError, ValueError):
         allowed = False
     if not allowed:
-        # Fixed classifications only: never expose a provider URL or token.
-        log.warning("tiktok_upload_destination_rejected host_class=%s https=%s port_ok=%s userinfo_ok=%s fragment_ok=%s",
-                    host_class, scheme_ok, port_ok, userinfo_ok, fragment_ok)
+        # Keep the allowlist unchanged. Log only the validated DNS name or a fixed placeholder.
+        log.warning("tiktok_upload_destination_rejected host_class=%s https=%s port_ok=%s userinfo_ok=%s fragment_ok=%s diagnostic_host=%s",
+                    host_class, scheme_ok, port_ok, userinfo_ok, fragment_ok, diagnostic_host)
         raise FlowError("upload_host")
     log.info("tiktok_upload_destination host_class=%s", host_class)
     try:
