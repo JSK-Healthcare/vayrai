@@ -147,6 +147,23 @@ class DraftTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("port_ok=False", output)
         self.assertNotIn("private-secret", output)
         self.assertNotIn("unknown.tiktokapis.com", output)
+        self.assertIn("diagnostic_host=withheld", output)
+        self.client.put.assert_not_called()
+    async def test_safe_dns_diagnostic_without_widening_allowlist(self):
+        for url, expected in (
+            ("https://other-ingress.tiktokapis.com/private-path?upload_token=secret-token", "other-ingress.tiktokapis.com"),
+            ("https://other-ingress.tiktokapis.com.attacker.example/private-path?upload_token=secret-token", "withheld"),
+            ("https://secret-user@other-ingress.tiktokapis.com/private-path?upload_token=secret-token", "withheld"),
+            ("https://bad_label.tiktokapis.com/private-path?upload_token=secret-token", "withheld"),
+            ("https://other-ingress.tiktokapis.com/private-path#secret-fragment", "withheld"),
+        ):
+            with self.subTest(url=url), self.assertLogs("vayrai.tiktok", level="WARNING") as captured:
+                with self.assertRaises(self.tk.FlowError):
+                    await self.tk.transfer(self.client, {"upload_url":url}, mp4(6))
+                output = " ".join(captured.output)
+                self.assertIn("diagnostic_host=" + expected, output)
+                for secret in ("private-path", "secret-token", "secret-user", "secret-fragment", "attacker.example", "bad_label"):
+                    self.assertNotIn(secret, output)
         self.client.put.assert_not_called()
     async def test_bad_upload_host_rejected(self):
         self.tk.api.return_value={"upload_url":"https://untrusted.example/upload","publish_id":"draft-id"}
