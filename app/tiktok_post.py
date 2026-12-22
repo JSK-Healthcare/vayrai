@@ -114,7 +114,8 @@ async def api(h,token,path,body):
 async def transfer(h, init, video):
     # Accept only upload-specific names within TikTok's API domain. The
     # provider supplies the URL; clients cannot choose the destination.
-    allowed_hosts = {"open-upload.tiktokapis.com", "open-upload-i18n.tiktokapis.com"}
+    allowed_hosts = {"open-upload.tiktokapis.com", "open-upload-i18n.tiktokapis.com",
+                     "open-upload-sg.tiktokapis.com"}
     host_class = "invalid_url"
     diagnostic_host = "withheld"
     scheme_ok = port_ok = userinfo_ok = fragment_ok = False
