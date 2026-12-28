@@ -182,14 +182,36 @@ def score(work):
         stream.writeframes(data.tobytes())
 
 
+def check_memory_headroom(root=Path("/sys/fs/cgroup")):
+    """Abort only the current render before the container's hard memory limit.
+    Linux cgroup v2 and v1 are supported; other hosts can render normally.
+    """
+    for current, maximum in (
+        (root / "memory.current", root / "memory.max"),
+        (root / "memory" / "memory.usage_in_bytes", root / "memory" / "memory.limit_in_bytes"),
+    ):
+        try:
+            limit = int(maximum.read_text().strip())
+            used = int(current.read_text().strip())
+        except (OSError, ValueError):
+            continue
+        if 0 < limit < (1 << 60) and used * 100 >= limit * 85:
+            raise MemoryError("Creative render stopped: container memory pressure")
+        return
+
+
 def movie(s, size, work, background=None):
+    check_memory_headroom()
     file = work / "film.mp4"
     if not (work/"score.wav").is_file():
         score(work)
     args = [imageio_ffmpeg.get_ffmpeg_exe(), "-nostdin", "-loglevel", "error", "-y",
             "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % size, "-r", str(FPS), "-i", "-",
             "-i", str(work/"score.wav"), "-filter_threads","1", "-threads","1", "-c:v", "libx264",
-            "-preset", "veryfast", "-crf", "19", "-pix_fmt","yuv420p", "-movflags","+faststart",
+            # Full resolution and FPS, but no x264 lookahead queue or B-frame buffering.
+            "-preset", "veryfast", "-tune", "zerolatency",
+            "-x264-params", "rc-lookahead=0:sync-lookahead=0:ref=1:bframes=0:lookahead-threads=1",
+            "-crf", "19", "-pix_fmt","yuv420p", "-movflags","+faststart",
             "-c:a","aac", "-b:a", "96k", str(file)]
     deadline = time.monotonic()+115
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
@@ -200,6 +222,8 @@ def movie(s, size, work, background=None):
                 for frame in range(FPS*BEAT):
                     if time.monotonic() >= deadline:
                         raise TimeoutError("Video time budget exceeded")
+                    if frame % 6 == 0:
+                        check_memory_headroom()
                     t = frame/(FPS*BEAT)
                     im = accent(base.copy(), scene, t)
                     start = 110 if size[0]>size[1] else 84
@@ -217,7 +241,13 @@ def movie(s, size, work, background=None):
                         im.paste(last.crop((0,0,edge,im.height)),(0,0))
                         d.line((edge,0,edge,im.height),fill=MINT,width=4)
                     encoder.stdin.write(im.tobytes())
+                    if frame != FPS*BEAT-1:
+                        im.close()
+                base.close()
+                if scene:
+                    last.close()
                 last = im
+            last.close()
             encoder.stdin.close()
             if encoder.wait(timeout=12):
                 raise ValueError("Encoding failed")
@@ -265,3 +295,4 @@ def pack(s, work, background, source, limit):
     if archive.tell()>limit:
         raise ValueError("Creative archive too large")
     return archive.getvalue(),manifest
+
