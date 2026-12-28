@@ -1,7 +1,7 @@
 name: Current production certification
 on:
   push:
-    branches: [production-qa-current-20261220]
+    branches: [production-qa-oom-20261228]
 permissions:
   contents: read
 jobs:
@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 15
     env:
       VAYRAI_QA_ORIGIN: https://www.vayrai.com
-      VAYRAI_QA_RELEASE: 6c76b3fb8ee32865fd16264f4a8acccf56f3deda
+      VAYRAI_QA_RELEASE: c3e639f7a256530dc15241f967e508b30c5eb621
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
